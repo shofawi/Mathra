@@ -1,0 +1,24 @@
+{
+  "name": "mathra-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "smoke": "node scripts/ui_smoke_bench.mjs",
+    "preview": "vite preview",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.2.0",
+    "katex": "^0.16.21",
+    "mathlive": "^0.104.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0",
+    "@types/katex": "^0.16.7",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}

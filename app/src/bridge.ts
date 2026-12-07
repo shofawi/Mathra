@@ -1,0 +1,1021 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export interface MathBlock {
+  id: string;
+  x: number;
+  y: number;
+  label: string | null;
+  expression: string;
+  history_trail?: string[];
+  on_board?: boolean;
+  is_answer?: boolean;
+}
+
+export interface MethodInfo {
+  id: string;
+  title: string;
+  subtitle: string;
+}
+
+export interface RiemannBar {
+  x0: number;
+  x1: number;
+  y: number;
+}
+
+export interface RiemannLevel {
+  n: number;
+  dx: number;
+  sum: number;
+  sum_label: string;
+  bars: RiemannBar[];
+}
+
+export interface StationaryMarker {
+  x: number;
+  y: number;
+  x_latex: string;
+  y_latex: string;
+  kind: "max" | "min" | "inflection" | string;
+  label: string;
+  step_idx: number;
+}
+
+export interface NewtonIterPoint {
+  iter: number;
+  step_idx: number;
+  x: number;
+  fx: number;
+  x_next: number;
+}
+
+export interface DerivativeSample {
+  x: number;
+  y: number;
+  slope: number;
+  second: number;
+}
+
+export interface SlopeTick {
+  x: number;
+  y: number;
+  slope: number;
+}
+
+export interface OdeStepPoint {
+  step_idx: number;
+  x: number;
+  y: number;
+}
+
+export type IntegralVisualTrace =
+  | {
+      technique: "substitution";
+      var: string;
+      sub_var: string;
+      integrand_latex: string;
+      u_latex: string;
+      du_latex: string;
+      dx_rhs_latex: string;
+      subbed_integrand_latex: string;
+      integrand_in_u_latex: string;
+      antideriv_in_u_latex: string;
+      final_latex: string;
+    }
+  | {
+      technique: "tabular_by_parts";
+      var: string;
+      integrand_latex: string;
+      u_latex: string;
+      dv_latex: string;
+      d_col_latex: string[];
+      i_col_latex: string[];
+      signs_positive: boolean[];
+      diagonal_terms_latex: string[];
+      final_latex: string;
+    }
+  | {
+      technique: "single_by_parts";
+      var: string;
+      integrand_latex: string;
+      u_latex: string;
+      dv_latex: string;
+      du_latex: string;
+      v_latex: string;
+      uv_latex: string;
+      v_du_latex: string;
+      final_latex: string;
+    }
+  | {
+      technique: "definite_riemann";
+      var: string;
+      lower_latex: string;
+      upper_latex: string;
+      integrand_latex: string;
+      lower_val: number;
+      upper_val: number;
+      reversed: boolean;
+      is_exact: boolean;
+      antideriv_latex: string | null;
+      fa_latex: string | null;
+      fb_latex: string | null;
+      result_latex: string;
+      result_f64: number;
+      x_min: number;
+      x_max: number;
+      y_min: number;
+      y_max: number;
+      x_ticks: number[];
+      y_ticks: number[];
+      curve_points: [number, number][];
+      shaded_points: [number, number][];
+      riemann_levels: RiemannLevel[];
+      has_positive: boolean;
+      has_negative: boolean;
+      conclude_step: number;
+    }
+  | {
+      technique: "stationary_curve";
+      var: string;
+      expr_latex: string;
+      d1_latex: string;
+      d2_latex: string;
+      x_min: number;
+      x_max: number;
+      y_min: number;
+      y_max: number;
+      x_ticks: number[];
+      y_ticks: number[];
+      curve_points: [number, number][];
+      markers: StationaryMarker[];
+      summary_latex: string;
+      conclude_step: number;
+    }
+  | {
+      technique: "newton_bounce";
+      var: string;
+      f_latex: string;
+      df_latex: string;
+      x0: number;
+      root_x: number;
+      summary_latex: string;
+      x_min: number;
+      x_max: number;
+      y_min: number;
+      y_max: number;
+      x_ticks: number[];
+      y_ticks: number[];
+      curve_points: [number, number][];
+      iterations: NewtonIterPoint[];
+      conclude_step: number;
+    }
+  | {
+      technique: "derivative_tangent";
+      var: string;
+      order: number;
+      rule_label: string;
+      f_latex: string;
+      d1_latex: string;
+      d2_latex: string | null;
+      result_latex: string;
+      x_min: number;
+      x_max: number;
+      y_min: number;
+      y_max: number;
+      x_ticks: number[];
+      y_ticks: number[];
+      curve_points: [number, number][];
+      deriv_curve_points: [number, number][];
+      samples: DerivativeSample[];
+      default_sample_idx: number;
+      conclude_step: number;
+    }
+  | {
+      technique: "limit_approach";
+      var: string;
+      target_latex: string;
+      body_latex: string;
+      result_latex: string;
+      result_f64: number;
+      infinity_dir: number;
+      target_f64: number | null;
+      is_hole: boolean;
+      left_probe_label: string | null;
+      right_probe_label: string | null;
+      x_min: number;
+      x_max: number;
+      y_min: number;
+      y_max: number;
+      x_ticks: number[];
+      y_ticks: number[];
+      left_curve: [number, number][];
+      right_curve: [number, number][];
+      conclude_step: number;
+    }
+  | {
+      technique: "ode_rk4_field";
+      rhs_latex: string;
+      x0: number;
+      y0: number;
+      x_end: number;
+      y_end: number;
+      h: number;
+      summary_latex: string;
+      x_min: number;
+      x_max: number;
+      y_min: number;
+      y_max: number;
+      x_ticks: number[];
+      y_ticks: number[];
+      slope_field: SlopeTick[];
+      trajectory: OdeStepPoint[];
+      conclude_step: number;
+    };
+
+export interface NumberLinePoint {
+  label: string;
+  latex: string;
+  value?: number;
+  closed: boolean;
+}
+
+export interface NumberLineRegion {
+  sample_label: string;
+  sample_x?: number;
+  sample_eval_label?: string;
+  sign: string;
+  shaded: boolean;
+}
+
+export interface InequalityVisualTrace {
+  variable: string;
+  kind: "linear" | "quadratic" | "constant" | string;
+  flipped: boolean;
+  orig_op_symbol: string;
+  final_op_symbol: string;
+  divisor_label: string | null;
+  target_hint: string | null;
+  points: NumberLinePoint[];
+  regions: NumberLineRegion[];
+  solution_latex: string;
+}
+
+export type MatrixVisualTrace =
+  | {
+      mode: "det2x2";
+      cells_latex: [[string, string], [string, string]];
+      ad_latex: string;
+      bc_latex: string;
+      det_latex: string;
+    }
+  | {
+      mode: "det3x3_sarrus";
+      cells_latex: [[string, string, string], [string, string, string], [string, string, string]];
+      pos_products_latex: [string, string, string];
+      pos_sum_latex: string;
+      neg_products_latex: [string, string, string];
+      neg_sum_latex: string;
+      det_latex: string;
+    }
+  | {
+      mode: "inv2x2_adjoin";
+      orig_latex: [[string, string], [string, string]];
+      adj_latex: [[string, string], [string, string]];
+      inv_latex: [[string, string], [string, string]] | null;
+      ad_latex: string;
+      bc_latex: string;
+      det_latex: string;
+      singular: boolean;
+    };
+
+export interface KabatakuFrame {
+  step_idx: number;
+  priority: "paren" | "pow" | "mul_div" | "add_sub" | string;
+  op_label: string;
+  highlighted_expr_latex: string;
+  focus_before_latex: string;
+  focus_after_latex: string;
+  after_expr_latex: string;
+}
+
+export interface FactorTreeSplit {
+  step_idx: number;
+  parent: string;
+  prime_leaf: string;
+  quotient: string;
+  quotient_is_prime: boolean;
+}
+
+export interface BalanceAction {
+  step_idx: number;
+  op_latex: string;
+  left_after_latex: string;
+  right_after_latex: string;
+}
+
+export interface CramerVarFrame {
+  var: string;
+  col_idx: number;
+  det_step_idx: number;
+  val_step_idx: number;
+  replaced_cells: string[][];
+  dk_latex: string;
+  val_latex: string;
+}
+
+export interface ObeFrame {
+  step_idx: number;
+  op_label: string;
+  op_latex: string;
+  cells: string[][];
+  pivot_cell: [number, number] | null;
+  active_row: number | null;
+  swap_row: number | null;
+}
+
+export interface EuclidRung {
+  step_idx: number;
+  dividend: string;
+  divisor: string;
+  quotient: string;
+  remainder: string;
+  is_zero_rem: boolean;
+}
+
+export type AlgebraVisualTrace =
+  | {
+      mode: "spldv_elimination";
+      var_u: string;
+      var_v: string;
+      eq1_latex: string;
+      eq2_latex: string;
+      mult1_latex: string;
+      mult2_latex: string;
+      scaled_eq1_latex: string;
+      scaled_eq2_latex: string;
+      elim_op: string;
+      cancelled_var: string;
+      reduced_u_latex: string;
+      u_val_latex: string;
+      second_stage_label: string;
+      second_stage_eq_latex: string;
+      v_val_latex: string;
+      solution_latex: string;
+      is_mixed: boolean;
+    }
+  | {
+      mode: "spldv_substitution";
+      var_u: string;
+      var_v: string;
+      eq1_latex: string;
+      eq2_latex: string;
+      src_eq_num: number;
+      dst_eq_num: number;
+      isolated_u_latex: string;
+      substituted_eq_latex: string;
+      reduced_v_latex: string;
+      v_val_latex: string;
+      u_val_latex: string;
+      solution_latex: string;
+    }
+  | {
+      mode: "linear_transpose";
+      variable: string;
+      init_lhs_latex: string;
+      init_rhs_latex: string;
+      moved_var_from_latex: string | null;
+      moved_var_to_latex: string | null;
+      move_var_step: number | null;
+      moved_const_from_latex: string | null;
+      moved_const_to_latex: string | null;
+      move_const_step: number | null;
+      combined_lhs_latex: string;
+      combined_rhs_latex: string;
+      combine_step: number;
+      coeff_latex: string;
+      rhs_num_latex: string;
+      needs_div: boolean;
+      div_step: number | null;
+      solution_latex: string;
+      conclude_step: number;
+    }
+  | {
+      mode: "quadratic_factor";
+      variable: string;
+      standard_lhs_latex: string;
+      a_latex: string;
+      b_latex: string;
+      c_latex: string;
+      ac_latex: string;
+      p_latex: string;
+      q_latex: string;
+      factored_lhs_latex: string;
+      root1_latex: string;
+      root2_latex: string;
+      double_root: boolean;
+      solution_latex: string;
+    }
+  | {
+      mode: "kabataku";
+      initial_expr_latex: string;
+      frames: KabatakuFrame[];
+      final_latex: string;
+      conclude_step: number;
+    }
+  | {
+      mode: "factor_tree";
+      n_str: string;
+      is_prime: boolean;
+      splits: FactorTreeSplit[];
+      factor_groups: [string, number][];
+      factorization_latex: string;
+      conclude_step: number;
+    }
+  | {
+      mode: "area_model_mul";
+      a_str: string;
+      b_str: string;
+      row_parts: string[];
+      col_parts: string[];
+      cells: [string, string][][];
+      sum_terms: string[];
+      total_str: string;
+      conclude_step: number;
+    }
+  | {
+      mode: "completing_square_area";
+      variable: string;
+      init_lhs_latex: string;
+      neg_c_over_a_latex: string;
+      half_p_latex: string;
+      half_p_abs_latex: string;
+      half_p_negative: boolean;
+      has_wings: boolean;
+      corner_sq_latex: string;
+      binom_latex: string;
+      rhs_sq_latex: string;
+      sqrt_rhs_latex: string | null;
+      no_real_roots: boolean;
+      solution_latex: string;
+      conclude_step: number;
+    }
+  | {
+      mode: "quadratic_abc";
+      variable: string;
+      a_latex: string;
+      b_latex: string;
+      c_latex: string;
+      a_positive: boolean;
+      disc_latex: string;
+      disc_sign: number;
+      formula_sub_latex: string;
+      solution_latex: string;
+      conclude_step: number;
+    }
+  | {
+      mode: "linear_balance";
+      variable: string;
+      init_lhs_latex: string;
+      init_rhs_latex: string;
+      actions: BalanceAction[];
+      solution_latex: string;
+      conclude_step: number;
+    }
+  | {
+      mode: "fraction_gcd";
+      orig_num: string;
+      orig_den: string;
+      gcd_str: string;
+      red_num: string;
+      red_den: string;
+      result_latex: string;
+      bar_ratio: number | null;
+      orig_bar_parts: [number, number] | null;
+      red_bar_parts: [number, number] | null;
+      conclude_step: number;
+    }
+  | {
+      mode: "cramer_columns";
+      vars: string[];
+      coeff_cells: string[][];
+      rhs_col: string[];
+      d_latex: string;
+      singular: boolean;
+      var_frames: CramerVarFrame[];
+      solution_latex: string;
+      conclude_step: number;
+    }
+  | {
+      mode: "obe_pivot";
+      is_augmented: boolean;
+      vars: string[];
+      frames: ObeFrame[];
+      summary_latex: string;
+      conclude_step: number;
+    }
+  | {
+      mode: "euclid_ladder";
+      a_str: string;
+      b_str: string;
+      gcd_str: string;
+      x_str: string;
+      y_str: string;
+      rungs: EuclidRung[];
+      bezout_latex: string;
+      conclude_step: number;
+    };
+
+export type MethodStepsOutput =
+  | {
+      kind: "steps_list";
+      method_title: string;
+      summary_latex: string;
+      steps: LinearStep[];
+    }
+  | {
+      kind: "porogapit";
+      method_title: string;
+      trace: PorogapitTrace;
+      formatted_quotient: string;
+    }
+  | {
+      kind: "column_mul";
+      method_title: string;
+      trace: ColumnMulTrace;
+    }
+  | {
+      kind: "trig_visual";
+      method_title: string;
+      func_name: string;
+      angle_deg: number;
+      angle_rad: number;
+      angle_label: string;
+      sin_latex: string;
+      cos_latex: string;
+      tan_latex: string;
+      result_latex: string;
+      result_display: string;
+      explanation: string;
+      steps: LinearStep[];
+    }
+  | {
+      kind: "integral_visual";
+      method_title: string;
+      summary_latex: string;
+      visual: IntegralVisualTrace;
+      steps: LinearStep[];
+    }
+  | {
+      kind: "inequality_visual";
+      method_title: string;
+      summary_latex: string;
+      visual: InequalityVisualTrace;
+      steps: LinearStep[];
+    }
+  | {
+      kind: "matrix_visual";
+      method_title: string;
+      summary_latex: string;
+      visual: MatrixVisualTrace;
+      steps: LinearStep[];
+    }
+  | {
+      kind: "algebra_visual";
+      method_title: string;
+      summary_latex: string;
+      visual: AlgebraVisualTrace;
+      steps: LinearStep[];
+    };
+
+export interface BlockActionsDto {
+  can_split: boolean;
+  is_equation: boolean;
+  porogapit_pair: [string, string] | null;
+  mul_pair: [string, string] | null;
+  has_x_var: boolean;
+}
+
+export interface EquationStepsDto {
+  summary: string;
+  summary_latex: string;
+  steps: LinearStep[];
+}
+
+export interface SubtermInfo {
+  path: string;
+  plain: string;
+  latex: string;
+}
+
+export type EvalStatus =
+  | "ready_exact"
+  | "ready_decimal"
+  | "multi_var"
+  | "function_x"
+  | "incomplete"
+  | "error";
+
+export interface EvalDto {
+  ok: boolean;
+  exact: boolean;
+  status: EvalStatus;
+  is_matrix: boolean;
+  is_system: boolean;
+  expr_latex: string;
+  interactive_latex: string;
+  display: string;
+  latex: string;
+  approx_f64: number | null;
+  error: string | null;
+  subterms: SubtermInfo[];
+  atoms: Record<string, string>;
+}
+
+export type AngleUnit = "rad" | "deg";
+
+export interface BoardSnapshot {
+  blocks: MathBlock[];
+  evaluations: Record<string, EvalDto>;
+  board_error: string | null;
+  can_undo: boolean;
+  can_redo: boolean;
+  angle_unit?: AngleUnit;
+}
+
+export interface GridTicks {
+  major_step: number;
+  minor_step: number;
+  major_ticks: number[];
+}
+
+export interface GridAndRootsDto {
+  x_grid: GridTicks;
+  y_grid: GridTicks;
+  roots: [number, number][];
+  intersections: [number, number][];
+}
+
+export interface GeometryHudDto {
+  dx_latex: string;
+  dy_latex: string;
+  distance_latex: string;
+  distance_f64: number;
+  slope_latex: string;
+  midpoint_latex: string;
+  line_latex: string;
+  angle_deg: number;
+  resultant_x: number;
+  resultant_y: number;
+  resultant_latex: string;
+  dot_latex: string;
+  vec_angle_deg: number | null;
+}
+
+export interface PorogapitStep {
+  index: number;
+  digit_column: number;
+  brought_down_digit: number | null;
+  is_decimal_step: boolean;
+  working_value: string;
+  quotient_digit: number;
+  product: string;
+  remainder: string;
+}
+
+export interface PorogapitTrace {
+  dividend: string;
+  divisor: string;
+  is_negative: boolean;
+  integer_quotient: string;
+  decimal_digits: string;
+  remainder: string;
+  repeating_start: number | null;
+  steps: PorogapitStep[];
+}
+
+export interface PorogapitResponse {
+  trace: PorogapitTrace;
+  formatted_quotient: string;
+}
+
+export interface PartialProduct {
+  multiplier_digit: number;
+  shift: number;
+  value: string;
+  carries: number[];
+}
+
+export interface ColumnMulTrace {
+  multiplicand: string;
+  multiplier: string;
+  is_negative: boolean;
+  partial_products: PartialProduct[];
+  final_product: string;
+}
+
+export interface LinearStep {
+  kind: string;
+  description: string;
+  left_latex: string;
+  right_latex: string;
+}
+
+export interface LinearEquationTrace {
+  variable: string;
+  steps: LinearStep[];
+  solution: { Unique: unknown } | "NoSolution" | "InfiniteSolutions";
+}
+
+export interface StatsSummary {
+  count: number;
+  sum: number;
+  min: number;
+  max: number;
+  range: number;
+  mean: number;
+  median: number;
+  modes: number[];
+  q1: number;
+  q3: number;
+  iqr: number;
+  whisker_low: number;
+  whisker_high: number;
+  outliers: number[];
+  population_variance: number;
+  population_std_dev: number;
+  sample_variance: number | null;
+  sample_std_dev: number | null;
+}
+
+export interface HistogramBin {
+  start: number;
+  end: number;
+  count: number;
+}
+
+export interface TTestResult {
+  count: number;
+  mean: number;
+  sample_std_dev: number;
+  mu0: number;
+  t_stat: number;
+  df: number;
+  p_value_two_tailed: number;
+  ci95_low: number;
+  ci95_high: number;
+  significant_005: boolean;
+}
+
+export interface StatsResponse {
+  summary: StatsSummary;
+  histogram: HistogramBin[];
+}
+
+export interface RegressionResult {
+  degree: number;
+  coefficients: number[];
+  r_squared: number;
+  rmse: number;
+}
+
+export interface BatchedCurvesBinary {
+  ranges: [number, number][];
+  points: Float32Array;
+}
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function getBoardSnapshot(): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("get_board_snapshot");
+}
+
+export async function upsertBoardBlock(block: MathBlock): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("upsert_board_block", { block });
+}
+
+export async function removeBoardBlock(id: string): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("remove_board_block", { id });
+}
+
+export async function clearBoard(): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("clear_board");
+}
+
+export async function moveBoardBlock(
+  id: string,
+  x: number,
+  y: number,
+  onBoard: boolean,
+): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("move_board_block", { id, x, y, onBoard });
+}
+
+export async function mergeBoardBlocks(
+  sourceId: string,
+  targetId: string,
+  op: "add" | "sub" | "mul" | "div" | "pow" | "eq",
+): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("merge_board_blocks", { sourceId, targetId, op });
+}
+
+export async function mergeBoardSystem(
+  sourceId: string,
+  targetId: string,
+): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("merge_board_system", { sourceId, targetId });
+}
+
+export type CardTransformKind =
+  | "sqrt"
+  | "square"
+  | "cube"
+  | "abs"
+  | "reciprocal"
+  | "negate"
+  | "sin"
+  | "cos"
+  | "tan"
+  | "asin"
+  | "acos"
+  | "atan"
+  | "ln"
+  | "log"
+  | "exp";
+
+export async function transformBoardBlock(
+  id: string,
+  transform: CardTransformKind,
+  path?: string,
+): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("transform_board_block", { id, transform, path: path ?? null });
+}
+
+export async function replaceBlockAtom(
+  id: string,
+  path: string,
+  replacement: string,
+): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("replace_block_atom", { id, path, replacement });
+}
+
+export async function applyMatrixOp(
+  id: string,
+  op: "det" | "transpose" | "inv",
+): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("apply_matrix_op", { id, op });
+}
+
+export async function splitBoardBlock(id: string, newId: string): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("split_board_block", { id, newId });
+}
+
+export async function generateAnswerBlock(
+  sourceId: string,
+  newId: string,
+): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("generate_answer_block", { sourceId, newId });
+}
+
+export async function inspectBlockActions(expression: string): Promise<BlockActionsDto> {
+  return invoke<BlockActionsDto>("inspect_block_actions", { expression });
+}
+
+export async function solveEquationCard(expression: string): Promise<EquationStepsDto> {
+  return invoke<EquationStepsDto>("solve_equation_card", { expression });
+}
+
+export async function listBlockMethods(expression: string): Promise<MethodInfo[]> {
+  return invoke<MethodInfo[]>("list_block_methods", { expression });
+}
+
+export async function generateBlockSteps(
+  expression: string,
+  methodId: string,
+): Promise<MethodStepsOutput> {
+  return invoke<MethodStepsOutput>("generate_block_steps", { expression, methodId });
+}
+
+export async function undoBoard(): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("undo_board");
+}
+
+export async function setAngleUnit(unit: AngleUnit): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("set_angle_unit", { unit });
+}
+
+export async function redoBoard(): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("redo_board");
+}
+
+export async function exportMathraJson(): Promise<string> {
+  return invoke<string>("export_mathra_json");
+}
+
+export async function importMathraJson(json: string): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("import_mathra_json", { json });
+}
+
+/**
+ * Receives ALL visible curve points in ONE raw binary ArrayBuffer (zero JSON serialization).
+ * Header layout (little-endian): [u32 curveCount, (u32 start, u32 end) * curveCount]
+ * Body layout: flat Float32Array [x0, y0, x1, y1, ...] with NaN segment/curve breaks.
+ */
+export async function sampleCurvesBinary(
+  expressions: string[],
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+  widthPx: number,
+  heightPx: number,
+): Promise<BatchedCurvesBinary> {
+  const raw = await invoke<ArrayBuffer>("sample_curves_binary", {
+    expressions,
+    xMin,
+    xMax,
+    yMin,
+    yMax,
+    widthPx,
+    heightPx,
+  });
+
+  const view = new DataView(raw);
+  const curveCount = view.getUint32(0, true);
+  const ranges: [number, number][] = [];
+  let offset = 4;
+  for (let i = 0; i < curveCount; i++) {
+    const start = view.getUint32(offset, true);
+    const end = view.getUint32(offset + 4, true);
+    ranges.push([start, end]);
+    offset += 8;
+  }
+  const points = new Float32Array(raw, offset);
+  return { ranges, points };
+}
+
+export async function computeGridAndRoots(
+  expressions: string[],
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+): Promise<GridAndRootsDto> {
+  return invoke<GridAndRootsDto>("compute_grid_and_roots", {
+    expressions,
+    xMin,
+    xMax,
+    yMin,
+    yMax,
+  });
+}
+
+export async function analyzePointsAndVectors(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): Promise<GeometryHudDto> {
+  return invoke<GeometryHudDto>("analyze_points_and_vectors", { ax, ay, bx, by });
+}
+
+export async function computePorogapit(
+  dividend: string,
+  divisor: string,
+  decimals: number,
+): Promise<PorogapitResponse> {
+  return invoke<PorogapitResponse>("compute_porogapit", { dividend, divisor, decimals });
+}
+
+export async function computeColumnMul(a: string, b: string): Promise<ColumnMulTrace> {
+  return invoke<ColumnMulTrace>("compute_column_mul", { a, b });
+}
+
+export async function solveLinearSteps(
+  varName: string,
+  a: string,
+  b: string,
+  c: string,
+  d: string,
+): Promise<LinearEquationTrace> {
+  return invoke<LinearEquationTrace>("solve_linear_steps", { var: varName, a, b, c, d });
+}
+
+export async function computeStatistics(
+  values: number[],
+  bins: number | null,
+): Promise<StatsResponse> {
+  return invoke<StatsResponse>("compute_statistics", { values, bins });
+}
+
+export async function computeRegression(
+  points: [number, number][],
+  degree: number,
+): Promise<RegressionResult> {
+  return invoke<RegressionResult>("compute_regression", { points, degree });
+}
+
+export async function computeTTest(values: number[], mu0: number): Promise<TTestResult> {
+  return invoke<TTestResult>("compute_t_test", { values, mu0 });
+}

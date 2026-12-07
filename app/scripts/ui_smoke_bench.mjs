@@ -1,0 +1,752 @@
+#!/usr/bin/env node
+/**
+ * Phase 3 & 4: Automated Headless Frontend UI Smoke, Interaction & 60fps Stress Benchmark.
+ *
+ * Bundles and executes the real `src/main.ts` against a lightweight DOM + Canvas 2D +
+ * Tauri IPC harness so runtime crashes (e.g. TDZ ReferenceError), theme/ghost-triangle
+ * regressions, zoom-scaling regressions, contextmenu guards, and 60fps pan/zoom budgets
+ * are caught automatically before shipping.
+ */
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { performance } from "node:perf_hooks";
+import * as esbuild from "esbuild";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const appDir = path.resolve(__dirname, "..");
+
+// ---------------------------------------------------------------------------
+// 1. Lightweight DOM + Canvas 2D Mock (supports querySelector, events, style)
+// ---------------------------------------------------------------------------
+class MockClassList {
+  constructor(el) {
+    this.el = el;
+    this.set = new Set();
+  }
+  _syncFromAttr(val) {
+    this.set = new Set(String(val || "").split(/\s+/).filter(Boolean));
+  }
+  add(...names) {
+    names.forEach((n) => this.set.add(n));
+  }
+  remove(...names) {
+    names.forEach((n) => this.set.delete(n));
+  }
+  contains(name) {
+    return this.set.has(name);
+  }
+  toggle(name, force) {
+    if (force === undefined) {
+      if (this.set.has(name)) {
+        this.set.delete(name);
+        return false;
+      }
+      this.set.add(name);
+      return true;
+    }
+    if (force) this.set.add(name);
+    else this.set.delete(name);
+    return !!force;
+  }
+  toString() {
+    return [...this.set].join(" ");
+  }
+}
+
+class MockEvent {
+  constructor(type, init = {}) {
+    this.type = type;
+    this.bubbles = init.bubbles ?? true;
+    this.cancelable = init.cancelable ?? true;
+    this.defaultPrevented = false;
+    this.propagationStopped = false;
+    this.target = null;
+    this.currentTarget = null;
+    Object.assign(this, init);
+  }
+  preventDefault() {
+    this.defaultPrevented = true;
+  }
+  stopPropagation() {
+    this.propagationStopped = true;
+  }
+}
+
+function makeCanvasCtx(logOps) {
+  return {
+    save() {},
+    restore() {},
+    setTransform() {},
+    clearRect() {
+      logOps.clears++;
+    },
+    fillRect() {
+      logOps.fills++;
+    },
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    closePath() {},
+    stroke() {
+      logOps.strokes++;
+    },
+    fill() {
+      logOps.fills++;
+    },
+    fillText() {
+      logOps.texts++;
+    },
+    setLineDash() {},
+    measureText(s) {
+      return { width: String(s).length * 7 };
+    },
+    strokeStyle: "",
+    fillStyle: "",
+    lineWidth: 1,
+    font: "",
+    textAlign: "left",
+    textBaseline: "alphabetic",
+    lineJoin: "miter",
+    lineCap: "butt",
+  };
+}
+
+class MockElement {
+  constructor(tagName, ownerDocument) {
+    this.tagName = tagName.toUpperCase();
+    this.ownerDocument = ownerDocument;
+    this.id = "";
+    this.attrs = new Map();
+    this.dataset = {};
+    this.classList = new MockClassList(this);
+    this.style = {};
+    this.children = [];
+    this.parentNode = null;
+    this.listeners = new Map();
+    this._textContent = "";
+    this.value = "";
+    this.width = 0;
+    this.height = 0;
+    this.drawStats = { clears: 0, strokes: 0, fills: 0, texts: 0 };
+    this._ctx = this.tagName === "CANVAS" ? makeCanvasCtx(this.drawStats) : null;
+  }
+  get className() {
+    return this.classList.toString();
+  }
+  set className(v) {
+    this.classList._syncFromAttr(v);
+  }
+  get textContent() {
+    return this._textContent;
+  }
+  set textContent(v) {
+    this._textContent = String(v ?? "");
+    this.children = [];
+  }
+  set innerHTML(html) {
+    this.children = [];
+    this._textContent = "";
+    parseHtmlInto(String(html || ""), this, this.ownerDocument);
+  }
+  get innerHTML() {
+    return this._textContent;
+  }
+  setAttribute(k, v) {
+    const val = String(v);
+    this.attrs.set(k, val);
+    if (k === "id") this.id = val;
+    else if (k === "class") this.classList._syncFromAttr(val);
+    else if (k === "value") this.value = val;
+    else if (k.startsWith("data-")) {
+      const camel = k
+        .slice(5)
+        .replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      this.dataset[camel] = val;
+    }
+  }
+  getAttribute(k) {
+    if (k === "id") return this.id || null;
+    if (k === "class") return this.className;
+    if (k.startsWith("data-")) {
+      const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+      if (camel in this.dataset) return String(this.dataset[camel]);
+    }
+    return this.attrs.has(k) ? this.attrs.get(k) : null;
+  }
+  appendChild(child) {
+    if (child.parentNode) child.remove();
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+  remove() {
+    if (!this.parentNode) return;
+    const idx = this.parentNode.children.indexOf(this);
+    if (idx >= 0) this.parentNode.children.splice(idx, 1);
+    this.parentNode = null;
+  }
+  contains(node) {
+    let cur = node;
+    while (cur) {
+      if (cur === this) return true;
+      cur = cur.parentNode;
+    }
+    return false;
+  }
+  addEventListener(type, fn) {
+    if (!this.listeners.has(type)) this.listeners.set(type, []);
+    this.listeners.get(type).push(fn);
+  }
+  removeEventListener(type, fn) {
+    const list = this.listeners.get(type);
+    if (!list) return;
+    const idx = list.indexOf(fn);
+    if (idx >= 0) list.splice(idx, 1);
+  }
+  dispatchEvent(ev) {
+    if (!ev.target) ev.target = this;
+    let cur = this;
+    while (cur) {
+      ev.currentTarget = cur;
+      const list = cur.listeners.get(ev.type) || [];
+      for (const fn of [...list]) fn.call(cur, ev);
+      if (ev.propagationStopped || !ev.bubbles) break;
+      cur = cur.parentNode;
+    }
+    if (!ev.propagationStopped && ev.bubbles && this.ownerDocument && cur !== this.ownerDocument) {
+      ev.currentTarget = this.ownerDocument;
+      for (const fn of [...(this.ownerDocument.listeners.get(ev.type) || [])]) {
+        fn.call(this.ownerDocument, ev);
+      }
+    }
+    return !ev.defaultPrevented;
+  }
+  click() {
+    this.dispatchEvent(new MockEvent("click"));
+  }
+  focus() {}
+  getContext(type) {
+    return type === "2d" ? this._ctx : null;
+  }
+  getBoundingClientRect() {
+    return { left: 0, top: 0, right: 1200, bottom: 760, width: 1200, height: 760 };
+  }
+  matches(sel) {
+    return sel
+      .split(",")
+      .map((s) => s.trim())
+      .some((part) => matchSimpleSelector(this, part));
+  }
+  closest(sel) {
+    let cur = this;
+    while (cur && cur.tagName) {
+      if (cur.matches(sel)) return cur;
+      cur = cur.parentNode;
+    }
+    return null;
+  }
+  querySelectorAll(sel) {
+    const out = [];
+    const walk = (node) => {
+      for (const ch of node.children) {
+        if (ch.matches(sel)) out.push(ch);
+        walk(ch);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(sel) {
+    return this.querySelectorAll(sel)[0] ?? null;
+  }
+}
+
+function matchSimpleSelector(el, sel) {
+  if (!sel) return false;
+  // Handle simple descendant chain `a b`
+  const parts = sel.trim().split(/\s+/);
+  if (parts.length > 1) {
+    const last = parts[parts.length - 1];
+    if (!matchSimpleSelector(el, last)) return false;
+    let anc = el.parentNode;
+    const prefix = parts.slice(0, -1).join(" ");
+    while (anc && anc.tagName) {
+      if (matchSimpleSelector(anc, prefix)) return true;
+      anc = anc.parentNode;
+    }
+    return false;
+  }
+  let rest = parts[0];
+  // Extract attribute selectors [k="v"] or [k]
+  const attrMatches = [...rest.matchAll(/\[([^=\]]+)(?:="([^"]*)")?\]/g)];
+  rest = rest.replace(/\[[^\]]+\]/g, "");
+  for (const [, k, v] of attrMatches) {
+    const got = el.getAttribute(k);
+    if (v === undefined) {
+      if (got === null) return false;
+    } else if (got !== v) {
+      return false;
+    }
+  }
+  // Extract #id and .classes and optional tag
+  const idMatch = rest.match(/#([A-Za-z0-9_-]+)/);
+  if (idMatch) {
+    if (el.id !== idMatch[1]) return false;
+    rest = rest.replace(idMatch[0], "");
+  }
+  const classes = [...rest.matchAll(/\.([A-Za-z0-9_-]+)/g)].map((m) => m[1]);
+  rest = rest.replace(/\.[A-Za-z0-9_-]+/g, "");
+  for (const c of classes) {
+    if (!el.classList.contains(c)) return false;
+  }
+  if (rest && rest !== "*") {
+    if (el.tagName !== rest.toUpperCase()) return false;
+  }
+  return true;
+}
+
+const VOID_TAGS = new Set(["INPUT", "BR", "HR", "IMG", "META", "LINK"]);
+
+function parseHtmlInto(html, root, doc) {
+  const stack = [root];
+  const tokenRe = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)([^>]*?)(\/?)>|([^<]+)/g;
+  let m;
+  while ((m = tokenRe.exec(html)) !== null) {
+    if (m[0].startsWith("<!--")) continue;
+    if (m[1]) {
+      const closeTag = m[1].toUpperCase();
+      for (let i = stack.length - 1; i > 0; i--) {
+        if (stack[i].tagName === closeTag) {
+          stack.length = i;
+          break;
+        }
+      }
+      continue;
+    }
+    if (m[2]) {
+      const tag = m[2];
+      const attrStr = m[3] || "";
+      const selfClose = Boolean(m[4]) || VOID_TAGS.has(tag.toUpperCase());
+      const el = new MockElement(tag, doc);
+      const attrRe = /([a-zA-Z0-9_:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+      let am;
+      while ((am = attrRe.exec(attrStr)) !== null) {
+        const k = am[1];
+        const v = am[2] ?? am[3] ?? am[4] ?? "";
+        el.setAttribute(k, v);
+      }
+      stack[stack.length - 1].appendChild(el);
+      if (!selfClose) stack.push(el);
+      continue;
+    }
+    if (m[5]) {
+      const parent = stack[stack.length - 1];
+      parent._textContent += m[5];
+      if (parent.tagName === "TEXTAREA") parent.value += m[5];
+    }
+  }
+}
+
+function createMockDocument() {
+  const doc = {
+    compatMode: "CSS1Compat",
+    listeners: new Map(),
+    documentElement: null,
+    body: null,
+    activeElement: null,
+    createElement(tag) {
+      return new MockElement(tag, doc);
+    },
+    getElementById(id) {
+      const find = (node) => {
+        if (node.id === id) return node;
+        for (const ch of node.children) {
+          const hit = find(ch);
+          if (hit) return hit;
+        }
+        return null;
+      };
+      return find(doc.body);
+    },
+    querySelector(sel) {
+      return doc.body.querySelector(sel);
+    },
+    querySelectorAll(sel) {
+      return doc.body.querySelectorAll(sel);
+    },
+    addEventListener(type, fn) {
+      if (!doc.listeners.has(type)) doc.listeners.set(type, []);
+      doc.listeners.get(type).push(fn);
+    },
+  };
+  doc.documentElement = new MockElement("html", doc);
+  doc.body = new MockElement("body", doc);
+  doc.documentElement.appendChild(doc.body);
+  const app = new MockElement("div", doc);
+  app.id = "app";
+  doc.body.appendChild(app);
+  return doc;
+}
+
+// ---------------------------------------------------------------------------
+// 2. Mock Tauri IPC Backend (tracks calls + serves realistic snapshots)
+// ---------------------------------------------------------------------------
+const ipcCalls = [];
+const starterBlocks = [
+  { id: "b_eq", x: -5.2, y: 2.2, label: null, expression: "20 + x + 10 = 90", history_trail: [], on_board: true, is_answer: false },
+  { id: "b_div", x: -0.6, y: 2.2, label: null, expression: "125 / 5", history_trail: [], on_board: true, is_answer: false },
+  { id: "b_quad", x: -5.2, y: -0.6, label: null, expression: "x^2 - 5x + 6 = 0", history_trail: [], on_board: true, is_answer: false },
+  { id: "b_frac", x: -0.6, y: -0.6, label: null, expression: "\\frac{2}{3} + \\frac{1}{6}", history_trail: [], on_board: true, is_answer: false },
+];
+
+let mockAngleUnit = "rad";
+function makeSnapshot(blocks = starterBlocks) {
+  const evaluations = {};
+  for (const b of blocks) {
+    evaluations[b.id] = {
+      ok: true,
+      exact: true,
+      status: "ready_exact",
+      is_matrix: false,
+      is_system: false,
+      expr_latex: b.expression,
+      interactive_latex: b.expression,
+      display: "ok",
+      latex: "ok",
+      approx_f64: 1,
+      error: null,
+      subterms: [],
+      atoms: {},
+    };
+  }
+  return { blocks: [...blocks], evaluations, board_error: null, can_undo: true, can_redo: false, angle_unit: mockAngleUnit };
+}
+
+function makeBinaryCurves(curveCount) {
+  const ptsPerCurve = 256;
+  const headerBytes = 4 + curveCount * 8;
+  const buf = new ArrayBuffer(headerBytes + curveCount * ptsPerCurve * 2 * 4);
+  const view = new DataView(buf);
+  view.setUint32(0, curveCount, true);
+  let floatOffset = 0;
+  for (let i = 0; i < curveCount; i++) {
+    view.setUint32(4 + i * 8, floatOffset, true);
+    view.setUint32(4 + i * 8 + 4, floatOffset + ptsPerCurve * 2, true);
+    floatOffset += ptsPerCurve * 2;
+  }
+  const f32 = new Float32Array(buf, headerBytes);
+  for (let c = 0; c < curveCount; c++) {
+    const base = c * ptsPerCurve * 2;
+    for (let k = 0; k < ptsPerCurve; k++) {
+      const x = -10 + (20 * k) / (ptsPerCurve - 1);
+      f32[base + k * 2] = x;
+      f32[base + k * 2 + 1] = Math.sin(x + c);
+    }
+  }
+  return buf;
+}
+
+async function mockInvoke(cmd, args = {}) {
+  ipcCalls.push({ cmd, args });
+  switch (cmd) {
+    case "get_board_snapshot":
+      return makeSnapshot();
+    case "set_angle_unit":
+      mockAngleUnit = args.unit === "deg" ? "deg" : "rad";
+      return makeSnapshot();
+    case "upsert_board_block": {
+      const b = args.block ?? args;
+      starterBlocks.push({ ...b, on_board: true });
+      return makeSnapshot();
+    }
+    case "sample_curves_binary":
+      return makeBinaryCurves((args.expressions || []).length || 2);
+    case "compute_grid_and_roots":
+      return {
+        x_grid: { major_step: 1, minor_step: 0.2, major_ticks: [-4, -3, -2, -1, 0, 1, 2, 3, 4] },
+        y_grid: { major_step: 1, minor_step: 0.2, major_ticks: [-4, -3, -2, -1, 0, 1, 2, 3, 4] },
+        roots: [[1.4142, 0], [-1.4142, 0]],
+        intersections: [],
+      };
+    case "analyze_points_and_vectors":
+      return {
+        dx_latex: "2",
+        dy_latex: "3",
+        distance_latex: "\\sqrt{13}",
+        distance_f64: Math.sqrt(13),
+        slope_latex: "\\frac{3}{2}",
+        midpoint_latex: "(2, 3.5)",
+        line_latex: "y = 1.5x + 0.5",
+        angle_deg: 56.3,
+        resultant_x: 4,
+        resultant_y: 7,
+        resultant_latex: "(4, 7)",
+        dot_latex: "13",
+        vec_angle_deg: 11.3,
+      };
+    case "compute_statistics":
+      return {
+        summary: {
+          count: 9, sum: 70, min: 2, max: 30, range: 28, mean: 7.778, median: 5,
+          modes: [4], q1: 4, q3: 7, iqr: 3, whisker_low: 2, whisker_high: 9, outliers: [30],
+          population_variance: 65.5, population_std_dev: 8.09, sample_variance: 73.69, sample_std_dev: 8.58,
+        },
+        histogram: [{ start: 2, end: 11, count: 8 }, { start: 21, end: 30, count: 1 }],
+      };
+    case "compute_regression":
+      return { degree: 1, coefficients: [1.0, 2.0], r_squared: 0.998 };
+    case "compute_t_test":
+      return {
+        count: 9, mean: 7.778, sample_std_dev: 8.58, mu0: args.mu0 ?? 5,
+        t_stat: 0.971, df: 8, p_value_two_tailed: 0.360, ci95_low: 1.18, ci95_high: 14.37,
+        significant_005: false,
+      };
+    case "inspect_block_actions":
+      return { can_split: true, is_equation: false, porogapit_pair: null, mul_pair: null, has_x_var: false };
+    case "list_block_methods":
+      return [{ id: "linear_transpose", title: "Metode Pindah Ruas", subtitle: "Selesaikan" }];
+    case "generate_block_steps":
+      return {
+        kind: "steps_list",
+        method_title: "Metode Pindah Ruas",
+        summary_latex: "x = 60",
+        steps: [
+          { kind: "Initial", description: "Persamaan awal", left_latex: "x + 30", right_latex: "90" },
+          { kind: "MoveConstantTerm", description: "Pindahkan 30 ke kanan", left_latex: "x", right_latex: "90 - 30" },
+          { kind: "Conclude", description: "Hasil akhir", left_latex: "x", right_latex: "60" },
+        ],
+      };
+    default:
+      return makeSnapshot();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3. Bundle `src/main.ts` with esbuild (stubbing CSS & heavy MathLive webcomponent)
+// ---------------------------------------------------------------------------
+const stubPlugin = {
+  name: "smoke-stubs",
+  setup(build) {
+    build.onResolve({ filter: /\.css$/ }, () => ({ path: "css-stub", namespace: "stub" }));
+    build.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "" }));
+    build.onResolve({ filter: /^mathlive$/ }, () => ({ path: "mathlive-stub", namespace: "ml" }));
+    build.onLoad({ filter: /.*/, namespace: "ml" }, () => ({
+      contents: `export class MathfieldElement { static fontsDirectory = ""; static soundsDirectory = null; }`,
+    }));
+    build.onResolve({ filter: /^@tauri-apps\/api\/core$/ }, () => ({ path: "tauri-stub", namespace: "tauri" }));
+    build.onLoad({ filter: /.*/, namespace: "tauri" }, () => ({
+      contents: `export const invoke = (...a) => globalThis.__MOCK_INVOKE__(...a);`,
+    }));
+  },
+};
+
+const result = await esbuild.build({
+  entryPoints: [path.join(appDir, "src/main.ts")],
+  bundle: true,
+  format: "esm",
+  platform: "neutral",
+  write: false,
+  plugins: [stubPlugin],
+});
+const code = result.outputFiles[0].text;
+
+// Install Browser Globals
+const doc = createMockDocument();
+const storage = new Map();
+const consoleErrors = [];
+const origConsoleError = console.error;
+console.error = (...args) => {
+  consoleErrors.push(args.map(String).join(" "));
+};
+
+globalThis.__MOCK_INVOKE__ = mockInvoke;
+globalThis.document = doc;
+globalThis.CSS = { escape: (s) => String(s).replace(/([^a-zA-Z0-9_-])/g, "\\$1") };
+globalThis.localStorage = {
+  getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+  setItem: (k, v) => storage.set(k, String(v)),
+};
+globalThis.ResizeObserver = class {
+  observe() {}
+  disconnect() {}
+};
+globalThis.requestAnimationFrame = (cb) => {
+  cb(performance.now());
+  return 1;
+};
+globalThis.window = {
+  __TAURI_INTERNALS__: { invoke: mockInvoke },
+  devicePixelRatio: 2,
+  innerWidth: 1280,
+  innerHeight: 760,
+  matchMedia: () => ({ matches: false }),
+  setTimeout: globalThis.setTimeout,
+  clearTimeout: globalThis.clearTimeout,
+  setInterval: globalThis.setInterval,
+  clearInterval: globalThis.clearInterval,
+};
+
+// Execute the real bundled `main.ts`!
+const dataUrl = `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`;
+await import(dataUrl);
+// Wait a tick for async `bootstrap()` promises (`getBoardSnapshot`, `runStats`, `runReg`, `runTTest`)
+await new Promise((r) => setTimeout(r, 60));
+
+console.error = origConsoleError;
+
+// ---------------------------------------------------------------------------
+// 4. Phase 3 Assertions: Zero Crash, Cards Rendered, Theme Guard, Zoom Scale,
+//    Context Menu Guard, Catalog Lanjutan, Statistik t-Test!
+// ---------------------------------------------------------------------------
+assert.equal(consoleErrors.length, 0, `Unexpected console.error during bootstrap: ${consoleErrors.join(" | ")}`);
+
+const cards = doc.querySelectorAll(".board-card");
+assert.equal(cards.length, 4, `Expected 4 starter cards rendered on Papan, got ${cards.length}`);
+
+// Check Grafik sidebar curves rendered!
+const curveInputs = doc.querySelectorAll(".curve-input");
+assert.equal(curveInputs.length, 2, `Expected 2 starter curves on Grafik, got ${curveInputs.length}`);
+
+// Check RAD <-> DEG toggle button invokes set_angle_unit and flips label cleanly!
+const angleBtn = doc.getElementById("btn-angle");
+assert.equal(angleBtn.textContent, "RAD");
+angleBtn.click();
+await new Promise((r) => setTimeout(r, 20));
+assert.equal(angleBtn.textContent, "DEG");
+assert.ok(angleBtn.classList.contains("is-on"), "DEG mode should highlight btn-angle");
+assert.ok(ipcCalls.some((c) => c.cmd === "set_angle_unit" && c.args.unit === "deg"));
+angleBtn.click();
+await new Promise((r) => setTimeout(r, 20));
+assert.equal(angleBtn.textContent, "RAD");
+
+// Check Theme toggle on Papan NEVER draws Layer 3 active triangle (`boardOnly: true`)!
+const papanStage = doc.getElementById("canvas-stage");
+const papanActiveLayer = papanStage.querySelector(".layer-active");
+const strokesBefore = papanActiveLayer.drawStats.strokes;
+doc.getElementById("btn-theme").click(); // Light -> Dark
+doc.getElementById("btn-theme").click(); // Dark -> Light
+assert.equal(
+  papanActiveLayer.drawStats.strokes,
+  strokesBefore,
+  "Ghost triangle regression: Papan layer-active drew strokes on theme toggle!"
+);
+assert.equal(papanActiveLayer.drawStats.strokes, 0, "Papan layer-active should have 0 strokes!");
+
+// Check Zoom-Out scales every `.board-card` below 1.0 via crisp CSS `zoom` (zero GPU transform blur!),
+// and Reset returns `zoom` to ~1.0!
+const liveCards = doc.querySelectorAll(".board-card");
+doc.getElementById("btn-zoom-out").click();
+doc.getElementById("btn-zoom-out").click();
+doc.getElementById("btn-zoom-out").click();
+const zoomedOut = Number(liveCards[0].style.zoom);
+assert.ok(Number.isFinite(zoomedOut) && zoomedOut < 0.7, `Cards did not scale down on zoom-out: zoom=${liveCards[0].style.zoom}`);
+assert.ok(!liveCards[0].style.transform, `Card should not use GPU transform scaling (causes WebKitGTK blur): ${liveCards[0].style.transform}`);
+
+doc.getElementById("btn-reset-view").click();
+const resetZoom = Number(liveCards[0].style.zoom);
+assert.ok(Number.isFinite(resetZoom) && Math.abs(resetZoom - 1) < 0.05, `Reset view zoom not ~1: ${liveCards[0].style.zoom}`);
+
+// Check global contextmenu guard (prevents WebView "Periksa Elemen" outside inputs!)
+const bodyCtxEv = new MockEvent("contextmenu");
+doc.body.dispatchEvent(bodyCtxEv);
+assert.equal(bodyCtxEv.defaultPrevented, true, "contextmenu on body must be prevented");
+
+const inputEl = doc.createElement("input");
+doc.body.appendChild(inputEl);
+const inputCtxEv = new MockEvent("contextmenu");
+inputEl.dispatchEvent(inputCtxEv);
+assert.equal(inputCtxEv.defaultPrevented, false, "contextmenu inside <input> should remain allowed");
+
+// Check Right-Click Copy & Paste workflow (card -> "Salin isi kartu" -> canvas -> "Tempel di sini")!
+cards[0].dispatchEvent(new MockEvent("contextmenu", { clientX: 220, clientY: 180 }));
+await new Promise((r) => setTimeout(r, 20));
+const copyCardBtn = doc.querySelectorAll(".ctx-item").find((b) => b.textContent === "Salin isi kartu");
+const copyAnsBtn = doc.querySelectorAll(".ctx-item").find((b) => b.textContent === "Salin jawaban");
+const dupCardBtn = doc.querySelectorAll(".ctx-item").find((b) => b.textContent === "Duplikat kartu");
+assert.ok(copyCardBtn && copyAnsBtn && dupCardBtn, "Card context menu must show Salin isi kartu, Salin jawaban, and Duplikat kartu");
+copyCardBtn.click();
+await new Promise((r) => setTimeout(r, 15));
+
+const beforePasteCount = ipcCalls.filter((c) => c.cmd === "upsert_board_block").length;
+papanStage.dispatchEvent(new MockEvent("contextmenu", { clientX: 480, clientY: 320 }));
+const pasteHereBtn = doc.querySelectorAll(".ctx-item").find((b) => b.textContent === "Tempel di sini");
+assert.ok(pasteHereBtn, "Empty canvas context menu must show Tempel di sini");
+pasteHereBtn.click();
+await new Promise((r) => setTimeout(r, 20));
+const afterPasteCount = ipcCalls.filter((c) => c.cmd === "upsert_board_block").length;
+assert.equal(afterPasteCount, beforePasteCount + 1, "Clicking Tempel di sini should upsert pasted card onto board");
+
+// Check Step Player (◀ ▶ Putar Semua) + Pindah Ruas badge on floating step card!
+const liveForSteps = doc.querySelectorAll(".board-card");
+liveForSteps[0].dispatchEvent(new MockEvent("contextmenu", { clientX: 220, clientY: 180 }));
+await new Promise((r) => setTimeout(r, 20));
+const methodBtn = doc.querySelector(".ctx-method");
+assert.ok(methodBtn, "Card context menu must render solving method button");
+methodBtn.click();
+await new Promise((r) => setTimeout(r, 25));
+const playerRoot = doc.querySelector("[data-player-root]");
+assert.ok(playerRoot, "Multi-step card must mount Step Player controls");
+const spNext = playerRoot.querySelector("[data-sp-next]");
+const spAll = playerRoot.querySelector("[data-sp-all]");
+const spCounter = playerRoot.querySelector("[data-sp-counter]");
+spNext.click();
+assert.equal(spCounter.textContent, "Langkah 2 / 3", "Clicking ▶ should advance step counter");
+spAll.click();
+assert.equal(spCounter.textContent, "Semua (3)", "Clicking Semua should reveal all steps");
+doc.querySelector("[data-step-close]")?.click();
+
+// Check Catalog drawer -> "Lanjutan" tab -> Taruh formula triggers Tauri upsert!
+doc.getElementById("btn-drawer-catalog").click();
+const lanjutanTab = doc.querySelector('.catalog-tab[data-cat="lanjutan"]');
+assert.ok(lanjutanTab, "Catalog must include Lanjutan category button");
+lanjutanTab.click();
+const putBtns = doc.querySelectorAll("[data-fput]");
+assert.ok(putBtns.length >= 7, `Expected >=7 Tahap C formulas in Lanjutan catalog, got ${putBtns.length}`);
+putBtns[0].click();
+await new Promise((r) => setTimeout(r, 20));
+assert.ok(
+  ipcCalls.some((c) => c.cmd === "upsert_board_block"),
+  "Clicking Taruh in Lanjutan catalog should invoke upsert_board_block"
+);
+
+// Check Statistik tab t-Test card hydrated cleanly!
+const ttestRes = doc.getElementById("ttest-res");
+assert.ok(ttestRes.querySelectorAll(".stat-pill").length === 5, "Statistik t-Test card should render 5 result pills");
+
+// Check Mode tabs switch cleanly (`Papan` -> `Grafik` -> `Statistik` -> `Papan`)
+for (const tab of ["graph", "stats", "board"]) {
+  doc.querySelector(`.mode-tab[data-tab="${tab}"]`).click();
+  assert.ok(doc.getElementById(`panel-${tab}`).classList.contains("active"), `Tab ${tab} failed to activate`);
+}
+
+// ---------------------------------------------------------------------------
+// 5. Phase 4 Benchmark: 80-Card Board 60-Frame Zoom/Pan UI Sync Budget (<16.6ms)
+// ---------------------------------------------------------------------------
+const spatialLayer = doc.getElementById("spatial-board-layer");
+for (let i = 0; i < 80; i++) {
+  const c = doc.createElement("div");
+  c.className = "board-card";
+  c.setAttribute("data-id", `stress_${i}`);
+  spatialLayer.appendChild(c);
+}
+
+const frameDurationsMs = [];
+for (let f = 0; f < 60; f++) {
+  const t0 = performance.now();
+  doc.getElementById(f % 2 === 0 ? "btn-zoom-in" : "btn-zoom-out").click();
+  frameDurationsMs.push(performance.now() - t0);
+}
+frameDurationsMs.sort((a, b) => a - b);
+const avgMs = frameDurationsMs.reduce((a, b) => a + b, 0) / frameDurationsMs.length;
+const p95Ms = frameDurationsMs[Math.floor(frameDurationsMs.length * 0.95)];
+const maxMs = frameDurationsMs[frameDurationsMs.length - 1];
+assert.ok(p95Ms < 16.6, `UI 80-card frame p95 exceeded 60fps budget: ${p95Ms.toFixed(2)} ms`);
+
+console.log(
+  `[Phase 3] Frontend UI Smoke & Interaction: PASS (0 console errors, 4 starter cards, 0 ghost-triangle strokes, zoom-scale OK, contextmenu guard OK, Lanjutan catalog OK, t-Test OK)`
+);
+console.log(
+  `[Phase 4] Frontend 80-Card 60fps Zoom/Redraw Sync (60 frames): avg ${avgMs.toFixed(3)} ms | p95 ${p95Ms.toFixed(3)} ms | max ${maxMs.toFixed(3)} ms (budget 16.6 ms)`
+);

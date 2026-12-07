@@ -1,0 +1,355 @@
+export type FormulaCategory =
+  | "dasar"
+  | "aljabar"
+  | "kalkulus"
+  | "geometri"
+  | "trigo"
+  | "matriks"
+  | "lanjutan"
+  | "custom";
+
+export interface FormulaItem {
+  id: string;
+  title: string;
+  category: FormulaCategory;
+  expression: string;
+  note?: string;
+  isCustom?: boolean;
+}
+
+export const FORMULA_CATEGORIES: { id: FormulaCategory; label: string }[] = [
+  { id: "dasar", label: "Dasar" },
+  { id: "aljabar", label: "Aljabar" },
+  { id: "kalkulus", label: "Kalkulus" },
+  { id: "geometri", label: "Geometri" },
+  { id: "trigo", label: "Trigo & Log" },
+  { id: "matriks", label: "Matriks & Deret" },
+  { id: "lanjutan", label: "Lanjutan" },
+  { id: "custom", label: "Rumus saya" },
+];
+
+export const BUILTIN_FORMULAS: FormulaItem[] = [
+  // Dasar
+  {
+    id: "f_poro",
+    title: "Pembagian bersusun",
+    category: "dasar",
+    expression: "125 / 5",
+    note: "Bisa pilih porogapit sisa, desimal, atau FPB",
+  },
+  {
+    id: "f_mul",
+    title: "Perkalian bersusun",
+    category: "dasar",
+    expression: "23 * 14",
+    note: "Bisa cara bersusun atau distributif",
+  },
+  {
+    id: "f_frac",
+    title: "Jumlah pecahan",
+    category: "dasar",
+    expression: "\\frac{2}{3} + \\frac{1}{6}",
+    note: "Hasil eksak dalam pecahan sederhana",
+  },
+  {
+    id: "f_kabataku",
+    title: "Operasi campuran",
+    category: "dasar",
+    expression: "5 + 3 * 2^2",
+    note: "Urutan pangkat, kali, lalu tambah",
+  },
+
+  // Aljabar
+  {
+    id: "f_spldv",
+    title: "Sistem 2 variabel (SPLDV)",
+    category: "aljabar",
+    expression: "2x + y = 10 ; x - y = 2",
+    note: "Bisa eliminasi, substitusi, campuran, Cramer, atau OBE",
+  },
+  {
+    id: "f_spltv",
+    title: "Sistem 3 variabel (SPLTV)",
+    category: "aljabar",
+    expression: "x + y + z = 6 ; 2x - y + z = 3 ; x + 2y - z = 2",
+    note: "Bisa aturan Cramer 3×3 atau OBE Gauss-Jordan",
+  },
+  {
+    id: "f_lin",
+    title: "Persamaan linear",
+    category: "aljabar",
+    expression: "2x + 5 = 5x - 4",
+    note: "Bisa cara pindah ruas atau kesetaraan",
+  },
+  {
+    id: "f_quad_fac",
+    title: "Kuadrat (akar bulat)",
+    category: "aljabar",
+    expression: "x^2 - 5x + 6 = 0",
+    note: "Pemfaktoran, kuadrat sempurna, atau ABC",
+  },
+  {
+    id: "f_quad_rad",
+    title: "Kuadrat (akar bentuk akar)",
+    category: "aljabar",
+    expression: "x^2 - 2 = 0",
+    note: "Hasil akar eksak tanpa dibulatkan",
+  },
+  {
+    id: "f_sqrt_simp",
+    title: "Sederhana bentuk akar",
+    category: "aljabar",
+    expression: "2\\sqrt{3} + \\sqrt{12}",
+    note: "Otomatis menyederhanakan akar",
+  },
+
+  {
+    id: "f_ineq_lin",
+    title: "Pertidaksamaan linear",
+    category: "aljabar",
+    expression: "-3x + 6 \\ge 0",
+    note: "Tanda berbalik saat membagi bilangan negatif",
+  },
+  {
+    id: "f_ineq_quad",
+    title: "Pertidaksamaan kuadrat",
+    category: "aljabar",
+    expression: "x^2 - 5x + 6 \\le 0",
+    note: "Uji tanda antar selang akar",
+  },
+
+  // Kalkulus
+  {
+    id: "f_fn_poly",
+    title: "Fungsi kubik f(x)",
+    category: "kalkulus",
+    expression: "x^3 - 3x^2 + 2",
+    note: "Bisa turunan 1, turunan 2, titik stasioner, atau integral",
+  },
+  {
+    id: "f_diff_chain",
+    title: "Turunan aturan rantai",
+    category: "kalkulus",
+    expression: "\\frac{d}{dx}(sin(2x) + x^3)",
+    note: "Turunan simbolik langsung terhadap x",
+  },
+  {
+    id: "f_int_sub",
+    title: "Integral substitusi u",
+    category: "kalkulus",
+    expression: "\\int \\frac{8x}{\\sqrt{x^2 + 5}} dx",
+    note: "Substitusi otomatis dengan langkah misal u dan du/dx",
+  },
+  {
+    id: "f_int_parts",
+    title: "Integral parsial (tabular)",
+    category: "kalkulus",
+    expression: "\\int (x^2 + 1)e^{2x} dx",
+    note: "Integral parsial polinomial × eksponen / trigonometri",
+  },
+  {
+    id: "f_int_def",
+    title: "Integral tentu polinomial",
+    category: "kalkulus",
+    expression: "\\int_{0}^{2} (3x^2 + 2x) dx",
+    note: "Bisa Teorema Dasar Kalkulus eksak atau Gauss-Kronrod",
+  },
+  {
+    id: "f_int_gauss",
+    title: "Integral Gauss (numerik)",
+    category: "kalkulus",
+    expression: "\\int_{0}^{1} exp(-x^2) dx",
+    note: "Akurasi tinggi dengan kuadratur 15 titik",
+  },
+  {
+    id: "f_lim_lhop",
+    title: "Limit L'Hôpital (0/0)",
+    category: "kalkulus",
+    expression: "\\lim_{x \\to 0} \\frac{sin(x)}{x}",
+    note: "Otomatis memakai aturan L'Hôpital",
+  },
+  {
+    id: "f_lim_inf",
+    title: "Limit tak hingga (x → ∞)",
+    category: "kalkulus",
+    expression: "\\lim_{x \\to \\infty} \\frac{3x^2 + 2x - 1}{x^2 - 5}",
+    note: "Aturan pangkat tertinggi eksak dan uji konvergensi",
+  },
+
+  // Geometri
+  {
+    id: "f_pyth",
+    title: "Pythagoras",
+    category: "geometri",
+    expression: "\\sqrt{3^2 + 4^2}",
+    note: "Sisi miring segitiga siku-siku",
+  },
+  {
+    id: "f_circle_area",
+    title: "Luas lingkaran",
+    category: "geometri",
+    expression: "\\pi * 7^2",
+    note: "Ganti angka 7 sesuai jari-jari",
+  },
+  {
+    id: "f_dist",
+    title: "Jarak dua titik",
+    category: "geometri",
+    expression: "\\sqrt{(4 - 1)^2 + (6 - 2)^2}",
+    note: "Akar dari selisih kuadrat x dan y",
+  },
+  {
+    id: "f_slope",
+    title: "Gradien garis",
+    category: "geometri",
+    expression: "\\frac{6 - 2}{4 - 1}",
+    note: "Perubahan y dibagi perubahan x",
+  },
+
+  // Trigonometri & Logaritma
+  {
+    id: "f_sin30_vis",
+    title: "Sinus 30° (visual segitiga)",
+    category: "trigo",
+    expression: "sin(30)",
+    note: "Aktifkan DEG di atas, lalu buka menu ⋮ → Visual lingkaran",
+  },
+  {
+    id: "f_trig_id",
+    title: "Identitas sinus kosinus",
+    category: "trigo",
+    expression: "sin(\\pi / 6)^2 + cos(\\pi / 6)^2",
+    note: "Selalu bernilai 1 untuk sudut sama",
+  },
+  {
+    id: "f_log",
+    title: "Logaritma basis 10",
+    category: "trigo",
+    expression: "log(1000) + log(10)",
+    note: "Basis sepuluh",
+  },
+  {
+    id: "f_ln",
+    title: "Logaritma natural",
+    category: "trigo",
+    expression: "ln(e^3)",
+    note: "Kebalikan fungsi eksponen e",
+  },
+  {
+    id: "f_nth_root",
+    title: "Akar pangkat tiga",
+    category: "trigo",
+    expression: "\\sqrt[3]{27}",
+    note: "Ganti 3 dan 27 dengan klik ganda",
+  },
+
+  // Matriks & Deret
+  {
+    id: "f_mat2",
+    title: "Matriks 2×2",
+    category: "matriks",
+    expression: "\\begin{pmatrix}1 & 2 \\\\ 3 & 4\\end{pmatrix}",
+    note: "Bisa hitung determinan atau invers",
+  },
+  {
+    id: "f_mat3",
+    title: "Matriks 3×3",
+    category: "matriks",
+    expression: "\\begin{pmatrix}2 & 1 & 0 \\\\ 1 & 3 & 1 \\\\ 0 & 1 & 2\\end{pmatrix}",
+    note: "Bisa hitung determinan aturan Sarrus",
+  },
+  {
+    id: "f_sum",
+    title: "Deret sigma kuadrat",
+    category: "matriks",
+    expression: "\\sum_{i=1}^{5} i^2",
+    note: "Penjumlahan dari i = 1 sampai 5",
+  },
+  {
+    id: "f_prod",
+    title: "Perkalian faktorial",
+    category: "matriks",
+    expression: "\\prod_{k=1}^{5} k",
+    note: "Hasil kali 1 × 2 × 3 × 4 × 5",
+  },
+
+  // Lanjutan (ODE, Numerik, Aljabar Linear, Teori Bilangan)
+  {
+    id: "f_ode_decay",
+    title: "ODE orde 1 (RK4)",
+    category: "lanjutan",
+    expression: "y' = -y",
+    note: "Kondisi awal otomatis y(0) = 1",
+  },
+  {
+    id: "f_ode_logistic",
+    title: "ODE logistik (RK4)",
+    category: "lanjutan",
+    expression: "y' = y * (1 - y) ; y(0) = 0.5",
+    note: "Atur kondisi awal setelah tanda titik koma",
+  },
+  {
+    id: "f_newton",
+    title: "Akar Newton-Raphson",
+    category: "lanjutan",
+    expression: "cos(x) = x",
+    note: "Persamaan transendental dengan iterasi cepat",
+  },
+  {
+    id: "f_eigen_mat",
+    title: "Nilai eigen & SVD",
+    category: "lanjutan",
+    expression: "\\begin{pmatrix}2 & 1 \\\\ 1 & 2\\end{pmatrix}",
+    note: "Pilih eigen, LU, SVD, atau Gram-Schmidt di menu langkah",
+  },
+  {
+    id: "f_egcd",
+    title: "Algoritma Euclid (Bézout)",
+    category: "lanjutan",
+    expression: "gcd(240, 46)",
+    note: "Hitung FPB sekaligus koefisien ax + by = FPB",
+  },
+  {
+    id: "f_ncr",
+    title: "Kombinasi eksak",
+    category: "lanjutan",
+    expression: "ncr(10, 3)",
+    note: "Tersedia juga npr, fact, lcm, dan modinv",
+  },
+  {
+    id: "f_prime_fac",
+    title: "Faktorisasi prima",
+    category: "lanjutan",
+    expression: "360",
+    note: "Uji prima Miller-Rabin dan uraian faktor prima",
+  },
+];
+
+const CUSTOM_STORAGE_KEY = "mathra-custom-formulas-v1";
+
+export function loadCustomFormulas(): FormulaItem[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is FormulaItem =>
+        typeof item === "object" &&
+        item !== null &&
+        typeof item.id === "string" &&
+        typeof item.title === "string" &&
+        typeof item.expression === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomFormulas(items: FormulaItem[]): void {
+  try {
+    localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota errors in restricted webviews.
+  }
+}

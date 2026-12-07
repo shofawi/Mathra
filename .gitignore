@@ -1,0 +1,16 @@
+/target
+**/*.rs.bk
+*.pdb
+.DS_Store
+node_modules/
+dist/
+app/src-tauri/gen/
+*.apk
+*.aab
+*.keystore
+*.jks
+.env
+.env.*
+.self-eval-scores.jsonl
+.agents/
+AGENTS.md

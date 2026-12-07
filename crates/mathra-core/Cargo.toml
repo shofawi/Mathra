@@ -1,0 +1,14 @@
+[package]
+name = "mathra-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure Rust deterministic math engine for Mathra"
+
+[dependencies]
+dashu.workspace = true
+nalgebra.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+statrs.workspace = true
+thiserror.workspace = true

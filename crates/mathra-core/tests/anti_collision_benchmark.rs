@@ -1,0 +1,572 @@
+//! Anti-Collision, Full-Catalog Coexistence, Cross-Topic Composition & Independent Oracle Suite.
+//!
+//! Verifies that Dasar + Tahap A + Tahap B + Tahap C NEVER collide across classifiers,
+//! board reactive DAG evaluation, interactive KaTeX rendering, method dispatch, or JSON serialization.
+
+use std::collections::BTreeMap;
+use std::time::Instant;
+
+use mathra_core::expr::split_top_level_equation;
+use mathra_core::{
+    BoardState, EquationOutcome, ExactValue, MathBlock, MethodStepsOutput, SystemSolution,
+    available_methods, eval_calculus_str, eval_str, expr_str_to_interactive_latex,
+    expr_str_to_latex, extended_gcd_i128, generate_steps_by_method, has_unfilled_placeholder,
+    is_calculus_str, is_equation_str, is_inequality_str, is_ode_str, is_prime_u64, is_system_str,
+    list_editable_atoms, mod_inverse_i128, one_sample_t_test, parse_expr, prime_factorize_u64,
+    solve_equation_str, solve_inequality_str, solve_ode_rk4, solve_system_str,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Calculus,
+    Ode,
+    Inequality,
+    System,
+    Equation,
+    Expression,
+    Incomplete,
+}
+
+fn detect_routes(input: &str) -> Vec<Route> {
+    if has_unfilled_placeholder(input) {
+        return vec![Route::Incomplete];
+    }
+    let mut matched = Vec::new();
+    if is_calculus_str(input) {
+        matched.push(Route::Calculus);
+    }
+    if is_ode_str(input) {
+        matched.push(Route::Ode);
+    }
+    if is_inequality_str(input) {
+        matched.push(Route::Inequality);
+    }
+    if is_system_str(input) {
+        matched.push(Route::System);
+    }
+    if is_equation_str(input) {
+        matched.push(Route::Equation);
+    }
+    if matched.is_empty() {
+        matched.push(Route::Expression);
+    }
+    matched
+}
+
+#[test]
+fn test_classifier_mutual_exclusion_matrix() {
+    let cases: &[(&str, Route)] = &[
+        // Dasar & Expressions
+        ("125 / 5", Route::Expression),
+        ("23 * 14", Route::Expression),
+        (r"\frac{2}{3} + \frac{1}{6}", Route::Expression),
+        ("5 + 3 * 2^2", Route::Expression),
+        (r"2\sqrt{3} + \sqrt{12}", Route::Expression),
+        (r"sin(\pi / 6)^2 + cos(\pi / 6)^2", Route::Expression),
+        ("log(1000) + log(10)", Route::Expression),
+        ("ln(e^3)", Route::Expression),
+        (r"\sqrt[3]{27}", Route::Expression),
+        (r"\begin{pmatrix}1 & 2 \\ 3 & 4\end{pmatrix}", Route::Expression),
+        (
+            r"\begin{pmatrix}2 & 1 & 0 \\ 1 & 3 & 1 \\ 0 & 1 & 2\end{pmatrix}",
+            Route::Expression,
+        ),
+        (r"\sum_{i=1}^{5} i^2", Route::Expression),
+        (r"\prod_{k=1}^{5} k", Route::Expression),
+        ("x^3 - 3x^2 + 2", Route::Expression),
+        ("360", Route::Expression),
+        ("997", Route::Expression),
+        ("gcd(240, 46)", Route::Expression),
+        ("ncr(10, 3)", Route::Expression),
+        ("npr(10, 3)", Route::Expression),
+        ("fact(10)", Route::Expression),
+        ("lcm(21, 6)", Route::Expression),
+        ("modinv(17, 3120)", Route::Expression),
+        // Equations (Linear, Quadratic, 2-var relation, Transcendental)
+        ("2x + 5 = 5x - 4", Route::Equation),
+        ("10 + a = 9", Route::Equation),
+        ("x^2 - 5x + 6 = 0", Route::Equation),
+        ("x^2 - 2 = 0", Route::Equation),
+        ("2x + y = 10", Route::Equation),
+        ("cos(x) = x", Route::Equation),
+        ("x^3 - x - 2 = 0", Route::Equation),
+        (r"\textcolor{#ffffff}{2x + 4 = 10}", Route::Equation),
+        // Systems (SPLDV, SPLTV)
+        ("2x + y = 10 ; x - y = 2", Route::System),
+        (
+            "x + y + z = 6 ; 2x - y + z = 3 ; x + 2y - z = 2",
+            Route::System,
+        ),
+        (r"\displaystyle 3x - 2y = 7 ; x + 4y = 11", Route::System),
+        // Inequalities (all operator variants)
+        ("2x + 3 < 9", Route::Inequality),
+        ("2x + 3 <= 9", Route::Inequality),
+        ("2x + 3 > 9", Route::Inequality),
+        ("2x + 3 >= 9", Route::Inequality),
+        (r"-3x + 6 \ge 0", Route::Inequality),
+        (r"x^2 - 5x + 6 \le 0", Route::Inequality),
+        (r"x^2 - 4 \leq 0", Route::Inequality),
+        (r"x^2 - 4 \geq 0", Route::Inequality),
+        ("x^2 - 4 ≤ 0", Route::Inequality),
+        ("x^2 - 4 ≥ 0", Route::Inequality),
+        // Calculus (Derivatives, Indefinite & Definite Integrals, Limits)
+        (r"\frac{d}{dx}(sin(2x) + x^3)", Route::Calculus),
+        ("d/dx(x^4 + 2x)", Route::Calculus),
+        (r"\int (3x^2 + 2x) dx", Route::Calculus),
+        (r"\int_{0}^{2} (3x^2 + 2x) dx", Route::Calculus),
+        (r"\int_{0}^{\pi} sin(x) dx", Route::Calculus),
+        (r"\int_{0}^{1} exp(-x^2) dx", Route::Calculus),
+        (r"\lim_{x \to 0} \frac{sin(x)}{x}", Route::Calculus),
+        (r"\lim_{x \to 2} \frac{x^2 - 4}{x - 2}", Route::Calculus),
+        // ODE (with and without `; y(x0) = y0` initial condition, plus Leibniz notation!)
+        ("y' = -y", Route::Ode),
+        ("y' = y * (1 - y) ; y(0) = 0.5", Route::Ode),
+        ("y' = x + y ; y(0) = 1", Route::Ode),
+        (r"\frac{dy}{dx} = -y", Route::Ode),
+        ("dy/dx = x + y ; y(0) = 1", Route::Ode),
+        // Incomplete placeholders
+        (r"\frac{\placeholder{}}{2} + 1", Route::Incomplete),
+        (r"\square + 5 = 10", Route::Incomplete),
+        ("2 * #? + 1", Route::Incomplete),
+    ];
+
+    let mut collisions = Vec::new();
+    for &(expr, expected) in cases {
+        let routes = detect_routes(expr);
+        if routes.len() != 1 || routes[0] != expected {
+            collisions.push(format!(
+                "`{expr}` -> got {:?}, expected [{expected:?}]",
+                routes
+            ));
+        }
+    }
+    assert!(
+        collisions.is_empty(),
+        "Classifier routing collisions detected ({}):\n{}",
+        collisions.len(),
+        collisions.join("\n")
+    );
+
+    // Ensure `split_top_level_equation` NEVER mis-splits `<=`, `>=`, or `!=`!
+    for ineq in [
+        "2x + 3 <= 9",
+        "-3x + 6 >= 0",
+        "x != 3",
+        "a <= b",
+        "x^2 - 5x + 6 >= 0",
+    ] {
+        assert!(
+            split_top_level_equation(ineq).is_none(),
+            "split_top_level_equation mistakenly split `{ineq}`"
+        );
+    }
+}
+
+/// All 33 built-in formulas mirrored directly from `app/src/formulas.ts`.
+const ALL_CATALOG_FORMULAS: &[(&str, &str)] = &[
+    ("f_poro", "125 / 5"),
+    ("f_mul", "23 * 14"),
+    ("f_frac", r"\frac{2}{3} + \frac{1}{6}"),
+    ("f_kabataku", "5 + 3 * 2^2"),
+    ("f_spldv", "2x + y = 10 ; x - y = 2"),
+    ("f_spltv", "x + y + z = 6 ; 2x - y + z = 3 ; x + 2y - z = 2"),
+    ("f_lin", "2x + 5 = 5x - 4"),
+    ("f_quad_fac", "x^2 - 5x + 6 = 0"),
+    ("f_quad_rad", "x^2 - 2 = 0"),
+    ("f_sqrt_simp", r"2\sqrt{3} + \sqrt{12}"),
+    ("f_ineq_lin", r"-3x + 6 \ge 0"),
+    ("f_ineq_quad", r"x^2 - 5x + 6 \le 0"),
+    ("f_fn_poly", "x^3 - 3x^2 + 2"),
+    ("f_diff_chain", r"\frac{d}{dx}(sin(2x) + x^3)"),
+    ("f_int_def", r"\int_{0}^{2} (3x^2 + 2x) dx"),
+    ("f_int_gauss", r"\int_{0}^{1} exp(-x^2) dx"),
+    ("f_lim_lhop", r"\lim_{x \to 0} \frac{sin(x)}{x}"),
+    ("f_pyth", r"\sqrt{3^2 + 4^2}"),
+    ("f_circle_area", r"\pi * 7^2"),
+    ("f_dist", r"\sqrt{(4 - 1)^2 + (6 - 2)^2}"),
+    ("f_slope", r"\frac{6 - 2}{4 - 1}"),
+    ("f_trig_id", r"sin(\pi / 6)^2 + cos(\pi / 6)^2"),
+    ("f_log", "log(1000) + log(10)"),
+    ("f_ln", "ln(e^3)"),
+    ("f_nth_root", r"\sqrt[3]{27}"),
+    ("f_mat2", r"\begin{pmatrix}1 & 2 \\ 3 & 4\end{pmatrix}"),
+    (
+        "f_mat3",
+        r"\begin{pmatrix}2 & 1 & 0 \\ 1 & 3 & 1 \\ 0 & 1 & 2\end{pmatrix}",
+    ),
+    ("f_sum", r"\sum_{i=1}^{5} i^2"),
+    ("f_prod", r"\prod_{k=1}^{5} k"),
+    ("f_ode_decay", "y' = -y"),
+    ("f_ode_logistic", "y' = y * (1 - y) ; y(0) = 0.5"),
+    ("f_newton", "cos(x) = x"),
+    ("f_eigen_mat", r"\begin{pmatrix}2 & 1 \\ 1 & 2\end{pmatrix}"),
+    ("f_egcd", "gcd(240, 46)"),
+    ("f_ncr", "ncr(10, 3)"),
+    ("f_prime_fac", "360"),
+];
+
+#[test]
+fn test_full_catalog_coexistence_on_single_board() {
+    let t0 = Instant::now();
+    let mut board = BoardState::new();
+
+    // Add reactive variables alongside all 36 catalog cards on the SAME board!
+    // Including `a = 10` and `k = 5` to test variable scoping & zero accidental hijacking.
+    board.upsert_block(MathBlock {
+        id: "var_k".into(),
+        x: -10.0,
+        y: 5.0,
+        label: Some("k".into()),
+        expression: "5".into(),
+        history_trail: Vec::new(),
+        on_board: true,
+        is_answer: false,
+    });
+    board.upsert_block(MathBlock {
+        id: "var_a".into(),
+        x: -10.0,
+        y: 3.0,
+        label: Some("a".into()),
+        expression: "10".into(),
+        history_trail: Vec::new(),
+        on_board: true,
+        is_answer: false,
+    });
+    board.upsert_block(MathBlock {
+        id: "use_k".into(),
+        x: -10.0,
+        y: 1.0,
+        label: None,
+        expression: "2*k + 3".into(),
+        history_trail: Vec::new(),
+        on_board: true,
+        is_answer: false,
+    });
+    board.upsert_block(MathBlock {
+        id: "eq_a".into(),
+        x: -10.0,
+        y: -1.0,
+        label: None,
+        expression: "10 + a = 9".into(),
+        history_trail: Vec::new(),
+        on_board: true,
+        is_answer: false,
+    });
+
+    for (idx, &(id, expr)) in ALL_CATALOG_FORMULAS.iter().enumerate() {
+        board.upsert_block(MathBlock {
+            id: id.into(),
+            x: (idx % 6) as f64 * 4.0,
+            y: -((idx / 6) as f64 * 3.0),
+            label: None,
+            expression: expr.into(),
+            history_trail: Vec::new(),
+            on_board: true,
+            is_answer: false,
+        });
+    }
+
+    // 1. JSON `.mathra` roundtrip on the 40-card mixed board.
+    let json = board.to_mathra_json().expect("serialize mixed board");
+    let reloaded = BoardState::from_mathra_json(&json).expect("deserialize mixed board");
+    assert_eq!(board, reloaded);
+
+    // 2. Reactive DAG evaluates without cycle or interference.
+    let evals = board.evaluate_all().expect("evaluate_all on 40-card mixed board");
+    assert_eq!(
+        evals.get("use_k").unwrap().as_ref().unwrap(),
+        &ExactValue::from_int(13)
+    );
+
+    // Build board `env` identically to Tauri `build_snapshot`.
+    let mut env = BTreeMap::new();
+    for b in &board.blocks {
+        if b.on_board
+            && let Some(lbl) = &b.label
+            && !lbl.is_empty()
+            && let Some(Ok(v)) = evals.get(&b.id)
+        {
+            env.insert(lbl.clone(), v.clone());
+        }
+    }
+
+    // Verify `10 + a = 9` is NOT hijacked by `var_a = 10` on the board!
+    let eq_a_out = solve_equation_str("10 + a = 9", &env).unwrap();
+    assert_eq!(eq_a_out.display_summary(), "a = -1");
+
+    // 3. Every single catalog card must render, route uniquely, evaluate/solve, and execute ALL its methods!
+    let mut total_methods_executed = 0usize;
+    for &(id, expr) in ALL_CATALOG_FORMULAS {
+        let tex = expr_str_to_latex(expr);
+        let itex = expr_str_to_interactive_latex(expr);
+        assert!(!tex.is_empty(), "empty LaTeX for `{id}`: `{expr}`");
+        assert!(!itex.is_empty(), "empty interactive LaTeX for `{id}`: `{expr}`");
+        let _atoms = list_editable_atoms(expr);
+
+        let routes = detect_routes(expr);
+        assert_eq!(
+            routes.len(),
+            1,
+            "catalog `{id}` (`{expr}`) matched multiple routes: {:?}",
+            routes
+        );
+        match routes[0] {
+            Route::Calculus => {
+                eval_calculus_str(expr, &env)
+                    .unwrap_or_else(|e| panic!("catalog `{id}` calculus failed: {e}"));
+            }
+            Route::Ode => {
+                solve_ode_rk4(expr, &env)
+                    .unwrap_or_else(|e| panic!("catalog `{id}` ODE failed: {e}"));
+            }
+            Route::Inequality => {
+                solve_inequality_str(expr, &env)
+                    .unwrap_or_else(|e| panic!("catalog `{id}` inequality failed: {e}"));
+            }
+            Route::System => {
+                let sol = solve_system_str(expr, &env)
+                    .unwrap_or_else(|e| panic!("catalog `{id}` system failed: {e}"));
+                assert!(matches!(sol, SystemSolution::Unique(_)));
+            }
+            Route::Equation => {
+                solve_equation_str(expr, &env)
+                    .unwrap_or_else(|e| panic!("catalog `{id}` equation failed: {e}"));
+            }
+            Route::Expression => {
+                if id != "f_fn_poly" {
+                    let ast = parse_expr(expr)
+                        .unwrap_or_else(|e| panic!("catalog `{id}` parse failed: {e}"));
+                    ast.eval(&env)
+                        .unwrap_or_else(|e| panic!("catalog `{id}` eval failed: {e}"));
+                }
+            }
+            Route::Incomplete => panic!("catalog `{id}` should not be incomplete"),
+        }
+
+        let methods = available_methods(expr, &env);
+        for m in &methods {
+            let out = generate_steps_by_method(expr, &m.id, &env).unwrap_or_else(|e| {
+                panic!("catalog `{id}` (`{expr}`) method `{}` failed: {e}", m.id)
+            });
+            match out {
+                MethodStepsOutput::StepsList { steps, .. } => assert!(!steps.is_empty()),
+                MethodStepsOutput::Porogapit { trace, .. } => assert!(!trace.steps.is_empty()),
+                MethodStepsOutput::ColumnMul { trace, .. } => {
+                    assert!(!trace.partial_products.is_empty())
+                }
+                MethodStepsOutput::TrigVisual { steps, .. } => assert!(!steps.is_empty()),
+                MethodStepsOutput::IntegralVisual { steps, .. } => assert!(!steps.is_empty()),
+                MethodStepsOutput::InequalityVisual { steps, .. } => assert!(!steps.is_empty()),
+                MethodStepsOutput::MatrixVisual { steps, .. } => assert!(!steps.is_empty()),
+                MethodStepsOutput::AlgebraVisual { steps, .. } => assert!(!steps.is_empty()),
+            }
+            total_methods_executed += 1;
+        }
+    }
+
+    // 4. Test `generate_answer_block` on one representative card from EVERY route on the live mixed board!
+    for src_id in [
+        "f_frac",
+        "f_lin",
+        "f_spldv",
+        "f_ineq_quad",
+        "f_int_def",
+        "f_ode_logistic",
+        "f_ncr",
+        "f_mat2",
+    ] {
+        let ans_id = format!("ans_{src_id}");
+        board
+            .generate_answer_block(src_id, ans_id)
+            .unwrap_or_else(|e| panic!("generate_answer_block failed for `{src_id}`: {e}"));
+    }
+
+    println!(
+        "Full 36-catalog coexistence board verified: {} methods executed + 8 cross-route answer spawns in {} ms",
+        total_methods_executed,
+        t0.elapsed().as_millis()
+    );
+}
+
+#[test]
+fn test_cross_topic_compositions_and_edge_cases() {
+    let mut env = BTreeMap::new();
+    env.insert("k".to_string(), ExactValue::from_int(2));
+    env.insert("x".to_string(), ExactValue::from_int(99)); // Must NOT hijack x-equations!
+
+    // 1. Cross-chapter algebraic compositions
+    assert_eq!(
+        eval_str("ncr(10, 3) + gcd(240, 46) * fact(4)").unwrap(),
+        ExactValue::from_int(168)
+    );
+    assert_eq!(
+        eval_str(r"det(\begin{pmatrix}2 & 1 \\ 1 & 2\end{pmatrix}) + npr(5, 2)").unwrap(),
+        ExactValue::from_int(23)
+    );
+    assert_eq!(
+        eval_str(r"sin(\pi/6) + \frac{1}{2} + log(100) + ln(e^3)").unwrap(),
+        ExactValue::from_int(6)
+    );
+    assert_eq!(
+        eval_str("modinv(17, 3120) - 2753 + lcm(12, 18) - 36").unwrap(),
+        ExactValue::zero()
+    );
+
+    // 2. Board parameter `k = 2` flows into ODE `y' = -k*y ; y(0) = 2` -> y(1) = 2*e^(-2)
+    let ode_k = solve_ode_rk4("y' = -k * y ; y(0) = 2", &env).unwrap();
+    let expected_y1 = 2.0 * (-2.0_f64).exp();
+    assert!((ode_k.y_end - expected_y1).abs() < 1e-6);
+
+    // 3. Board variable `x = 99` must NOT hijack `cos(x) = x`, `x^2 - 5x + 6 = 0`, or `x^2 - 5x + 6 <= 0`!
+    let quad = solve_equation_str("x^2 - 5x + 6 = 0", &env).unwrap();
+    assert!(matches!(quad, EquationOutcome::Quadratic { roots, .. } if roots.len() == 2));
+
+    let nr_x = generate_steps_by_method("cos(x) = x", "eq_newton_raphson", &env).unwrap();
+    assert!(matches!(
+        nr_x,
+        MethodStepsOutput::StepsList { summary_latex, .. }
+            | MethodStepsOutput::IntegralVisual { summary_latex, .. }
+            if summary_latex.contains("0.739085")
+    ));
+
+    // 4. Newton-Raphson on non-x variable `t`!
+    let nr_t = generate_steps_by_method("cos(t) = t", "eq_newton_raphson", &BTreeMap::new()).unwrap();
+    assert!(matches!(
+        nr_t,
+        MethodStepsOutput::StepsList { summary_latex, .. }
+            | MethodStepsOutput::IntegralVisual { summary_latex, .. }
+            if summary_latex.contains("t") && summary_latex.contains("0.739085")
+    ));
+
+    // 5. Singular rank-deficient matrix (rank 1, kappa = inf, Gram-Schmidt skips linearly dependent col!)
+    let sing = r"\begin{pmatrix}1 & 2 \\ 2 & 4\end{pmatrix}";
+    let svd = generate_steps_by_method(sing, "mat_svd", &BTreeMap::new()).unwrap();
+    assert!(matches!(svd, MethodStepsOutput::StepsList { summary_latex, .. } if summary_latex.contains("= 1") && summary_latex.contains(r"\infty")));
+    let gs = generate_steps_by_method(sing, "mat_gram_schmidt", &BTreeMap::new()).unwrap();
+    assert!(matches!(gs, MethodStepsOutput::StepsList { steps, .. } if steps.iter().any(|s| s.description.contains("bergantung linear"))));
+
+    // 6. Malformed / adversarial inputs never panic across ANY entrypoint!
+    let malformed = [
+        "",
+        "   ",
+        "=",
+        "==",
+        ";;;",
+        "y' =",
+        "y' = ; y(0) = 1",
+        "<= >=",
+        r"\frac{d}{dx}()",
+        r"\int_{0}^{1} dx",
+        r"\lim_{x \to 0}",
+        "fact(-5)",
+        "fact(99999)",
+        "modinv(2, 4)",
+        "gcd(0, 0)",
+        "gcd(1.5, 3)",
+        r"\begin{pmatrix}1 & 2 \\ 3\end{pmatrix}",
+    ];
+    let empty = BTreeMap::new();
+    for bad in malformed {
+        let _ = detect_routes(bad);
+        let _ = expr_str_to_latex(bad);
+        let _ = expr_str_to_interactive_latex(bad);
+        let _ = list_editable_atoms(bad);
+        let _ = available_methods(bad, &empty);
+    }
+}
+
+#[test]
+fn test_full_abc_python_oracle_if_present() {
+    let Ok(path) = std::env::var("MATHRA_FULL_ORACLE_JSON") else {
+        return;
+    };
+    let raw = std::fs::read_to_string(&path).expect("failed to read MATHRA_FULL_ORACLE_JSON");
+    let cases: Vec<serde_json::Value> = serde_json::from_str(&raw).expect("invalid oracle JSON");
+    let empty = BTreeMap::new();
+    let mut verified = 0usize;
+
+    for case in &cases {
+        let kind = case["kind"].as_str().unwrap();
+        match kind {
+            "expr" => {
+                let expr = case["expr"].as_str().unwrap();
+                let expected = case["expected"].as_str().unwrap();
+                let got = eval_str(expr)
+                    .unwrap_or_else(|e| panic!("oracle expr `{expr}` failed: {e}"));
+                assert_eq!(got.to_string(), expected, "oracle expr mismatch on `{expr}`");
+            }
+            "prime" => {
+                let n = case["n"].as_u64().unwrap();
+                let expected_prime = case["is_prime"].as_bool().unwrap();
+                let expected_factors: Vec<(u64, u32)> = case["factors"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|p| (p[0].as_u64().unwrap(), p[1].as_u64().unwrap() as u32))
+                    .collect();
+                assert_eq!(is_prime_u64(n), expected_prime, "oracle primality mismatch on {n}");
+                assert_eq!(prime_factorize_u64(n), expected_factors, "oracle factor mismatch on {n}");
+            }
+            "egcd_modinv" => {
+                let a = case["a"].as_i64().unwrap() as i128;
+                let b = case["b"].as_i64().unwrap() as i128;
+                let expected_g = case["gcd"].as_i64().unwrap() as i128;
+                let (g, x, y) = extended_gcd_i128(a, b);
+                assert_eq!(g, expected_g);
+                assert_eq!(a * x + b * y, g);
+                if let Some(exp_inv) = case["modinv"].as_i64() {
+                    assert_eq!(mod_inverse_i128(a, b).unwrap(), exp_inv as i128);
+                }
+            }
+            "calculus_num" => {
+                let expr = case["expr"].as_str().unwrap();
+                let expected = case["expected_f64"].as_f64().unwrap();
+                let res = eval_calculus_str(expr, &empty)
+                    .unwrap_or_else(|e| panic!("oracle calc `{expr}` failed: {e}"));
+                let got: f64 = eval_str(&res.plain_expr)
+                    .map(|v| v.to_f64())
+                    .unwrap_or_else(|_| res.display.parse::<f64>().unwrap());
+                assert!(
+                    (got - expected).abs() < 1e-6 * (1.0 + expected.abs()),
+                    "oracle calc mismatch on `{expr}`: got={got} expected={expected}"
+                );
+            }
+            "ode" => {
+                let expr = case["expr"].as_str().unwrap();
+                let expected = case["expected_y1"].as_f64().unwrap();
+                let res = solve_ode_rk4(expr, &empty)
+                    .unwrap_or_else(|e| panic!("oracle ODE `{expr}` failed: {e}"));
+                assert!(
+                    (res.y_end - expected).abs() < 1e-5 * (1.0 + expected.abs()),
+                    "oracle ODE mismatch on `{expr}`: got={} expected={expected}",
+                    res.y_end
+                );
+            }
+            "ttest" => {
+                let vals: Vec<f64> = case["values"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_f64().unwrap())
+                    .collect();
+                let mu0 = case["mu0"].as_f64().unwrap();
+                let exp_t = case["t_stat"].as_f64().unwrap();
+                let exp_p = case["p_value"].as_f64().unwrap();
+                let res = one_sample_t_test(&vals, mu0).unwrap();
+                assert!(
+                    (res.t_stat - exp_t).abs() < 1e-6,
+                    "oracle t_stat mismatch: got={} expected={exp_t}",
+                    res.t_stat
+                );
+                assert!(
+                    (res.p_value_two_tailed - exp_p).abs() < 1e-4,
+                    "oracle p_value mismatch: got={} expected={exp_p}",
+                    res.p_value_two_tailed
+                );
+            }
+            other => panic!("unknown oracle kind: {other}"),
+        }
+        verified += 1;
+    }
+    println!("Full Tahap A+B+C independent Python oracle verified: {verified}/{verified} (100.0%)");
+}

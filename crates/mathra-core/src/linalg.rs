@@ -1,0 +1,392 @@
+use nalgebra::DMatrix;
+
+use crate::error::MathError;
+use crate::exact::ExactValue;
+use crate::methods::MethodStepsOutput;
+use crate::steps::{LinearStep, LinearStepKind};
+
+fn exact_matrix_to_dmatrix(val: &ExactValue) -> Result<DMatrix<f64>, MathError> {
+    let ExactValue::Matrix(rows) = val else {
+        return Err(MathError::InvalidStepInput("Input bukan matriks".into()));
+    };
+    let r = rows.len();
+    let c = rows[0].len();
+    let mut data = Vec::with_capacity(r * c);
+    for row in rows {
+        for cell in row {
+            let f = cell.to_f64();
+            if !f.is_finite() {
+                return Err(MathError::InvalidNumber("Elemen matriks tidak hingga".into()));
+            }
+            data.push(f);
+        }
+    }
+    Ok(DMatrix::from_row_slice(r, c, &data))
+}
+
+fn fmt_f64_clean(v: f64) -> String {
+    if v.abs() < 1e-10 {
+        return "0".to_string();
+    }
+    let r = v.round();
+    if (v - r).abs() < 1e-8 {
+        return format!("{}", r as i64);
+    }
+    let s = format!("{v:.4}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn fmt_dmatrix_latex(m: &DMatrix<f64>) -> String {
+    let mut rows_tex = Vec::with_capacity(m.nrows());
+    for r in 0..m.nrows() {
+        let mut cells = Vec::with_capacity(m.ncols());
+        for c in 0..m.ncols() {
+            cells.push(fmt_f64_clean(m[(r, c)]));
+        }
+        rows_tex.push(cells.join(" & "));
+    }
+    format!(r"\begin{{pmatrix}} {} \end{{pmatrix}}", rows_tex.join(r" \\ "))
+}
+
+/// 1. Eigenvalues & Characteristic Polynomial (exact for 2×2, Schur/Complex Eigen via nalgebra for 3×3+).
+pub fn generate_eigen_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathError> {
+    let Some((r, c)) = val.matrix_dims() else {
+        return Err(MathError::InvalidStepInput("Input bukan matriks".into()));
+    };
+    if r != c {
+        return Err(MathError::InvalidStepInput(
+            "Nilai eigen memerlukan matriks persegi".into(),
+        ));
+    }
+
+    // Exact 2x2 characteristic polynomial: lambda^2 - tr(A)*lambda + det(A) = 0
+    if r == 2
+        && let ExactValue::Matrix(rows) = val
+    {
+        let a = &rows[0][0];
+        let d = &rows[1][1];
+        let tr = a.checked_add(d)?;
+        let det = val.matrix_det()?;
+        let four_det = ExactValue::from_int(4).checked_mul(&det)?;
+        let disc = tr.checked_mul(&tr)?.checked_sub(&four_det)?;
+
+        let mut steps = vec![
+            LinearStep {
+                kind: LinearStepKind::Initial,
+                description: "Susun persamaan karakteristik det(A − λI) = 0".into(),
+                left_latex: r"\lambda^2 - \operatorname{tr}(A)\lambda + \det(A)".into(),
+                right_latex: "0".into(),
+            },
+            LinearStep {
+                kind: LinearStepKind::CombineLikeTerms,
+                description: format!("Hitung trace tr(A) = {tr} dan determinan det(A) = {det}"),
+                left_latex: format!(
+                    r"\lambda^2 - ({})\lambda + ({})",
+                    tr.to_latex(),
+                    det.to_latex()
+                ),
+                right_latex: "0".into(),
+            },
+            LinearStep {
+                kind: LinearStepKind::CombineLikeTerms,
+                description: "Hitung diskriminan Δ = tr(A)² − 4·det(A)".into(),
+                left_latex: r"\Delta".into(),
+                right_latex: disc.to_latex(),
+            },
+        ];
+
+        let summary_latex = if disc.is_negative() {
+            let re = tr.to_f64() * 0.5;
+            let im = (-disc.to_f64()).sqrt() * 0.5;
+            format!(
+                r"\lambda_{{1,2}} = {} \pm {}i",
+                fmt_f64_clean(re),
+                fmt_f64_clean(im)
+            )
+        } else if disc.is_zero() {
+            let l = tr.checked_div(&ExactValue::from_int(2))?;
+            format!(r"\lambda_1 = \lambda_2 = {}", l.to_latex())
+        } else {
+            let sqrt_d = disc.checked_sqrt()?;
+            let two = ExactValue::from_int(2);
+            let l1 = tr.checked_sub(&sqrt_d)?.checked_div(&two)?;
+            let l2 = tr.checked_add(&sqrt_d)?.checked_div(&two)?;
+            format!(r"\lambda_1 = {},\ \lambda_2 = {}", l1.to_latex(), l2.to_latex())
+        };
+
+        steps.push(LinearStep {
+            kind: LinearStepKind::Conclude,
+            description: "Nilai eigen matriks A".into(),
+            left_latex: summary_latex.clone(),
+            right_latex: summary_latex.clone(),
+        });
+
+        return Ok(MethodStepsOutput::StepsList {
+            method_title: "Nilai Eigen (Karakteristik 2×2)".into(),
+            summary_latex,
+            steps,
+        });
+    }
+
+    // General n x n via nalgebra complex eigenvalues.
+    let dm = exact_matrix_to_dmatrix(val)?;
+    let eigs = dm.complex_eigenvalues();
+    let mut parts = Vec::with_capacity(eigs.len());
+    for (idx, z) in eigs.iter().enumerate() {
+        let tex = if z.im.abs() < 1e-8 {
+            format!(r"\lambda_{{{}}} = {}", idx + 1, fmt_f64_clean(z.re))
+        } else if z.im > 0.0 {
+            format!(
+                r"\lambda_{{{}}} = {} + {}i",
+                idx + 1,
+                fmt_f64_clean(z.re),
+                fmt_f64_clean(z.im)
+            )
+        } else {
+            format!(
+                r"\lambda_{{{}}} = {} - {}i",
+                idx + 1,
+                fmt_f64_clean(z.re),
+                fmt_f64_clean(-z.im)
+            )
+        };
+        parts.push(tex);
+    }
+    let summary_latex = parts.join(r",\ ");
+    let steps = vec![
+        LinearStep {
+            kind: LinearStepKind::Initial,
+            description: format!("Matriks persegi {r}×{c}"),
+            left_latex: "A".into(),
+            right_latex: val.to_latex(),
+        },
+        LinearStep {
+            kind: LinearStepKind::CombineLikeTerms,
+            description: "Hitung spektrum nilai eigen melalui dekomposisi Schur real".into(),
+            left_latex: r"\det(A - \lambda I)".into(),
+            right_latex: "0".into(),
+        },
+        LinearStep {
+            kind: LinearStepKind::Conclude,
+            description: "Nilai eigen matriks A".into(),
+            left_latex: summary_latex.clone(),
+            right_latex: summary_latex.clone(),
+        },
+    ];
+
+    Ok(MethodStepsOutput::StepsList {
+        method_title: format!("Nilai Eigen ({r}×{c})"),
+        summary_latex,
+        steps,
+    })
+}
+
+/// 2. Pivoted LU Decomposition (`PA = LU`).
+pub fn generate_lu_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathError> {
+    let dm = exact_matrix_to_dmatrix(val)?;
+    let lu = dm.clone().lu();
+    let (p, l, u) = lu.unpack();
+    let mut p_mat = DMatrix::<f64>::identity(dm.nrows(), dm.nrows());
+    p.permute_rows(&mut p_mat);
+
+    let l_tex = fmt_dmatrix_latex(&l);
+    let u_tex = fmt_dmatrix_latex(&u);
+    let p_tex = fmt_dmatrix_latex(&p_mat);
+    let summary_latex = format!("L = {l_tex},\\ U = {u_tex}");
+
+    let steps = vec![
+        LinearStep {
+            kind: LinearStepKind::Initial,
+            description: "Matriks awal A".into(),
+            left_latex: "A".into(),
+            right_latex: val.to_latex(),
+        },
+        LinearStep {
+            kind: LinearStepKind::CombineLikeTerms,
+            description: "Matriks permutasi baris P (pivoting parsial)".into(),
+            left_latex: "P".into(),
+            right_latex: p_tex,
+        },
+        LinearStep {
+            kind: LinearStepKind::CombineLikeTerms,
+            description: "Matriks segitiga bawah L".into(),
+            left_latex: "L".into(),
+            right_latex: l_tex,
+        },
+        LinearStep {
+            kind: LinearStepKind::Conclude,
+            description: "Matriks segitiga atas U (memenuhi P·A = L·U)".into(),
+            left_latex: "U".into(),
+            right_latex: u_tex,
+        },
+    ];
+
+    Ok(MethodStepsOutput::StepsList {
+        method_title: "Dekomposisi LU (PA = LU)".into(),
+        summary_latex,
+        steps,
+    })
+}
+
+/// 3. Singular Value Decomposition (`A = U Σ Vᵀ`), Rank & Condition Number.
+pub fn generate_svd_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathError> {
+    let dm = exact_matrix_to_dmatrix(val)?;
+    let svd = dm.clone().svd(true, true);
+    let sigmas = &svd.singular_values;
+    let eps = 1e-10 * sigmas.iter().copied().fold(0.0_f64, f64::max).max(1.0);
+    let rank = sigmas.iter().filter(|&&s| s > eps).count();
+    let s_max = sigmas.iter().copied().fold(0.0_f64, f64::max);
+    let s_min = sigmas
+        .iter()
+        .copied()
+        .filter(|&s| s > eps)
+        .fold(f64::INFINITY, f64::min);
+    let cond_tex = if rank == dm.nrows().min(dm.ncols()) && s_min.is_finite() && s_min > 0.0 {
+        fmt_f64_clean(s_max / s_min)
+    } else {
+        r"\infty\ (\text{singular})".to_string()
+    };
+
+    let sigma_list = sigmas
+        .iter()
+        .enumerate()
+        .map(|(i, &s)| format!(r"\sigma_{{{}}} = {}", i + 1, fmt_f64_clean(s)))
+        .collect::<Vec<_>>()
+        .join(r",\ ");
+
+    let mut steps = vec![
+        LinearStep {
+            kind: LinearStepKind::Initial,
+            description: "Faktorisasi nilai singular A = U·Σ·Vᵀ".into(),
+            left_latex: "A".into(),
+            right_latex: val.to_latex(),
+        },
+        LinearStep {
+            kind: LinearStepKind::CombineLikeTerms,
+            description: "Nilai singular (σ₁ ≥ σ₂ ≥ ...)".into(),
+            left_latex: sigma_list.clone(),
+            right_latex: sigma_list.clone(),
+        },
+    ];
+    if let Some(u) = &svd.u {
+        steps.push(LinearStep {
+            kind: LinearStepKind::CombineLikeTerms,
+            description: "Matriks ortogonal kiri U".into(),
+            left_latex: "U".into(),
+            right_latex: fmt_dmatrix_latex(u),
+        });
+    }
+    if let Some(vt) = &svd.v_t {
+        steps.push(LinearStep {
+            kind: LinearStepKind::CombineLikeTerms,
+            description: "Matriks ortogonal kanan Vᵀ".into(),
+            left_latex: r"V^{\mathsf{T}}".into(),
+            right_latex: fmt_dmatrix_latex(vt),
+        });
+    }
+    let summary_latex = format!(r"\operatorname{{rank}}(A) = {rank},\ \kappa(A) = {cond_tex}");
+    steps.push(LinearStep {
+        kind: LinearStepKind::Conclude,
+        description: "Rank numerik dan bilangan kondisi κ(A) = σ_max / σ_min".into(),
+        left_latex: summary_latex.clone(),
+        right_latex: summary_latex.clone(),
+    });
+
+    Ok(MethodStepsOutput::StepsList {
+        method_title: "Dekomposisi SVD, Rank & Kondisi".into(),
+        summary_latex,
+        steps,
+    })
+}
+
+/// 4. Modified Gram-Schmidt Orthonormalization on column vectors of A.
+pub fn generate_gram_schmidt_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathError> {
+    let dm = exact_matrix_to_dmatrix(val)?;
+    let m = dm.nrows();
+    let n = dm.ncols();
+    let mut q_cols: Vec<Vec<f64>> = Vec::new();
+    let mut steps = vec![LinearStep {
+        kind: LinearStepKind::Initial,
+        description: format!("Ortogonalisasi {n} vektor kolom berdimensi {m}"),
+        left_latex: "A".into(),
+        right_latex: val.to_latex(),
+    }];
+
+    for j in 0..n {
+        let mut u: Vec<f64> = (0..m).map(|r| dm[(r, j)]).collect();
+        for q in &q_cols {
+            let dot: f64 = u.iter().zip(q.iter()).map(|(a, b)| a * b).sum();
+            for (ui, qi) in u.iter_mut().zip(q.iter()) {
+                *ui -= dot * qi;
+            }
+        }
+        let norm = u.iter().map(|x| x * x).sum::<f64>().sqrt();
+        if norm < 1e-10 {
+            steps.push(LinearStep {
+                kind: LinearStepKind::CombineLikeTerms,
+                description: format!("Kolom v{} bergantung linear (dilewati)", j + 1),
+                left_latex: format!("u_{{{}}}", j + 1),
+                right_latex: r"\vec{0}".into(),
+            });
+            continue;
+        }
+        let e: Vec<f64> = u.iter().map(|x| x / norm).collect();
+        let vec_tex = format!(
+            r"\begin{{pmatrix}} {} \end{{pmatrix}}",
+            e.iter().map(|&v| fmt_f64_clean(v)).collect::<Vec<_>>().join(r" \\ ")
+        );
+        steps.push(LinearStep {
+            kind: LinearStepKind::CombineLikeTerms,
+            description: format!("Kurangi proyeksi lalu normalisasi kolom ke-{}", j + 1),
+            left_latex: format!("e_{{{}}}", q_cols.len() + 1),
+            right_latex: vec_tex,
+        });
+        q_cols.push(e);
+    }
+
+    let q_mat = DMatrix::from_fn(m, q_cols.len().max(1), |r, c| {
+        q_cols.get(c).map_or(0.0, |col| col[r])
+    });
+    let summary_latex = if q_cols.is_empty() {
+        r"\text{Basis kosong}".to_string()
+    } else {
+        fmt_dmatrix_latex(&q_mat)
+    };
+    steps.push(LinearStep {
+        kind: LinearStepKind::Conclude,
+        description: format!("Matriks basis ortonormal Q ({} vektor bebas linear)", q_cols.len()),
+        left_latex: "Q".into(),
+        right_latex: summary_latex.clone(),
+    });
+
+    Ok(MethodStepsOutput::StepsList {
+        method_title: "Ortogonalisasi Gram-Schmidt".into(),
+        summary_latex,
+        steps,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::expr::eval_str;
+
+    #[test]
+    fn eigen_lu_svd_and_gram_schmidt_verify_algebraic_invariants() {
+        // Symmetric 2x2: [[2, 1], [1, 2]] -> eigenvalues 1 and 3 exact!
+        let m2 = eval_str(r"\begin{pmatrix}2 & 1 \\ 1 & 2\end{pmatrix}").unwrap();
+        let eig = generate_eigen_steps(&m2).unwrap();
+        let MethodStepsOutput::StepsList { summary_latex, .. } = eig else {
+            panic!("expected StepsList");
+        };
+        assert_eq!(summary_latex, r"\lambda_1 = 1,\ \lambda_2 = 3");
+
+        // LU, SVD, Gram-Schmidt on 3x3 invertible matrix
+        let m3 = eval_str(r"\begin{pmatrix}2 & 1 & 0 \\ 1 & 3 & 1 \\ 0 & 1 & 2\end{pmatrix}").unwrap();
+        assert!(generate_eigen_steps(&m3).is_ok());
+        assert!(generate_lu_steps(&m3).is_ok());
+        let svd = generate_svd_steps(&m3).unwrap();
+        assert!(matches!(svd, MethodStepsOutput::StepsList { summary_latex, .. } if summary_latex.contains("rank")));
+        assert!(generate_gram_schmidt_steps(&m3).is_ok());
+    }
+}

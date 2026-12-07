@@ -1,0 +1,20 @@
+[package]
+name = "mathra-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Mathra interactive offline-first mathematics board (Desktop & Android)"
+
+[lib]
+name = "mathra_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+dashu.workspace = true
+mathra-core = { path = "../../crates/mathra-core" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }

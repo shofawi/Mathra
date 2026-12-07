@@ -1,0 +1,66 @@
+pub mod board;
+pub mod calculus;
+pub mod equation;
+pub mod error;
+pub mod exact;
+pub mod expr;
+pub mod geometry;
+pub mod inequality;
+pub mod linalg;
+pub mod methods;
+pub mod number_theory;
+pub mod ode_num;
+pub mod plotter;
+pub mod stats;
+pub mod steps;
+pub mod system;
+
+pub use board::{BoardHistory, BoardState, MathBlock, SCHEMA_VERSION};
+pub use calculus::{
+    CalculusQuery, CalculusResult, DerivativeSample, IntegralVisualTrace, NewtonIterPoint,
+    OdeStepPoint, RiemannBar, RiemannLevel, SlopeTick, StationaryMarker, antiderivative_expr,
+    calculus_str_to_latex, differentiate_expr, eval_calculus_str, integrate_gauss_kronrod_f64,
+    is_calculus_str, parse_calculus_query, simplify_expr,
+};
+pub use equation::{EquationOutcome, is_equation_str, solve_equation_str};
+pub use inequality::{
+    IneqOp, InequalitySolution, InequalityVisualTrace, NumberLinePoint, NumberLineRegion,
+    inequality_str_to_latex, is_inequality_str, solve_inequality_str,
+};
+pub use error::MathError;
+pub use exact::ExactValue;
+pub use expr::{
+    AngleUnit, BinaryOp, CardTransform, Expr, SubtermInfo, UnaryOp, apply_transform_at_path,
+    apply_transform_str, current_angle_unit, eval_str, expr_str_to_interactive_latex,
+    expr_str_to_latex, extract_integer_binary_pair, has_unfilled_placeholder, list_editable_atoms,
+    list_subterms, merge_expr_strs, normalize_placeholders_for_katex, parse_expr,
+    replace_node_at_path, sanitize_latex_decorations, split_expr_str, with_angle_unit,
+};
+pub use methods::{
+    AlgebraVisualTrace, BalanceAction, CramerVarFrame, EuclidRung, FactorTreeSplit, KabatakuFrame,
+    MatrixVisualTrace, MethodInfo, MethodStepsOutput, ObeFrame, available_methods,
+    generate_steps_by_method,
+};
+pub use number_theory::{
+    exact_factorial, exact_ncr, exact_npr, extended_gcd_i128, is_prime_u64, mod_inverse_i128,
+    prime_factorize_u64,
+};
+pub use ode_num::{
+    OdeQuery, OdeResult, TTestResult, is_ode_str, ode_str_to_latex, one_sample_t_test,
+    parse_ode_query, solve_ode_rk4,
+};
+pub use geometry::{LineEquation, Point2D, SegmentAnalysis, Slope, Vec2D, analyze_segment};
+pub use plotter::{
+    BatchedCurvesF32, GridTicks, SamplingConfig, Viewport, compute_grid_ticks, find_intersections,
+    find_roots, heckbert_nice_num, sample_curve_f64, sample_curves_batch_f32,
+};
+pub use stats::{
+    HistogramBin, QuartileMethod, RegressionResult, StatsSummary, WelfordStats, build_histogram,
+    linear_regression, polynomial_regression, summarize, summarize_with_method, welford_stats,
+};
+pub use steps::{
+    ColumnMulTrace, LinearEquationTrace, LinearSolution, LinearStep, LinearStepKind,
+    PartialProduct, PorogapitStep, PorogapitTrace, generate_column_multiplication,
+    generate_porogapit, solve_linear_equation,
+};
+pub use system::{SystemSolution, is_system_str, solve_system_str, split_system_equations};

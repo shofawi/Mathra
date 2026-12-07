@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/mathra-core",
+    "app/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+dashu = { version = "0.4", features = ["serde"] }
+nalgebra = { version = "0.33", default-features = false, features = ["std", "serde-serialize"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+statrs = "0.18"
+thiserror = "2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.release.package.mathra-core]
+opt-level = 3
