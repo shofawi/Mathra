@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
+use statrs::distribution::{Continuous, ContinuousCDF, Normal};
 use statrs::statistics::{Data, Max, Min, OrderStatistics};
 
 use crate::error::MathError;
@@ -388,6 +389,78 @@ fn unscale_polynomial(c_u: &[f64], mu: f64, scale: f64) -> Vec<f64> {
     acc
 }
 
+/// Normal distribution z-score and tail/interval probability result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NormalProbResult {
+    pub mean: f64,
+    pub std_dev: f64,
+    pub mode: String,
+    pub x1: f64,
+    pub x2: Option<f64>,
+    pub z1: f64,
+    pub z2: Option<f64>,
+    pub probability: f64,
+    pub percent: f64,
+    pub pdf_x1: f64,
+}
+
+/// Computes exact Normal CDF probability (`lte`, `gte`, or `between`) and z-scores via `statrs`.
+pub fn compute_normal_probability(
+    mean: f64,
+    std_dev: f64,
+    mode: &str,
+    x1: f64,
+    x2: Option<f64>,
+) -> Result<NormalProbResult, MathError> {
+    if !mean.is_finite() || !std_dev.is_finite() || !x1.is_finite() {
+        return Err(MathError::InvalidNumber("nilai distribusi harus berhingga".to_string()));
+    }
+    if std_dev <= 0.0 {
+        return Err(MathError::InvalidStepInput(
+            "simpangan baku (σ) harus lebih besar dari 0".to_string(),
+        ));
+    }
+    let dist = Normal::new(mean, std_dev)
+        .map_err(|e| MathError::InvalidStepInput(format!("parameter normal tidak valid: {e}")))?;
+
+    let (eff_mode, lo, hi, prob) = match mode {
+        "gte" => ("gte".to_string(), x1, None, 1.0 - dist.cdf(x1)),
+        "between" => {
+            let b = x2.ok_or_else(|| {
+                MathError::InvalidStepInput("batas kedua x2 wajib diisi untuk rentang".to_string())
+            })?;
+            if !b.is_finite() {
+                return Err(MathError::InvalidNumber(b.to_string()));
+            }
+            let (a, b_hi) = if x1 <= b { (x1, b) } else { (b, x1) };
+            (
+                "between".to_string(),
+                a,
+                Some(b_hi),
+                (dist.cdf(b_hi) - dist.cdf(a)).clamp(0.0, 1.0),
+            )
+        }
+        _ => ("lte".to_string(), x1, None, dist.cdf(x1)),
+    };
+
+    let z1 = (lo - mean) / std_dev;
+    let z2 = hi.map(|v| (v - mean) / std_dev);
+    let probability = prob.clamp(0.0, 1.0);
+
+    Ok(NormalProbResult {
+        mean,
+        std_dev,
+        mode: eff_mode,
+        x1: lo,
+        x2: hi,
+        z1,
+        z2,
+        probability,
+        percent: probability * 100.0,
+        pdf_x1: dist.pdf(lo),
+    })
+}
+
 fn sorted_median(sorted: &[f64]) -> f64 {
     let n = sorted.len();
     if n == 0 {
@@ -523,5 +596,22 @@ mod tests {
         let const_bins = build_histogram(&[5.0, 5.0, 5.0], None).unwrap();
         assert_eq!(const_bins.len(), 1);
         assert_eq!(const_bins[0].count, 3);
+    }
+
+    #[test]
+    fn normal_distribution_probability_matches_empirical_rule() {
+        let mid = compute_normal_probability(0.0, 1.0, "lte", 0.0, None).unwrap();
+        assert!((mid.probability - 0.5).abs() < 1e-10);
+        assert!((mid.z1 - 0.0).abs() < 1e-10);
+
+        let one_sigma = compute_normal_probability(100.0, 15.0, "between", 85.0, Some(115.0)).unwrap();
+        assert!((one_sigma.percent - 68.268949).abs() < 1e-3);
+        assert!((one_sigma.z1 + 1.0).abs() < 1e-10);
+        assert!((one_sigma.z2.unwrap() - 1.0).abs() < 1e-10);
+
+        let tail = compute_normal_probability(0.0, 1.0, "gte", 1.96, None).unwrap();
+        assert!((tail.probability - 0.025).abs() < 1e-3);
+
+        assert!(compute_normal_probability(0.0, 0.0, "lte", 1.0, None).is_err());
     }
 }

@@ -1186,6 +1186,34 @@ fn format_radical_term_latex(abs_coeff: &RBig, rad: &UBig) -> String {
 }
 
 fn format_dbig_clean(d: &DBig) -> String {
+    let f = d.to_f64().value();
+    if f.is_finite() {
+        if f.abs() < 1e-13 {
+            return "0".to_string();
+        }
+        if f.abs() < 1e12 {
+            let rounded_int = f.round();
+            if (f - rounded_int).abs() <= 1e-11 * rounded_int.abs().max(1.0) {
+                return format!("{}", rounded_int as i64);
+            }
+            if f.abs() >= 1e-4 {
+                let s = format!("{f:.6}");
+                let trimmed = s.trim_end_matches('0').trim_end_matches('.');
+                return if trimmed == "-0" || trimmed.is_empty() {
+                    "0".to_string()
+                } else {
+                    trimmed.to_string()
+                };
+            }
+        }
+        // Very small or very large finite decimals: compact scientific notation (6 sig figs).
+        let sci = format!("{f:.5e}");
+        if let Some((mant, exp)) = sci.split_once('e') {
+            let m = mant.trim_end_matches('0').trim_end_matches('.');
+            return format!("{m}e{exp}");
+        }
+        return sci;
+    }
     let s = d.to_string();
     if s.contains('.') && !s.contains(['e', 'E']) {
         let trimmed = s.trim_end_matches('0').trim_end_matches('.');

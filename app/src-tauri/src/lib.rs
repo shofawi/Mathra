@@ -7,14 +7,15 @@ use dashu::rational::RBig;
 use mathra_core::{
     AngleUnit, BinaryOp, BoardHistory, BoardState, CardTransform, ColumnMulTrace, EquationOutcome,
     ExactValue, GridTicks, HistogramBin, LineEquation, LinearEquationTrace, LinearStep, MathBlock,
-    MathError, MethodInfo, MethodStepsOutput, Point2D, PorogapitTrace, RegressionResult,
-    SamplingConfig, Slope, StatsSummary, SubtermInfo, TTestResult, Vec2D, Viewport,
-    analyze_segment, available_methods, build_histogram, compute_grid_ticks, eval_calculus_str,
-    expr_str_to_interactive_latex, expr_str_to_latex, extract_integer_binary_pair,
+    MathError, MethodInfo, MethodStepsOutput, NormalProbResult, Point2D, PorogapitTrace,
+    RegressionResult, SamplingConfig, Slope, StatsSummary, SubtermInfo, TTestResult, Vec2D,
+    Viewport, analyze_segment, attach_unit_to_expr, available_methods, build_histogram,
+    compute_grid_ticks, compute_normal_probability, eval_calculus_str, eval_unit_expr_str,
+    eval_unit_expr_with_target, expr_str_to_interactive_latex, expr_str_to_latex, extract_integer_binary_pair,
     find_intersections, find_roots, generate_column_multiplication, generate_porogapit,
     generate_steps_by_method, has_unfilled_placeholder, is_calculus_str, is_equation_str,
-    is_inequality_str, is_ode_str, is_system_str, list_editable_atoms, list_subterms,
-    one_sample_t_test, parse_expr, polynomial_regression, sample_curves_batch_f32,
+    is_inequality_str, is_ode_str, is_system_str, is_unit_expr_str, list_editable_atoms,
+    list_subterms, one_sample_t_test, parse_expr, polynomial_regression, sample_curves_batch_f32,
     solve_equation_str, solve_inequality_str, solve_linear_equation, solve_ode_rk4,
     solve_system_str, split_expr_str, summarize, with_angle_unit,
 };
@@ -26,51 +27,59 @@ struct AppState {
 }
 
 impl AppState {
-    fn new_with_starter_board() -> Self {
-        let mut board = BoardState::new();
-        board.upsert_block(MathBlock {
-            id: "b_eq".into(),
-            x: -5.2,
-            y: 2.2,
-            label: None,
-            expression: "20 + x + 10 = 90".into(),
-            history_trail: Vec::new(),
-            on_board: true,
-            is_answer: false,
-        });
-        board.upsert_block(MathBlock {
-            id: "b_div".into(),
-            x: -0.6,
-            y: 2.2,
-            label: None,
-            expression: "125 / 5".into(),
-            history_trail: Vec::new(),
-            on_board: true,
-            is_answer: false,
-        });
-        board.upsert_block(MathBlock {
-            id: "b_quad".into(),
-            x: -5.2,
-            y: -0.6,
-            label: None,
-            expression: "x^2 - 5x + 6 = 0".into(),
-            history_trail: Vec::new(),
-            on_board: true,
-            is_answer: false,
-        });
-        board.upsert_block(MathBlock {
-            id: "b_frac".into(),
-            x: -0.6,
-            y: -0.6,
-            label: None,
-            expression: r"\frac{2}{3} + \frac{1}{6}".into(),
-            history_trail: Vec::new(),
-            on_board: true,
-            is_answer: false,
-        });
+    fn new_empty() -> Self {
         Self {
-            history: Mutex::new(BoardHistory::new(board)),
+            history: Mutex::new(BoardHistory::new(BoardState::new())),
         }
+    }
+
+    fn starter_blocks() -> Vec<MathBlock> {
+        vec![
+            MathBlock {
+                id: "b_eq".into(),
+                x: -5.2,
+                y: 2.2,
+                label: None,
+                expression: "20 + x + 10 = 90".into(),
+                history_trail: Vec::new(),
+                on_board: true,
+                is_answer: false,
+                ..Default::default()
+            },
+            MathBlock {
+                id: "b_div".into(),
+                x: -0.6,
+                y: 2.2,
+                label: None,
+                expression: "125 / 5".into(),
+                history_trail: Vec::new(),
+                on_board: true,
+                is_answer: false,
+                ..Default::default()
+            },
+            MathBlock {
+                id: "b_quad".into(),
+                x: -5.2,
+                y: -0.6,
+                label: None,
+                expression: "x^2 - 5x + 6 = 0".into(),
+                history_trail: Vec::new(),
+                on_board: true,
+                is_answer: false,
+                ..Default::default()
+            },
+            MathBlock {
+                id: "b_frac".into(),
+                x: -0.6,
+                y: -0.6,
+                label: None,
+                expression: r"\frac{2}{3} + \frac{1}{6}".into(),
+                history_trail: Vec::new(),
+                on_board: true,
+                is_answer: false,
+                ..Default::default()
+            },
+        ]
     }
 }
 
@@ -125,6 +134,27 @@ fn build_snapshot_inner(history: &BoardHistory) -> BoardSnapshot {
             }
 
             for block in &current.blocks {
+                if block.is_note {
+                    evaluations.insert(
+                        block.id.clone(),
+                        EvalDto {
+                            ok: true,
+                            exact: true,
+                            status: "note".into(),
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex: String::new(),
+                            interactive_latex: String::new(),
+                            display: block.expression.clone(),
+                            latex: String::new(),
+                            approx_f64: None,
+                            error: None,
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
+                    );
+                    continue;
+                }
                 let expr_latex = expr_str_to_latex(&block.expression);
                 let interactive_latex = expr_str_to_interactive_latex(&block.expression);
                 let subterms = list_subterms(&block.expression);
@@ -145,6 +175,46 @@ fn build_snapshot_inner(history: &BoardHistory) -> BoardSnapshot {
                         error: Some(MathError::IncompleteExpression.to_string()),
                         subterms,
                         atoms,
+                    }
+                } else if is_unit_expr_str(&block.expression, &env) {
+                    let pretty_expr = block.expression.replace('*', r" \cdot ");
+                    match eval_unit_expr_str(&block.expression, &env) {
+                        Ok(res) => {
+                            let full_display = match &res.alt_note {
+                                Some(note) => format!("{} ({note})", res.display),
+                                None => res.display.clone(),
+                            };
+                            EvalDto {
+                                ok: true,
+                                exact: true,
+                                status: "ready_exact".into(),
+                                is_matrix: false,
+                                is_system: false,
+                                expr_latex: pretty_expr,
+                                interactive_latex: String::new(),
+                                display: full_display,
+                                latex: res.latex,
+                                approx_f64: Some(res.approx_f64),
+                                error: None,
+                                subterms: Vec::new(),
+                                atoms: BTreeMap::new(),
+                            }
+                        }
+                        Err(e) => EvalDto {
+                            ok: false,
+                            exact: false,
+                            status: "error".into(),
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex: pretty_expr,
+                            interactive_latex: String::new(),
+                            display: String::new(),
+                            latex: String::new(),
+                            approx_f64: None,
+                            error: Some(e),
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
                     }
                 } else if is_calculus_str(&block.expression) {
                     match eval_calculus_str(&block.expression, &env) {
@@ -583,6 +653,7 @@ fn parse_card_transform(kind: &str) -> Result<CardTransform, String> {
         "abs" => Ok(CardTransform::Abs),
         "reciprocal" => Ok(CardTransform::Reciprocal),
         "negate" => Ok(CardTransform::Negate),
+        "percent" => Ok(CardTransform::Percent),
         "sin" => Ok(CardTransform::Sin),
         "cos" => Ok(CardTransform::Cos),
         "tan" => Ok(CardTransform::Tan),
@@ -681,12 +752,63 @@ fn split_board_block(
 }
 
 #[tauri::command]
+fn attach_block_unit(
+    state: State<'_, AppState>,
+    id: String,
+    unit_key: String,
+) -> Result<BoardSnapshot, String> {
+    let mut history = state.history.lock().map_err(|e| e.to_string())?;
+    let mut err_out: Option<String> = None;
+    history.commit(|b| {
+        if let Some(blk) = b.blocks.iter_mut().find(|blk| blk.id == id) {
+            match attach_unit_to_expr(&blk.expression, &unit_key) {
+                Ok(next_expr) => {
+                    blk.history_trail.push(format!("satuan: {unit_key}"));
+                    blk.expression = next_expr;
+                }
+                Err(e) => err_out = Some(e),
+            }
+        } else {
+            err_out = Some("Kartu tidak ditemukan".into());
+        }
+    });
+    if let Some(err) = err_out {
+        return Err(err);
+    }
+    Ok(build_snapshot(&history))
+}
+
+#[tauri::command]
 fn generate_answer_block(
     state: State<'_, AppState>,
     source_id: String,
     new_id: String,
 ) -> Result<BoardSnapshot, String> {
     let mut history = state.history.lock().map_err(|e| e.to_string())?;
+    let env = extract_exact_env(&history);
+    if let Some(src) = history.current().blocks.iter().find(|b| b.id == source_id).cloned()
+        && is_unit_expr_str(&src.expression, &env)
+    {
+        let out = eval_unit_expr_str(&src.expression, &env)?;
+        let trail_note = match &out.alt_note {
+            Some(n) => format!("{} ({n})", src.expression),
+            None => src.expression.clone(),
+        };
+        history.commit(|b| {
+            b.upsert_block(MathBlock {
+                id: new_id,
+                x: src.x + 3.6,
+                y: src.y,
+                label: None,
+                expression: out.latex.clone(),
+                history_trail: vec![trail_note],
+                on_board: true,
+                is_answer: true,
+                ..Default::default()
+            });
+        });
+        return Ok(build_snapshot(&history));
+    }
     let mut gen_err: Option<String> = None;
     history.commit(|b| {
         if let Err(e) = b.generate_answer_block(&source_id, new_id) {
@@ -780,6 +902,49 @@ fn solve_equation_card(
     })
 }
 
+#[derive(Serialize)]
+struct UnitVisualDto {
+    display: String,
+    latex: String,
+    approx_f64: f64,
+    alt_note: Option<String>,
+    dim_kind: String,
+    output_unit_key: String,
+    output_unit_symbol: String,
+    source_units: Vec<String>,
+    available_units: Vec<String>,
+    term_factors: Vec<mathra_core::units::UnitTermFactor>,
+    quantity_label: Option<String>,
+    steps: Vec<(String, String)>,
+}
+
+#[tauri::command]
+fn evaluate_unit_visual(
+    state: State<'_, AppState>,
+    expression: String,
+    target_unit: Option<String>,
+) -> Result<UnitVisualDto, String> {
+    let env = {
+        let history = state.history.lock().map_err(|e| e.to_string())?;
+        extract_exact_env(&history)
+    };
+    let out = eval_unit_expr_with_target(&expression, &env, target_unit.as_deref())?;
+    Ok(UnitVisualDto {
+        display: out.display,
+        latex: out.latex,
+        approx_f64: out.approx_f64,
+        alt_note: out.alt_note,
+        dim_kind: out.dim_kind,
+        output_unit_key: out.output_unit_key,
+        output_unit_symbol: out.output_unit_symbol,
+        source_units: out.source_units,
+        available_units: out.available_units,
+        term_factors: out.term_factors,
+        quantity_label: out.quantity_label,
+        steps: out.steps,
+    })
+}
+
 #[tauri::command]
 fn list_block_methods(
     state: State<'_, AppState>,
@@ -789,6 +954,13 @@ fn list_block_methods(
         let history = state.history.lock().map_err(|e| e.to_string())?;
         (extract_exact_env(&history), history.current().angle_unit)
     };
+    if is_unit_expr_str(&expression, &env) {
+        return Ok(vec![MethodInfo {
+            id: "unit_steps".into(),
+            title: "Konversi & hitung satuan".into(),
+            subtitle: "Samakan dimensi SI secara eksak".into(),
+        }]);
+    }
     Ok(with_angle_unit(unit, || available_methods(&expression, &env)))
 }
 
@@ -802,6 +974,36 @@ fn generate_block_steps(
         let history = state.history.lock().map_err(|e| e.to_string())?;
         (extract_exact_env(&history), history.current().angle_unit)
     };
+    if method_id == "unit_steps" && is_unit_expr_str(&expression, &env) {
+        let out = eval_unit_expr_str(&expression, &env)?;
+        let total = out.steps.len();
+        let steps = out
+            .steps
+            .iter()
+            .enumerate()
+            .map(|(i, (desc, tex))| LinearStep {
+                kind: if i == 0 {
+                    mathra_core::steps::LinearStepKind::Initial
+                } else if i + 1 == total {
+                    mathra_core::steps::LinearStepKind::Conclude
+                } else {
+                    mathra_core::steps::LinearStepKind::CombineLikeTerms
+                },
+                description: desc.clone(),
+                left_latex: tex.clone(),
+                right_latex: tex.clone(),
+            })
+            .collect();
+        let summary_latex = match &out.alt_note {
+            Some(n) => format!("{} \\quad \\text{{({n})}}", out.latex),
+            None => out.latex.clone(),
+        };
+        return Ok(MethodStepsOutput::StepsList {
+            method_title: "Konversi & Hitung Satuan".into(),
+            summary_latex,
+            steps,
+        });
+    }
     with_angle_unit(unit, || generate_steps_by_method(&expression, &method_id, &env))
         .map_err(|e| e.to_string())
 }
@@ -862,11 +1064,19 @@ fn sample_curves_binary(
     y_max: f64,
     width_px: f64,
     height_px: f64,
+    params: Option<BTreeMap<String, f64>>,
 ) -> Result<Response, String> {
-    let (env, unit) = {
+    let (mut env, unit) = {
         let history = state.history.lock().map_err(|e| e.to_string())?;
         (extract_f64_env(&history), history.current().angle_unit)
     };
+    if let Some(extra) = params {
+        for (k, v) in extra {
+            if v.is_finite() {
+                env.insert(k, v);
+            }
+        }
+    }
 
     let viewport = Viewport::new(x_min, x_max, y_min, y_max, width_px, height_px);
     let cfg = SamplingConfig::default();
@@ -918,6 +1128,7 @@ struct GridAndRootsDto {
     y_grid: GridTicks,
     roots: Vec<(f64, f64)>,
     intersections: Vec<(f64, f64)>,
+    y_intercepts: Vec<(f64, f64)>,
 }
 
 #[tauri::command]
@@ -928,11 +1139,19 @@ fn compute_grid_and_roots(
     x_max: f64,
     y_min: f64,
     y_max: f64,
+    params: Option<BTreeMap<String, f64>>,
 ) -> Result<GridAndRootsDto, String> {
-    let (env, unit) = {
+    let (mut env, unit) = {
         let history = state.history.lock().map_err(|e| e.to_string())?;
         (extract_f64_env(&history), history.current().angle_unit)
     };
+    if let Some(extra) = params {
+        for (k, v) in extra {
+            if v.is_finite() {
+                env.insert(k, v);
+            }
+        }
+    }
 
     let x_grid = compute_grid_ticks(x_min, x_max, 10);
     let y_grid = compute_grid_ticks(y_min, y_max, 8);
@@ -944,11 +1163,19 @@ fn compute_grid_and_roots(
         }
     }
 
-    let (roots, intersections) = with_angle_unit(unit, || {
+    let (roots, intersections, y_intercepts) = with_angle_unit(unit, || {
         let mut r = Vec::new();
+        let mut y_int = Vec::new();
+        let zero_visible = x_min <= 0.0 && 0.0 <= x_max;
         for ast in &parsed {
             for rx in find_roots(ast, "x", &env, x_min, x_max, 256) {
                 r.push((rx, 0.0));
+            }
+            if zero_visible {
+                let y0 = ast.eval_f64("x", 0.0, &env);
+                if y0.is_finite() && y0 >= y_min && y0 <= y_max {
+                    y_int.push((0.0, y0));
+                }
             }
         }
         let mut inter = Vec::new();
@@ -967,7 +1194,7 @@ fn compute_grid_and_roots(
                 }
             }
         }
-        (r, inter)
+        (r, inter, y_int)
     });
 
     Ok(GridAndRootsDto {
@@ -975,7 +1202,27 @@ fn compute_grid_and_roots(
         y_grid,
         roots,
         intersections,
+        y_intercepts,
     })
+}
+
+/// Extracts all free parameter names (excluding `x` and built-in constants) from curve expressions.
+#[tauri::command]
+fn list_curve_parameters(expressions: Vec<String>) -> Vec<String> {
+    let mut vars = std::collections::BTreeSet::new();
+    for src in &expressions {
+        if let Ok(ast) = parse_expr(src.trim()) {
+            for name in ast.referenced_vars() {
+                if !matches!(
+                    name.as_str(),
+                    "x" | "pi" | "π" | "e" | "tau" | "inf" | "infinity"
+                ) {
+                    vars.insert(name);
+                }
+            }
+        }
+    }
+    vars.into_iter().collect()
 }
 
 #[derive(Serialize)]
@@ -987,12 +1234,24 @@ struct GeometryHudDto {
     slope_latex: String,
     midpoint_latex: String,
     line_latex: String,
+    line_plain: String,
     angle_deg: f64,
+    mag_a_latex: String,
+    mag_b_latex: String,
+    mag_r_latex: String,
     resultant_x: f64,
     resultant_y: f64,
     resultant_latex: String,
+    diff_x: f64,
+    diff_y: f64,
+    diff_latex: String,
+    mag_diff_latex: String,
     dot_latex: String,
+    cross_z_latex: String,
     vec_angle_deg: Option<f64>,
+    proj_x: Option<f64>,
+    proj_y: Option<f64>,
+    proj_latex: Option<String>,
 }
 
 fn f64_to_clean_exact(v: f64) -> Result<ExactValue, String> {
@@ -1022,25 +1281,56 @@ fn analyze_points_and_vectors(
         Slope::Vertical => r"\infty\ (\text{vertikal})".to_string(),
     };
 
-    let line_latex = match &seg.line_equation {
+    let (line_latex, line_plain) = match &seg.line_equation {
         Some(LineEquation::SlopeIntercept { slope, intercept }) => {
-            if intercept.is_zero() {
-                format!("y = {}x", slope.to_latex())
+            if slope.is_zero() {
+                (
+                    format!("y = {}", intercept.to_latex()),
+                    format!("y = {intercept}"),
+                )
+            } else if intercept.is_zero() {
+                (
+                    format!("y = {}x", slope.to_latex()),
+                    format!("y = ({slope})*x"),
+                )
             } else if intercept.is_negative() {
-                format!("y = {}x - {}", slope.to_latex(), intercept.abs().to_latex())
+                let abs_c = intercept.abs();
+                (
+                    format!("y = {}x - {}", slope.to_latex(), abs_c.to_latex()),
+                    format!("y = ({slope})*x - {abs_c}"),
+                )
             } else {
-                format!("y = {}x + {}", slope.to_latex(), intercept.to_latex())
+                (
+                    format!("y = {}x + {}", slope.to_latex(), intercept.to_latex()),
+                    format!("y = ({slope})*x + {intercept}"),
+                )
             }
         }
-        Some(LineEquation::Vertical { x }) => format!("x = {}", x.to_latex()),
-        None => r"\text{Titik berimpit}".to_string(),
+        Some(LineEquation::Vertical { x }) => {
+            (format!("x = {}", x.to_latex()), format!("x = {x}"))
+        }
+        None => (r"\text{Titik berimpit}".to_string(), String::new()),
     };
 
     let va = Vec2D::new(eax, eay);
     let vb = Vec2D::new(ebx, eby);
     let vr = va.add(&vb).map_err(|e| e.to_string())?;
+    let vd = va.sub(&vb).map_err(|e| e.to_string())?;
+    let mag_a = va.magnitude_exact().map_err(|e| e.to_string())?;
+    let mag_b = vb.magnitude_exact().map_err(|e| e.to_string())?;
+    let mag_r = vr.magnitude_exact().map_err(|e| e.to_string())?;
+    let mag_d = vd.magnitude_exact().map_err(|e| e.to_string())?;
     let dot = va.dot(&vb).map_err(|e| e.to_string())?;
+    let cross_z = va.cross_z(&vb).map_err(|e| e.to_string())?;
     let vec_angle_deg = va.angle_between_deg(&vb).ok();
+    let (proj_x, proj_y, proj_latex) = match va.project_onto(&vb) {
+        Ok(p) => (
+            Some(p.x.to_f64()),
+            Some(p.y.to_f64()),
+            Some(format!("\\left({},\\ {}\\right)", p.x.to_latex(), p.y.to_latex())),
+        ),
+        Err(_) => (None, None, None),
+    };
 
     Ok(GeometryHudDto {
         dx_latex: seg.dx.to_latex(),
@@ -1050,12 +1340,24 @@ fn analyze_points_and_vectors(
         slope_latex,
         midpoint_latex: format!("\\left({},\\ {}\\right)", seg.midpoint.x.to_latex(), seg.midpoint.y.to_latex()),
         line_latex,
+        line_plain,
         angle_deg: seg.angle_deg,
+        mag_a_latex: mag_a.to_latex(),
+        mag_b_latex: mag_b.to_latex(),
+        mag_r_latex: mag_r.to_latex(),
         resultant_x: vr.x.to_f64(),
         resultant_y: vr.y.to_f64(),
         resultant_latex: format!("\\left({},\\ {}\\right)", vr.x.to_latex(), vr.y.to_latex()),
+        diff_x: vd.x.to_f64(),
+        diff_y: vd.y.to_f64(),
+        diff_latex: format!("\\left({},\\ {}\\right)", vd.x.to_latex(), vd.y.to_latex()),
+        mag_diff_latex: mag_d.to_latex(),
         dot_latex: dot.to_latex(),
+        cross_z_latex: cross_z.to_latex(),
         vec_angle_deg,
+        proj_x,
+        proj_y,
+        proj_latex,
     })
 }
 
@@ -1138,12 +1440,95 @@ fn compute_t_test(values: Vec<f64>, mu0: f64) -> Result<TTestResult, String> {
     one_sample_t_test(&values, mu0).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn compute_normal_prob(
+    mean: f64,
+    std_dev: f64,
+    mode: String,
+    x1: f64,
+    x2: Option<f64>,
+) -> Result<NormalProbResult, String> {
+    compute_normal_probability(mean, std_dev, &mode, x1, x2).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn load_starter_examples(state: State<'_, AppState>) -> BoardSnapshot {
+    let mut history = state.history.lock().expect("board history lock");
+    history.commit(|board| {
+        for blk in AppState::starter_blocks() {
+            board.upsert_block(blk);
+        }
+    });
+    build_snapshot(&history)
+}
+
+#[tauri::command]
+fn read_system_clipboard() -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::process::Command;
+        let candidates: &[(&str, &[&str])] = &[
+            ("wl-paste", &["--no-newline"]),
+            ("xclip", &["-o", "-selection", "clipboard"]),
+            ("xsel", &["--clipboard", "--output"]),
+        ];
+        for (bin, args) in candidates {
+            if let Ok(out) = Command::new(bin).args(*args).output()
+                && out.status.success()
+            {
+                let text = String::from_utf8_lossy(&out.stdout).to_string();
+                if !text.trim().is_empty() {
+                    return Ok(text);
+                }
+            }
+        }
+    }
+    Err("clipboard_unavailable".into())
+}
+
+#[tauri::command]
+fn write_system_clipboard(text: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let candidates: &[(&str, &[&str])] = &[
+            ("wl-copy", &[]),
+            ("xclip", &["-selection", "clipboard"]),
+            ("xsel", &["--clipboard", "--input"]),
+        ];
+        for (bin, args) in candidates {
+            if let Ok(mut child) = Command::new(bin)
+                .args(*args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                if let Some(mut stdin) = child.stdin.take() {
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                if let Ok(status) = child.wait()
+                    && status.success()
+                {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    let _ = text;
+    Err("clipboard_unavailable".into())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(AppState::new_with_starter_board())
+        .manage(AppState::new_empty())
         .invoke_handler(tauri::generate_handler![
             get_board_snapshot,
+            load_starter_examples,
+            read_system_clipboard,
+            write_system_clipboard,
             upsert_board_block,
             remove_board_block,
             clear_board,
@@ -1152,6 +1537,8 @@ pub fn run() {
             merge_board_system,
             transform_board_block,
             replace_block_atom,
+            attach_block_unit,
+            evaluate_unit_visual,
             apply_matrix_op,
             split_board_block,
             generate_answer_block,
@@ -1166,6 +1553,7 @@ pub fn run() {
             import_mathra_json,
             sample_curves_binary,
             compute_grid_and_roots,
+            list_curve_parameters,
             analyze_points_and_vectors,
             compute_porogapit,
             compute_column_mul,
@@ -1173,7 +1561,84 @@ pub fn run() {
             compute_statistics,
             compute_regression,
             compute_t_test,
+            compute_normal_prob,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mathra");
+}
+
+#[cfg(test)]
+mod ipc_contract_tests {
+    use super::*;
+
+    #[test]
+    fn ipc_analyze_points_and_vectors_contract() {
+        let dto = analyze_points_and_vectors(3.0, 4.0, 0.0, 5.0).expect("geo hud");
+        assert_eq!(dto.mag_a_latex, "5");
+        assert_eq!(dto.mag_b_latex, "5");
+        assert_eq!(dto.resultant_x, 3.0);
+        assert_eq!(dto.resultant_y, 9.0);
+        assert_eq!(dto.diff_x, 3.0);
+        assert_eq!(dto.diff_y, -1.0);
+        assert_eq!(dto.dot_latex, "20");
+        assert_eq!(dto.cross_z_latex, "15");
+        assert!((dto.proj_x.unwrap() - 0.0).abs() < 1e-12);
+        assert!((dto.proj_y.unwrap() - 4.0).abs() < 1e-12);
+        assert!(!dto.line_plain.is_empty());
+
+        // Vertical segment (x = 2) must not divide by zero
+        let vert = analyze_points_and_vectors(2.0, 1.0, 2.0, 5.0).expect("vertical");
+        assert_eq!(vert.distance_latex, "4");
+        assert!(vert.slope_latex.contains("vertikal"));
+        assert_eq!(vert.line_plain, "x = 2");
+    }
+
+    #[test]
+    fn ipc_unit_visual_and_compound_si_contract() {
+        let empty = BTreeMap::new();
+        let out = eval_unit_expr_with_target(r"10\text{dg} * 10\text{dm} * 1\text{m}", &empty, None)
+            .expect("compound inertia");
+        assert_eq!(out.display, "0.001 kg·m²");
+        assert_eq!(out.term_factors.len(), 3);
+        assert_eq!(out.quantity_label.as_deref(), Some("Momen inersia (I)"));
+
+        let density = eval_unit_expr_with_target(r"10\text{kg} / 2\text{m}^3", &empty, None)
+            .expect("density");
+        assert_eq!(density.display, "5 kg/m³");
+        assert_eq!(density.quantity_label.as_deref(), Some("Massa jenis (ρ)"));
+
+        let are = eval_unit_expr_with_target(r"10\text{cm} * 1\text{km}", &empty, Some("are"))
+            .expect("are");
+        assert_eq!(are.display, "1 are");
+        assert_eq!(are.term_factors.len(), 2);
+    }
+
+    #[test]
+    fn ipc_stats_ttest_normal_and_porogapit_contracts() {
+        let tt = compute_t_test(vec![78.0, 82.0, 85.0, 79.0, 88.0, 91.0, 84.0, 86.0, 80.0, 87.0], 80.0)
+            .expect("t-test");
+        assert!((tt.df - 9.0).abs() < 1e-12);
+        assert!(tt.t_stat > 2.5);
+        assert!(tt.p_value_two_tailed < 0.05);
+        assert!(tt.significant_005);
+
+        let norm = compute_normal_prob(0.0, 1.0, "between".into(), -1.0, Some(1.0)).expect("normal");
+        assert!((norm.probability - 0.68268949).abs() < 1e-4);
+
+        let poro = compute_porogapit("125".into(), "4".into(), 2).expect("porogapit");
+        assert_eq!(poro.formatted_quotient, "31.25");
+
+        let cmul = compute_column_mul("23".into(), "45".into()).expect("column mul");
+        assert_eq!(cmul.final_product, "1035");
+    }
+
+    #[test]
+    fn ipc_board_state_starter_and_snapshot_contract() {
+        let state = AppState::new_empty();
+        let hist = state.history.lock().expect("lock");
+        let snap_empty = build_snapshot(&hist);
+        assert_eq!(snap_empty.blocks.len(), 0);
+        assert!(!snap_empty.can_undo);
+        assert!(!snap_empty.can_redo);
+    }
 }

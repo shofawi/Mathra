@@ -1,3 +1,4 @@
+import { type BoardCanvasPalette } from "./boardTheme";
 import {
   type BatchedCurvesBinary,
   type GeometryHudDto,
@@ -9,6 +10,31 @@ import {
 
 export type CanvasTheme = "light" | "dark";
 export type BoardBackgroundStyle = "dots" | "grid";
+export type BoardDrawMode = "off" | "pen" | "highlighter" | "eraser";
+
+export interface BoardStroke {
+  id: string;
+  tool: "pen" | "highlighter";
+  color: string;
+  /** Stroke width in world units (scaled proportionally with camera zoom). */
+  width: number;
+  /** World-space polyline vertices `[wx, wy]`. */
+  points: [number, number][];
+}
+
+export interface BoardBranchLink {
+  id: string;
+  x1: number;
+  y1: number;
+  cx1: number;
+  cy1: number;
+  cx2: number;
+  cy2: number;
+  x2: number;
+  y2: number;
+  color: string;
+  glow: string;
+}
 
 export interface CurveItem {
   id: string;
@@ -24,10 +50,19 @@ export interface DragPoint {
   color: string;
 }
 
+export interface TraceMarker {
+  wx: number;
+  wy: number;
+  kind: "root" | "intersection" | "y_intercept" | "curve";
+  label: string;
+  color: string;
+}
+
 export interface CanvasCallbacks {
   boardOnly?: boolean;
   onGeometryHud?: (hud: GeometryHudDto, a: DragPoint, b: DragPoint) => void;
   onViewportTransform?: () => void;
+  onStrokesChange?: () => void;
 }
 
 /**
@@ -58,12 +93,27 @@ export class MathraCanvas3Layer {
   private scale = 56;
 
   private curves: CurveItem[] = [];
+  private params: Record<string, number> = {};
   private showVectors = true;
+  private showPointsAB = true;
+  private traceMode = false;
+  private activeTrace: TraceMarker | null = null;
   private showCartesian = true;
   private boardOnly = false;
   private boardBg: BoardBackgroundStyle = "grid";
+  private boardPalette: BoardCanvasPalette | null = null;
   private theme: CanvasTheme = "light";
   private snapToHalf = true;
+
+  // World-space freehand pen / highlighter state (boardOnly).
+  private drawMode: BoardDrawMode = "off";
+  private drawColor = "#0284c7";
+  private drawWidthPx = 3;
+  private strokes: BoardStroke[] = [];
+  private activeStroke: BoardStroke | null = null;
+  private isErasing = false;
+  private lastDrawScreenX = 0;
+  private lastDrawScreenY = 0;
 
   private points: [DragPoint, DragPoint] = [
     { id: "A", x: 1, y: 2, color: "#191944" },
@@ -72,11 +122,15 @@ export class MathraCanvas3Layer {
   private latestHud: GeometryHudDto | null = null;
   private latestGrid: GridAndRootsDto | null = null;
   private latestBatch: BatchedCurvesBinary | null = null;
+  private latestVisibleCurves: CurveItem[] = [];
+  private branchLinks: BoardBranchLink[] = [];
 
   // Multi-touch & pointer drag tracking.
   private activePointers = new Map<number, { x: number; y: number }>();
   private draggingPoint: DragPoint | null = null;
+  private isTracing = false;
   private isPanning = false;
+  private pointerMoved = false;
   private panStartX = 0;
   private panStartY = 0;
   private panOriginX = 0;
@@ -120,14 +174,112 @@ export class MathraCanvas3Layer {
     this.scheduleViewportSync();
   }
 
+  public setParameters(params: Record<string, number>): void {
+    this.params = { ...params };
+    this.scheduleViewportSync();
+  }
+
   public setShowVectors(show: boolean): void {
     this.showVectors = show;
     this.scheduleActiveRedraw();
   }
 
+  public setShowPointsAB(show: boolean): void {
+    this.showPointsAB = show;
+    this.scheduleActiveRedraw();
+  }
+
+  public setTraceMode(enabled: boolean): void {
+    this.traceMode = enabled;
+    if (!enabled) {
+      this.activeTrace = null;
+    }
+    this.scheduleActiveRedraw();
+  }
+
+  public clearTrace(): void {
+    if (this.activeTrace) {
+      this.activeTrace = null;
+      this.scheduleActiveRedraw();
+    }
+  }
+
   public setBoardBackground(style: BoardBackgroundStyle): void {
     this.boardBg = style;
     this.drawLayer1Grid();
+  }
+
+  public setBoardTint(palette: BoardCanvasPalette | null): void {
+    this.boardPalette = palette;
+    this.drawLayer1Grid();
+  }
+
+  public setBranchLinks(links: BoardBranchLink[]): void {
+    this.branchLinks = links;
+    if (this.boardOnly) {
+      this.drawLayer2Strokes();
+    }
+  }
+
+  public setDrawMode(mode: BoardDrawMode): void {
+    this.drawMode = mode;
+    this.activeStroke = null;
+    this.isErasing = false;
+    this.activeCanvas.style.cursor =
+      mode === "off" ? "" : mode === "eraser" ? "cell" : "crosshair";
+    this.clearLayer3Active();
+  }
+
+  public getDrawMode(): BoardDrawMode {
+    return this.drawMode;
+  }
+
+  public setDrawStyle(color: string, widthPx?: number): void {
+    this.drawColor = color;
+    if (typeof widthPx === "number" && widthPx > 0) {
+      this.drawWidthPx = widthPx;
+    }
+  }
+
+  public getStrokes(): BoardStroke[] {
+    return this.strokes.map((s) => ({
+      ...s,
+      points: s.points.map(([x, y]) => [x, y] as [number, number]),
+    }));
+  }
+
+  public setStrokes(next: BoardStroke[]): void {
+    this.strokes = Array.isArray(next)
+      ? next
+          .filter((s) => s && Array.isArray(s.points) && s.points.length >= 2)
+          .map((s) => ({
+            id: s.id || `st_${Date.now()}`,
+            tool: s.tool === "highlighter" ? "highlighter" : "pen",
+            color: s.color || "#0284c7",
+            width: Number.isFinite(s.width) && s.width > 0 ? s.width : 0.055,
+            points: s.points.map(([x, y]) => [Number(x), Number(y)] as [number, number]),
+          }))
+      : [];
+    this.activeStroke = null;
+    this.drawLayer2Strokes();
+    this.clearLayer3Active();
+  }
+
+  public undoStroke(): boolean {
+    if (this.strokes.length === 0) return false;
+    this.strokes.pop();
+    this.drawLayer2Strokes();
+    this.callbacks.onStrokesChange?.();
+    return true;
+  }
+
+  public clearStrokes(): void {
+    if (this.strokes.length === 0) return;
+    this.strokes = [];
+    this.activeStroke = null;
+    this.drawLayer2Strokes();
+    this.clearLayer3Active();
+    this.callbacks.onStrokesChange?.();
   }
 
   public setShowCartesian(show: boolean): void {
@@ -140,8 +292,12 @@ export class MathraCanvas3Layer {
   public setTheme(theme: CanvasTheme): void {
     this.theme = theme;
     this.drawLayer1Grid();
-    this.drawLayer2Curves(this.curves.filter((c) => c.visible && c.expression.trim().length > 0));
-    this.drawLayer3Active();
+    if (this.boardOnly) {
+      this.drawLayer2Strokes();
+    } else {
+      this.drawLayer2Curves(this.curves.filter((c) => c.visible && c.expression.trim().length > 0));
+      this.drawLayer3Active();
+    }
   }
 
   public setSnapToHalf(snap: boolean): void {
@@ -166,6 +322,10 @@ export class MathraCanvas3Layer {
     this.originY = this.height * 0.42 + wy * this.scale;
     this.callbacks.onViewportTransform?.();
     this.drawLayer1Grid();
+    if (!this.boardOnly && this.showCartesian) {
+      this.drawLayer2Curves(this.latestVisibleCurves);
+      this.drawLayer3Active();
+    }
     this.scheduleViewportSync();
   }
 
@@ -177,11 +337,60 @@ export class MathraCanvas3Layer {
     this.originY = cy + worldY * this.scale;
     this.callbacks.onViewportTransform?.();
     this.drawLayer1Grid();
+    if (!this.boardOnly && this.showCartesian) {
+      this.drawLayer2Curves(this.latestVisibleCurves);
+      this.drawLayer3Active();
+    }
     this.scheduleViewportSync();
   }
 
   public getZoomFactor(): number {
     return this.scale / 56;
+  }
+
+  /** Sets the board zoom factor directly (e.g. `1.0` for 100%) anchored around the viewport center. */
+  public setZoomFactor(factor: number): void {
+    const cx = this.width * 0.5;
+    const cy = this.height * 0.5;
+    const worldX = this.screenToWorldX(cx);
+    const worldY = this.screenToWorldY(cy);
+    this.scale = Math.max(8, Math.min(480, factor * 56));
+    this.originX = cx - worldX * this.scale;
+    this.originY = cy + worldY * this.scale;
+    this.callbacks.onViewportTransform?.();
+    this.drawLayer1Grid();
+    if (!this.boardOnly && this.showCartesian) {
+      this.drawLayer2Curves(this.latestVisibleCurves);
+      this.drawLayer3Active();
+    }
+    this.scheduleViewportSync();
+  }
+
+  /** Fits the camera smoothly around a world bounding box with comfortable padding on desktop & mobile. */
+  public fitWorldBounds(
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+    padPx = 56,
+  ): void {
+    const usableW = Math.max(120, this.width - padPx * 2);
+    const usableH = Math.max(120, this.height - padPx * 2 - 48);
+    const worldW = Math.max(1, maxX - minX);
+    const worldH = Math.max(1, maxY - minY);
+    const targetScale = Math.max(22, Math.min(72, Math.min(usableW / worldW, usableH / worldH)));
+    const cxWorld = (minX + maxX) * 0.5;
+    const cyWorld = (minY + maxY) * 0.5;
+    this.scale = targetScale;
+    this.originX = this.width * 0.5 - cxWorld * this.scale;
+    this.originY = this.height * 0.5 + cyWorld * this.scale + 8;
+    this.callbacks.onViewportTransform?.();
+    this.drawLayer1Grid();
+    if (!this.boardOnly && this.showCartesian) {
+      this.drawLayer2Curves(this.latestVisibleCurves);
+      this.drawLayer3Active();
+    }
+    this.scheduleViewportSync();
   }
 
   public worldToScreenX(wx: number): number {
@@ -233,6 +442,7 @@ export class MathraCanvas3Layer {
     this.callbacks.onViewportTransform?.();
     if (this.boardOnly) {
       this.drawLayer1Grid();
+      this.drawLayer2Strokes();
     } else {
       this.scheduleViewportSync();
       void this.refreshGeometryHud();
@@ -249,21 +459,68 @@ export class MathraCanvas3Layer {
 
       if (this.activePointers.size === 2) {
         this.draggingPoint = null;
+        this.isTracing = false;
         this.isPanning = false;
+        this.activeStroke = null;
+        this.isErasing = false;
+        this.clearLayer3Active();
         this.lastPinchDist = this.pinchDistance();
         return;
       }
 
+      this.pointerMoved = false;
+      this.panStartX = pt.x;
+      this.panStartY = pt.y;
+
+      // Board freehand pen / highlighter / eraser mode (left mouse / 1-finger touch; middle click still pans).
+      if (this.boardOnly && this.drawMode !== "off" && e.button !== 1) {
+        this.isPanning = false;
+        if (this.drawMode === "eraser") {
+          this.isErasing = true;
+          this.eraseStrokesNearScreen(pt.x, pt.y);
+          return;
+        }
+        const wx = this.screenToWorldX(pt.x);
+        const wy = this.screenToWorldY(pt.y);
+        const basePx = this.drawMode === "highlighter" ? 16 : this.drawWidthPx;
+        this.activeStroke = {
+          id: `stk_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+          tool: this.drawMode,
+          color: this.drawColor,
+          width: basePx / Math.max(16, this.scale),
+          points: [
+            [wx, wy],
+            [wx + 0.001, wy],
+          ],
+        };
+        this.lastDrawScreenX = pt.x;
+        this.lastDrawScreenY = pt.y;
+        this.drawLayer3ActiveStroke();
+        return;
+      }
+
+      // In Trace mode, single-finger drag smoothly traces curves & key points!
+      if (!this.boardOnly && this.showCartesian && this.traceMode) {
+        this.draggingPoint = null;
+        this.isPanning = false;
+        this.isTracing = true;
+        this.updateTraceAtScreen(pt.x, pt.y, true);
+        return;
+      }
+
       // Check 26px touch-friendly hit radius around draggable points A and B (only on Grafik tab).
-      const hit = !this.boardOnly && this.showCartesian ? this.hitTestPoint(pt.x, pt.y) : null;
+      const hit =
+        !this.boardOnly && this.showCartesian && this.showPointsAB
+          ? this.hitTestPoint(pt.x, pt.y)
+          : null;
       if (hit) {
         this.draggingPoint = hit;
+        this.isTracing = false;
         this.isPanning = false;
       } else {
         this.draggingPoint = null;
+        this.isTracing = false;
         this.isPanning = true;
-        this.panStartX = pt.x;
-        this.panStartY = pt.y;
         this.panOriginX = this.originX;
         this.panOriginY = this.originY;
       }
@@ -274,6 +531,10 @@ export class MathraCanvas3Layer {
       const pt = this.localPoint(e);
       this.activePointers.set(e.pointerId, pt);
 
+      if (Math.hypot(pt.x - this.panStartX, pt.y - this.panStartY) > 5) {
+        this.pointerMoved = true;
+      }
+
       if (this.activePointers.size === 2) {
         const dist = this.pinchDistance();
         if (this.lastPinchDist > 10 && dist > 10) {
@@ -281,6 +542,26 @@ export class MathraCanvas3Layer {
           this.zoomBy(dist / this.lastPinchDist, mid.x, mid.y);
         }
         this.lastPinchDist = dist;
+        return;
+      }
+
+      if (this.boardOnly && this.isErasing) {
+        this.eraseStrokesNearScreen(pt.x, pt.y);
+        return;
+      }
+
+      if (this.boardOnly && this.activeStroke) {
+        if (Math.hypot(pt.x - this.lastDrawScreenX, pt.y - this.lastDrawScreenY) >= 2.8) {
+          this.activeStroke.points.push([this.screenToWorldX(pt.x), this.screenToWorldY(pt.y)]);
+          this.lastDrawScreenX = pt.x;
+          this.lastDrawScreenY = pt.y;
+          this.drawLayer3ActiveStroke();
+        }
+        return;
+      }
+
+      if (this.isTracing) {
+        this.updateTraceAtScreen(pt.x, pt.y, true);
         return;
       }
 
@@ -307,7 +588,10 @@ export class MathraCanvas3Layer {
         // Immediately keep world-anchored cards & dot-grid in locked 60fps phase!
         this.callbacks.onViewportTransform?.();
         this.drawLayer1Grid();
-        if (!this.boardOnly && this.showCartesian) {
+        if (this.boardOnly) {
+          this.drawLayer2Strokes();
+        } else if (this.showCartesian) {
+          this.drawLayer2Curves(this.latestVisibleCurves);
           this.drawLayer3Active();
           this.scheduleViewportSync();
         }
@@ -315,13 +599,37 @@ export class MathraCanvas3Layer {
     });
 
     const endPointer = (e: PointerEvent) => {
+      const wasTap =
+        e.type === "pointerup" &&
+        !this.pointerMoved &&
+        !this.draggingPoint &&
+        !this.isTracing &&
+        this.activePointers.size === 1;
+      const tapPt = this.activePointers.get(e.pointerId);
+
       this.activePointers.delete(e.pointerId);
       if (this.activePointers.size < 2) {
         this.lastPinchDist = 0;
       }
       if (this.activePointers.size === 0) {
+        if (this.boardOnly && this.activeStroke) {
+          if (this.activeStroke.points.length >= 2) {
+            this.strokes.push(this.activeStroke);
+            this.drawLayer2Strokes();
+            this.callbacks.onStrokesChange?.();
+          }
+          this.activeStroke = null;
+          this.clearLayer3Active();
+        }
+        this.isErasing = false;
         this.draggingPoint = null;
+        this.isTracing = false;
         this.isPanning = false;
+      }
+
+      // Quick tap on a curve or key point shows its coordinates even when Trace mode is off!
+      if (wasTap && tapPt && !this.boardOnly && this.showCartesian) {
+        this.updateTraceAtScreen(tapPt.x, tapPt.y, false);
       }
     };
 
@@ -374,6 +682,7 @@ export class MathraCanvas3Layer {
   public scheduleViewportSync(): void {
     if (this.boardOnly) {
       this.drawLayer1Grid();
+      this.drawLayer2Strokes();
       return;
     }
     if (this.viewportFetchPending) return;
@@ -396,13 +705,14 @@ export class MathraCanvas3Layer {
 
     try {
       const [gridRes, batchRes] = await Promise.all([
-        computeGridAndRoots(exprs, xMin, xMax, yMin, yMax),
-        sampleCurvesBinary(exprs, xMin, xMax, yMin, yMax, this.width, this.height),
+        computeGridAndRoots(exprs, xMin, xMax, yMin, yMax, this.params),
+        sampleCurvesBinary(exprs, xMin, xMax, yMin, yMax, this.width, this.height, this.params),
       ]);
 
       if (token !== this.fetchToken) return;
       this.latestGrid = gridRes;
       this.latestBatch = batchRes;
+      this.latestVisibleCurves = visibleCurves;
 
       this.drawLayer1Grid();
       this.drawLayer2Curves(visibleCurves);
@@ -410,6 +720,72 @@ export class MathraCanvas3Layer {
     } catch {
       // Keep previous frame intact if transient IPC call fails.
     }
+  }
+
+  private updateTraceAtScreen(sx: number, sy: number, broadSearch: boolean): void {
+    const keySnapRadius = 22;
+    let best: TraceMarker | null = null;
+    let bestDist = Infinity;
+
+    // 1. Prioritize exact mathematical key points (Intersections, Roots, Y-intercepts).
+    if (this.latestGrid) {
+      for (const [ix, iy] of this.latestGrid.intersections) {
+        const d = Math.hypot(sx - this.worldToScreenX(ix), sy - this.worldToScreenY(iy));
+        if (d <= keySnapRadius && d < bestDist) {
+          bestDist = d;
+          best = { wx: ix, wy: iy, kind: "intersection", label: "Potong", color: "#22C58B" };
+        }
+      }
+      for (const [rx, ry] of this.latestGrid.roots) {
+        const d = Math.hypot(sx - this.worldToScreenX(rx), sy - this.worldToScreenY(ry));
+        if (d <= keySnapRadius && d < bestDist) {
+          bestDist = d;
+          best = { wx: rx, wy: ry, kind: "root", label: "Akar", color: "#F06055" };
+        }
+      }
+      for (const [yx, yy] of this.latestGrid.y_intercepts ?? []) {
+        const d = Math.hypot(sx - this.worldToScreenX(yx), sy - this.worldToScreenY(yy));
+        if (d <= keySnapRadius && d < bestDist) {
+          bestDist = d;
+          best = { wx: yx, wy: yy, kind: "y_intercept", label: "Potong Y", color: "#8B5CF6" };
+        }
+      }
+    }
+
+    // 2. Otherwise snap to nearest sampled point across visible curves (instant, 0ms IPC).
+    if (!best && this.latestBatch) {
+      const pts = this.latestBatch.points;
+      const maxCurveDist = broadSearch ? 96 : 28;
+      for (let cIdx = 0; cIdx < this.latestVisibleCurves.length; cIdx++) {
+        const range = this.latestBatch.ranges[cIdx];
+        if (!range) continue;
+        const [start, end] = range;
+        const curve = this.latestVisibleCurves[cIdx];
+        for (let i = start; i + 1 < end; i += 2) {
+          const wx = pts[i];
+          const wy = pts[i + 1];
+          if (Number.isNaN(wx) || Number.isNaN(wy)) continue;
+          const px = this.worldToScreenX(wx);
+          const py = this.worldToScreenY(wy);
+          const d = broadSearch
+            ? Math.abs(sx - px) + Math.abs(sy - py) * 0.25
+            : Math.hypot(sx - px, sy - py);
+          if (d < bestDist && Math.hypot(sx - px, sy - py) <= maxCurveDist) {
+            bestDist = d;
+            best = {
+              wx,
+              wy,
+              kind: "curve",
+              label: `y = ${curve.expression}`,
+              color: this.theme === "dark" && curve.color === "#22308C" ? "#7EA0FF" : curve.color,
+            };
+          }
+        }
+      }
+    }
+
+    this.activeTrace = best;
+    this.scheduleActiveRedraw();
   }
 
   public async refreshGeometryHud(): Promise<void> {
@@ -441,17 +817,55 @@ export class MathraCanvas3Layer {
     ctx.clearRect(0, 0, this.width, this.height);
 
     const isDark = this.theme === "dark";
+    const pal = this.boardPalette;
 
-    // Soft Drafting Paper (low-glare) or Midnight Blueprint background.
-    ctx.fillStyle = isDark ? "#0F132B" : "#EBF0F7";
+    // Soft Drafting Paper (low-glare), Midnight Blueprint, or WCAG-safe custom tint background.
+    ctx.fillStyle = pal ? pal.canvasBg : isDark ? "#0F132B" : "#EBF0F7";
     ctx.fillRect(0, 0, this.width, this.height);
+
+    // Optional Smooth Ambient Lighting radial glow on Layer 1 (zero 60fps overhead!).
+    if (this.boardOnly && pal && pal.glowPrimary !== "transparent") {
+      const r1 = Math.max(this.width, this.height) * 0.72;
+      const g1 = ctx.createRadialGradient(
+        this.width * 0.16,
+        this.height * 0.12,
+        0,
+        this.width * 0.16,
+        this.height * 0.12,
+        r1,
+      );
+      g1.addColorStop(0, pal.glowPrimary);
+      g1.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g1;
+      ctx.fillRect(0, 0, this.width, this.height);
+
+      if (pal.glowSecondary !== "transparent") {
+        const r2 = Math.max(this.width, this.height) * 0.65;
+        const g2 = ctx.createRadialGradient(
+          this.width * 0.86,
+          this.height * 0.84,
+          0,
+          this.width * 0.86,
+          this.height * 0.84,
+          r2,
+        );
+        g2.addColorStop(0, pal.glowSecondary);
+        g2.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g2;
+        ctx.fillRect(0, 0, this.width, this.height);
+      }
+    }
 
     if (this.boardOnly) {
       const step = Math.max(20, Math.min(64, this.scale * 0.5));
       const startX = ((this.originX % step) + step) % step;
       const startY = ((this.originY % step) + step) % step;
       if (this.boardBg === "dots") {
-        ctx.fillStyle = isDark ? "rgba(139, 163, 214, 0.26)" : "rgba(25, 34, 78, 0.30)";
+        ctx.fillStyle = pal
+          ? pal.dotColor
+          : isDark
+            ? "rgba(139, 163, 214, 0.26)"
+            : "rgba(25, 34, 78, 0.30)";
         const dotSize = isDark ? 1.7 : 2.0;
         for (let x = startX; x < this.width; x += step) {
           for (let y = startY; y < this.height; y += step) {
@@ -460,7 +874,7 @@ export class MathraCanvas3Layer {
         }
       } else {
         // Crisp notebook square grid locked to world space (no X-Y axis clutter).
-        ctx.strokeStyle = isDark ? "#1B234A" : "#D4DFEE";
+        ctx.strokeStyle = pal ? pal.gridMinor : isDark ? "#1B234A" : "#D4DFEE";
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (let x = startX; x < this.width; x += step) {
@@ -479,7 +893,7 @@ export class MathraCanvas3Layer {
         const majorStep = step * 4;
         const mStartX = ((this.originX % majorStep) + majorStep) % majorStep;
         const mStartY = ((this.originY % majorStep) + majorStep) % majorStep;
-        ctx.strokeStyle = isDark ? "#1e2750" : "#C6D3E6";
+        ctx.strokeStyle = pal ? pal.gridMajor : isDark ? "#1e2750" : "#C6D3E6";
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (let x = mStartX; x < this.width; x += majorStep) {
@@ -656,8 +1070,19 @@ export class MathraCanvas3Layer {
     if (this.boardOnly || !this.showCartesian) return;
     const isDark = this.theme === "dark";
 
-    // 1. Roots & Intersections from Brent solver.
+    // 1. Roots, Y-Intercepts & Intersections from Brent solver.
     if (this.latestGrid) {
+      for (const [yx, yy] of this.latestGrid.y_intercepts ?? []) {
+        const sx = this.worldToScreenX(yx);
+        const sy = this.worldToScreenY(yy);
+        ctx.fillStyle = isDark ? "#0F132B" : "#FFFFFF";
+        ctx.strokeStyle = "#8B5CF6";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
       for (const [rx, ry] of this.latestGrid.roots) {
         const sx = this.worldToScreenX(rx);
         const sy = this.worldToScreenY(ry);
@@ -679,112 +1104,174 @@ export class MathraCanvas3Layer {
       }
     }
 
-    const [a, b] = this.points;
-    const ax = this.worldToScreenX(a.x);
-    const ay = this.worldToScreenY(a.y);
-    const bx = this.worldToScreenX(b.x);
-    const by = this.worldToScreenY(b.y);
+    if (this.showPointsAB) {
+      const [a, b] = this.points;
+      const ax = this.worldToScreenX(a.x);
+      const ay = this.worldToScreenY(a.y);
+      const bx = this.worldToScreenX(b.x);
+      const by = this.worldToScreenY(b.y);
 
-    // 2. Right-triangle Δx / Δy projection between A and B.
-    ctx.save();
-    ctx.setLineDash([5, 4]);
-    ctx.strokeStyle = isDark ? "#7E94C9" : "#64748B";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(bx, ay);
-    ctx.lineTo(bx, by);
-    ctx.stroke();
-    ctx.restore();
-
-    // Segment AB.
-    ctx.strokeStyle = isDark ? "#E8EEF8" : "#191944";
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(ax, ay);
-    ctx.lineTo(bx, by);
-    ctx.stroke();
-
-    // Δx and Δy crisp inline labels.
-    ctx.font = '600 11px ui-monospace, "JetBrains Mono", monospace';
-    ctx.fillStyle = isDark ? "#CBD5E1" : "#334155";
-    ctx.textAlign = "center";
-    ctx.fillText(`Δx=${formatTick(b.x - a.x)}`, (ax + bx) * 0.5, ay + (b.y >= a.y ? 15 : -8));
-    ctx.textAlign = "left";
-    ctx.fillText(`Δy=${formatTick(b.y - a.y)}`, bx + 7, (ay + by) * 0.5 + 4);
-
-    // 3. Optional 2D Vector Overlay from Origin (vA, vB, and Cyan Resultant vA + vB).
-    if (this.showVectors && this.latestHud) {
-      const ox = this.worldToScreenX(0);
-      const oy = this.worldToScreenY(0);
-      const rx = this.worldToScreenX(this.latestHud.resultant_x);
-      const ry = this.worldToScreenY(this.latestHud.resultant_y);
-
+      // 2. Right-triangle Δx / Δy projection between A and B.
       ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = isDark ? "rgba(51, 195, 255, 0.45)" : "rgba(14, 159, 224, 0.45)";
-      ctx.lineWidth = 1.2;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = isDark ? "#7E94C9" : "#64748B";
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.moveTo(ax, ay);
-      ctx.lineTo(rx, ry);
+      ctx.lineTo(bx, ay);
       ctx.lineTo(bx, by);
       ctx.stroke();
       ctx.restore();
 
-      this.drawVectorArrow(
-        ctx,
-        ox,
-        oy,
-        ax,
-        ay,
-        isDark ? "rgba(226, 232, 240, 0.78)" : "rgba(25, 25, 68, 0.72)",
-        2,
-      );
-      this.drawVectorArrow(
-        ctx,
-        ox,
-        oy,
-        bx,
-        by,
-        isDark ? "rgba(51, 195, 255, 0.85)" : "rgba(14, 159, 224, 0.85)",
-        2,
-      );
-      this.drawVectorArrow(ctx, ox, oy, rx, ry, isDark ? "#33C3FF" : "#0E9FE0", 2.8);
+      // Segment AB.
+      ctx.strokeStyle = isDark ? "#E8EEF8" : "#191944";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
 
-      ctx.fillStyle = isDark ? "#53D0FF" : "#0A7BB2";
-      ctx.font = '700 11px ui-monospace, "JetBrains Mono", monospace';
+      // Δx and Δy crisp inline labels.
+      ctx.font = '600 11px ui-monospace, "JetBrains Mono", monospace';
+      ctx.fillStyle = isDark ? "#CBD5E1" : "#334155";
+      ctx.textAlign = "center";
+      ctx.fillText(`Δx=${formatTick(b.x - a.x)}`, (ax + bx) * 0.5, ay + (b.y >= a.y ? 15 : -8));
       ctx.textAlign = "left";
-      ctx.fillText("R = u + v", rx + 8, ry - 6);
+      ctx.fillText(`Δy=${formatTick(b.y - a.y)}`, bx + 7, (ay + by) * 0.5 + 4);
+
+      // 3. Optional 2D Vector Overlay from Origin (vA, vB, and Cyan Resultant vA + vB).
+      if (this.showVectors && this.latestHud) {
+        const ox = this.worldToScreenX(0);
+        const oy = this.worldToScreenY(0);
+        const rx = this.worldToScreenX(this.latestHud.resultant_x);
+        const ry = this.worldToScreenY(this.latestHud.resultant_y);
+
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = isDark ? "rgba(51, 195, 255, 0.45)" : "rgba(14, 159, 224, 0.45)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(rx, ry);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+        ctx.restore();
+
+        this.drawVectorArrow(
+          ctx,
+          ox,
+          oy,
+          ax,
+          ay,
+          isDark ? "rgba(226, 232, 240, 0.78)" : "rgba(25, 25, 68, 0.72)",
+          2,
+        );
+        this.drawVectorArrow(
+          ctx,
+          ox,
+          oy,
+          bx,
+          by,
+          isDark ? "rgba(51, 195, 255, 0.85)" : "rgba(14, 159, 224, 0.85)",
+          2,
+        );
+        this.drawVectorArrow(ctx, ox, oy, rx, ry, isDark ? "#33C3FF" : "#0E9FE0", 2.8);
+
+        ctx.fillStyle = isDark ? "#53D0FF" : "#0A7BB2";
+        ctx.font = '700 11px ui-monospace, "JetBrains Mono", monospace';
+        ctx.textAlign = "left";
+        ctx.fillText("R = u + v", rx + 8, ry - 6);
+      }
+
+      // 4. Draggable Handles A & B.
+      for (const p of this.points) {
+        const px = this.worldToScreenX(p.x);
+        const py = this.worldToScreenY(p.y);
+        const isDragging = this.draggingPoint === p;
+        const strokeColor = isDark && p.id === "A" ? "#A5B4FC" : p.color;
+
+        ctx.fillStyle = isDragging
+          ? "rgba(51, 195, 255, 0.28)"
+          : isDark
+            ? "rgba(165, 180, 252, 0.16)"
+            : "rgba(25, 25, 68, 0.10)";
+        ctx.beginPath();
+        ctx.arc(px, py, isDragging ? 18 : 13, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = isDark ? "#0F132B" : "#FFFFFF";
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(px, py, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = isDark ? "#F1F5F9" : "#0F172A";
+        ctx.font = '700 12px ui-monospace, "JetBrains Mono", monospace';
+        ctx.textAlign = "left";
+        ctx.fillText(`${p.id}(${formatTick(p.x)}, ${formatTick(p.y)})`, px + 11, py - 10);
+      }
     }
 
-    // 4. Draggable Handles A & B.
-    for (const p of this.points) {
-      const px = this.worldToScreenX(p.x);
-      const py = this.worldToScreenY(p.y);
-      const isDragging = this.draggingPoint === p;
-      const strokeColor = isDark && p.id === "A" ? "#A5B4FC" : p.color;
+    // 5. Interactive Curve / Key-Point Trace Crosshair & Coordinate Pill.
+    if (this.activeTrace) {
+      const tr = this.activeTrace;
+      const tx = this.worldToScreenX(tr.wx);
+      const ty = this.worldToScreenY(tr.wy);
+      const axX = this.worldToScreenX(0);
+      const axY = this.worldToScreenY(0);
 
-      ctx.fillStyle = isDragging
-        ? "rgba(51, 195, 255, 0.28)"
-        : isDark
-          ? "rgba(165, 180, 252, 0.16)"
-          : "rgba(25, 25, 68, 0.10)";
+      // Dashed drop lines to X and Y axes
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = isDark ? "rgba(148, 178, 228, 0.55)" : "rgba(25, 25, 68, 0.35)";
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(px, py, isDragging ? 18 : 13, 0, Math.PI * 2);
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(tx, axY);
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(axX, ty);
+      ctx.stroke();
+      ctx.restore();
+
+      // Halo + dot
+      ctx.fillStyle = isDark ? "rgba(51, 195, 255, 0.24)" : "rgba(14, 159, 224, 0.22)";
+      ctx.beginPath();
+      ctx.arc(tx, ty, 13, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = isDark ? "#0F132B" : "#FFFFFF";
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = 3;
+      ctx.fillStyle = tr.color;
+      ctx.strokeStyle = isDark ? "#0F132B" : "#FFFFFF";
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(px, py, 7, 0, Math.PI * 2);
+      ctx.arc(tx, ty, 5.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = isDark ? "#F1F5F9" : "#0F172A";
-      ctx.font = '700 12px ui-monospace, "JetBrains Mono", monospace';
+      // Coordinate pill (clamped inside canvas bounds)
+      const coordText = `(${formatTick(tr.wx)}, ${formatTick(tr.wy)})`;
+      const tagText = tr.kind === "curve" ? tr.label.slice(0, 22) : tr.label;
+      const fullText = `${tagText}  ${coordText}`;
+      ctx.font = '700 11.5px ui-monospace, "JetBrains Mono", monospace';
+      const tw = ctx.measureText(fullText).width;
+      const padX = 9;
+      const boxW = tw + padX * 2;
+      const boxH = 26;
+      const bx = Math.min(Math.max(tx + 12, 8), Math.max(8, this.width - boxW - 8));
+      const by = ty - boxH - 12 >= 8 ? ty - boxH - 12 : Math.min(this.height - boxH - 8, ty + 14);
+
+      ctx.fillStyle = isDark ? "rgba(18, 24, 52, 0.94)" : "rgba(255, 255, 255, 0.95)";
+      ctx.strokeStyle = tr.color;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isDark ? "#F1F5F9" : "#111827";
       ctx.textAlign = "left";
-      ctx.fillText(`${p.id}(${formatTick(p.x)}, ${formatTick(p.y)})`, px + 11, py - 10);
+      ctx.fillText(fullText, bx + padX, by + 17);
     }
   }
 
@@ -816,6 +1303,149 @@ export class MathraCanvas3Layer {
     ctx.lineTo(x1 - head * Math.cos(angle + Math.PI / 6), y1 - head * Math.sin(angle + Math.PI / 6));
     ctx.closePath();
     ctx.fill();
+  }
+
+  private drawStrokeOnCtx(ctx: CanvasRenderingContext2D, stroke: BoardStroke): void {
+    const pts = stroke.points;
+    if (pts.length < 2) return;
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = stroke.color;
+    ctx.globalAlpha = stroke.tool === "highlighter" ? 0.28 : 0.94;
+    ctx.lineWidth = Math.max(1.5, Math.min(48, stroke.width * this.scale));
+    ctx.beginPath();
+    const x0 = this.worldToScreenX(pts[0][0]);
+    const y0 = this.worldToScreenY(pts[0][1]);
+    ctx.moveTo(x0, y0);
+    if (pts.length === 2) {
+      ctx.lineTo(this.worldToScreenX(pts[1][0]), this.worldToScreenY(pts[1][1]));
+    } else {
+      for (let i = 1; i < pts.length - 1; i++) {
+        const cx = this.worldToScreenX(pts[i][0]);
+        const cy = this.worldToScreenY(pts[i][1]);
+        const nx = this.worldToScreenX(pts[i + 1][0]);
+        const ny = this.worldToScreenY(pts[i + 1][1]);
+        ctx.quadraticCurveTo(cx, cy, (cx + nx) * 0.5, (cy + ny) * 0.5);
+      }
+      const last = pts[pts.length - 1];
+      ctx.lineTo(this.worldToScreenX(last[0]), this.worldToScreenY(last[1]));
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawBranchLinkOnCtx(ctx: CanvasRenderingContext2D, link: BoardBranchLink): void {
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    const traceBezier = () => {
+      ctx.beginPath();
+      ctx.moveTo(link.x1, link.y1);
+      ctx.bezierCurveTo(link.cx1, link.cy1, link.cx2, link.cy2, link.x2, link.y2);
+    };
+
+    // 1. Soft outer ambient aura
+    ctx.strokeStyle = link.glow;
+    ctx.lineWidth = 7.5;
+    ctx.globalAlpha = 0.65;
+    traceBezier();
+    ctx.stroke();
+
+    // 2. Mid-halo sheen
+    ctx.strokeStyle = link.color;
+    ctx.lineWidth = 3.2;
+    ctx.globalAlpha = 0.34;
+    traceBezier();
+    ctx.stroke();
+
+    // 3. Crisp luminous filament core
+    ctx.strokeStyle = link.color;
+    ctx.lineWidth = 1.65;
+    ctx.globalAlpha = 0.92;
+    traceBezier();
+    ctx.stroke();
+
+    // 4. Subtle anchor nodes at source and destination card ports
+    const endpoints: [number, number][] = [
+      [link.x1, link.y1],
+      [link.x2, link.y2],
+    ];
+    for (const [px, py] of endpoints) {
+      ctx.fillStyle = link.glow;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.arc(px, py, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = link.color;
+      ctx.globalAlpha = 0.96;
+      ctx.beginPath();
+      ctx.arc(px, py, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  private drawLayer2Strokes(): void {
+    if (!this.boardOnly) return;
+    const ctx = this.curvesCtx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, this.width, this.height);
+    for (const link of this.branchLinks) {
+      this.drawBranchLinkOnCtx(ctx, link);
+    }
+    for (const s of this.strokes) {
+      this.drawStrokeOnCtx(ctx, s);
+    }
+  }
+
+  private drawLayer3ActiveStroke(): void {
+    if (!this.boardOnly) return;
+    const ctx = this.activeCtx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, this.width, this.height);
+    if (this.activeStroke) {
+      this.drawStrokeOnCtx(ctx, this.activeStroke);
+    }
+  }
+
+  private clearLayer3Active(): void {
+    if (!this.boardOnly) return;
+    const ctx = this.activeCtx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, this.width, this.height);
+  }
+
+  private eraseStrokesNearScreen(sx: number, sy: number): void {
+    const tol = 16;
+    const distToSeg = (px: number, py: number, x1: number, y1: number, x2: number, y2: number) => {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const l2 = dx * dx + dy * dy;
+      if (l2 < 1e-6) return Math.hypot(px - x1, py - y1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    };
+    const before = this.strokes.length;
+    this.strokes = this.strokes.filter((stroke) => {
+      for (let i = 0; i < stroke.points.length - 1; i++) {
+        const x1 = this.worldToScreenX(stroke.points[i][0]);
+        const y1 = this.worldToScreenY(stroke.points[i][1]);
+        const x2 = this.worldToScreenX(stroke.points[i + 1][0]);
+        const y2 = this.worldToScreenY(stroke.points[i + 1][1]);
+        if (distToSeg(sx, sy, x1, y1, x2, y2) <= tol) {
+          return false;
+        }
+      }
+      return true;
+    });
+    if (this.strokes.length !== before) {
+      this.drawLayer2Strokes();
+      this.callbacks.onStrokesChange?.();
+    }
   }
 }
 

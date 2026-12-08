@@ -746,6 +746,7 @@ fn perf_phase4_60fps_100_cards_and_5_hard_curves_binary_ipc() {
         history_trail: Vec::new(),
         on_board: true,
         is_answer: false,
+        ..Default::default()
     });
     for i in 1..100 {
         let expr = match i % 5 {
@@ -764,6 +765,7 @@ fn perf_phase4_60fps_100_cards_and_5_hard_curves_binary_ipc() {
             history_trail: Vec::new(),
             on_board: true,
             is_answer: false,
+            ..Default::default()
         });
     }
 
@@ -779,6 +781,7 @@ fn perf_phase4_60fps_100_cards_and_5_hard_curves_binary_ipc() {
             history_trail: Vec::new(),
             on_board: true,
             is_answer: false,
+            ..Default::default()
         });
         let t0 = Instant::now();
         let res = board.evaluate_all().unwrap();

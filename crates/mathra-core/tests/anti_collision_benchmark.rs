@@ -221,6 +221,7 @@ fn test_full_catalog_coexistence_on_single_board() {
         history_trail: Vec::new(),
         on_board: true,
         is_answer: false,
+        ..Default::default()
     });
     board.upsert_block(MathBlock {
         id: "var_a".into(),
@@ -231,6 +232,7 @@ fn test_full_catalog_coexistence_on_single_board() {
         history_trail: Vec::new(),
         on_board: true,
         is_answer: false,
+        ..Default::default()
     });
     board.upsert_block(MathBlock {
         id: "use_k".into(),
@@ -241,6 +243,7 @@ fn test_full_catalog_coexistence_on_single_board() {
         history_trail: Vec::new(),
         on_board: true,
         is_answer: false,
+        ..Default::default()
     });
     board.upsert_block(MathBlock {
         id: "eq_a".into(),
@@ -251,6 +254,7 @@ fn test_full_catalog_coexistence_on_single_board() {
         history_trail: Vec::new(),
         on_board: true,
         is_answer: false,
+        ..Default::default()
     });
 
     for (idx, &(id, expr)) in ALL_CATALOG_FORMULAS.iter().enumerate() {
@@ -263,6 +267,7 @@ fn test_full_catalog_coexistence_on_single_board() {
             history_trail: Vec::new(),
             on_board: true,
             is_answer: false,
+            ..Default::default()
         });
     }
 

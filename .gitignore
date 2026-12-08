@@ -6,9 +6,15 @@ node_modules/
 dist/
 app/src-tauri/gen/
 *.apk
+*.apk.idsig
+*.idsig
 *.aab
+*.AppImage
+*.deb
+*.rpm
 *.keystore
 *.jks
+*.log
 .env
 .env.*
 .self-eval-scores.jsonl

@@ -77,6 +77,8 @@ function makeCanvasCtx(logOps) {
   return {
     save() {},
     restore() {},
+    translate() {},
+    scale() {},
     setTransform() {},
     clearRect() {
       logOps.clears++;
@@ -87,6 +89,7 @@ function makeCanvasCtx(logOps) {
     beginPath() {},
     moveTo() {},
     lineTo() {},
+    quadraticCurveTo() {},
     arc() {},
     closePath() {},
     stroke() {
@@ -99,6 +102,12 @@ function makeCanvasCtx(logOps) {
       logOps.texts++;
     },
     setLineDash() {},
+    createLinearGradient() {
+      return { addColorStop() {} };
+    },
+    createRadialGradient() {
+      return { addColorStop() {} };
+    },
     measureText(s) {
       return { width: String(s).length * 7 };
     },
@@ -469,7 +478,10 @@ async function mockInvoke(cmd, args = {}) {
         y_grid: { major_step: 1, minor_step: 0.2, major_ticks: [-4, -3, -2, -1, 0, 1, 2, 3, 4] },
         roots: [[1.4142, 0], [-1.4142, 0]],
         intersections: [],
+        y_intercepts: [[0, -2]],
       };
+    case "list_curve_parameters":
+      return [];
     case "analyze_points_and_vectors":
       return {
         dx_latex: "2",
@@ -502,6 +514,12 @@ async function mockInvoke(cmd, args = {}) {
         count: 9, mean: 7.778, sample_std_dev: 8.58, mu0: args.mu0 ?? 5,
         t_stat: 0.971, df: 8, p_value_two_tailed: 0.360, ci95_low: 1.18, ci95_high: 14.37,
         significant_005: false,
+      };
+    case "compute_normal_prob":
+      return {
+        mean: args.mean ?? 0, std_dev: args.stdDev ?? 1, mode: args.mode ?? "between",
+        x1: args.x1 ?? -1, x2: args.x2 ?? 1, z1: -1, z2: 1,
+        probability: 0.6827, percent: 68.27, pdf_x1: 0.242,
       };
     case "inspect_block_actions":
       return { can_split: true, is_equation: false, porogapit_pair: null, mul_pair: null, has_x_var: false };
@@ -634,19 +652,75 @@ assert.equal(
 );
 assert.equal(papanActiveLayer.drawStats.strokes, 0, "Papan layer-active should have 0 strokes!");
 
-// Check Zoom-Out scales every `.board-card` below 1.0 via crisp CSS `zoom` (zero GPU transform blur!),
-// and Reset returns `zoom` to ~1.0!
+// Check Hybrid Crisp Zoom:
+// - Zoom-Out (`< 1.0`): GPU `translate3d(...) scale(...)` with zero CSS `zoom` (avoids WebKitGTK tile tearing!)
+// - Zoom-In (`> 1.0`): native vector CSS `zoom` with zero GPU `transform` (zero blur at 200%+!)
+const parseCardScale = (el) => {
+  const z = Number(el?.style?.zoom);
+  if (Number.isFinite(z) && z > 0) return z;
+  const m = String(el?.style?.transform ?? "").match(/scale\(([0-9.]+)\)/);
+  return m ? Number(m[1]) : NaN;
+};
 const liveCards = doc.querySelectorAll(".board-card");
 doc.getElementById("btn-zoom-out").click();
 doc.getElementById("btn-zoom-out").click();
 doc.getElementById("btn-zoom-out").click();
-const zoomedOut = Number(liveCards[0].style.zoom);
-assert.ok(Number.isFinite(zoomedOut) && zoomedOut < 0.7, `Cards did not scale down on zoom-out: zoom=${liveCards[0].style.zoom}`);
-assert.ok(!liveCards[0].style.transform, `Card should not use GPU transform scaling (causes WebKitGTK blur): ${liveCards[0].style.transform}`);
+const zoomedOut = parseCardScale(liveCards[0]);
+assert.ok(Number.isFinite(zoomedOut) && zoomedOut < 0.7, `Cards did not scale down on zoom-out: transform=${liveCards[0].style.transform}`);
+assert.ok(!liveCards[0].style.zoom, `Card must not use CSS zoom when z <= 1: ${liveCards[0].style.zoom}`);
 
 doc.getElementById("btn-reset-view").click();
-const resetZoom = Number(liveCards[0].style.zoom);
-assert.ok(Number.isFinite(resetZoom) && Math.abs(resetZoom - 1) < 0.05, `Reset view zoom not ~1: ${liveCards[0].style.zoom}`);
+doc.getElementById("btn-zoom-in").click();
+doc.getElementById("btn-zoom-in").click();
+const zoomedIn = parseCardScale(liveCards[0]);
+assert.ok(Number.isFinite(zoomedIn) && zoomedIn > 1.2, `Cards did not scale up on zoom-in: zoom=${liveCards[0].style.zoom}`);
+assert.ok(!liveCards[0].style.transform, `Card must use crisp vector CSS zoom (no GPU transform blur) when z > 1: ${liveCards[0].style.transform}`);
+
+doc.getElementById("btn-reset-view").click();
+const resetZoom = parseCardScale(liveCards[0]);
+assert.ok(Number.isFinite(resetZoom) && Math.abs(resetZoom - 1) < 0.05, `Reset view scale not ~1: ${liveCards[0].style.transform}`);
+assert.equal(doc.getElementById("btn-reset-view").textContent, "100%", "Live zoom badge should show 100% after reset");
+
+// Check Fit All (`Pas-kan`) and Auto-Tidy (`Rapikan`) ergonomics buttons!
+doc.getElementById("btn-board-fit").click();
+const fitZoom = parseCardScale(liveCards[0]);
+assert.ok(Number.isFinite(fitZoom) && fitZoom >= 0.35 && fitZoom <= 2.2, `Fit All produced invalid scale: ${fitZoom}`);
+doc.getElementById("btn-board-tidy").click();
+await new Promise((r) => setTimeout(r, 25));
+
+// Check Batch 2: Multi-sheet bar rendered, first-launch About modal + OK dismiss, and Clean SS mode!
+const sheetBar = doc.getElementById("board-sheet-bar");
+assert.ok(sheetBar && sheetBar.querySelector("#btn-add-sheet"), "Multi-sheet bar and + button must render");
+const firstLaunchAbout = doc.querySelector(".about-modal-backdrop");
+assert.ok(firstLaunchAbout && firstLaunchAbout.querySelector("[data-about-ok]"), "First-launch About modal must appear automatically with OK button");
+firstLaunchAbout.querySelector("[data-about-ok]").click();
+assert.equal(doc.querySelector(".about-modal-backdrop"), null, "First-launch About modal must close when OK is clicked");
+assert.equal(globalThis.localStorage.getItem("mathra-welcome-dismissed-v1"), "1", "Clicking OK with default checkbox must persist dont-show-again");
+
+const aboutBtn = doc.getElementById("btn-about");
+assert.ok(aboutBtn, "About button (#btn-about) must exist in top bar");
+aboutBtn.click();
+const aboutModal = doc.querySelector(".about-modal-backdrop");
+assert.ok(aboutModal && aboutModal.querySelectorAll("[data-about-url]").length === 2, "About modal must render Instagram & GitHub contact links");
+aboutModal.querySelector("[data-about-close]").click();
+assert.equal(doc.querySelector(".about-modal-backdrop"), null, "About modal must close cleanly");
+
+const cleanSsBtn = doc.getElementById("btn-clean-ss");
+const exitSsBtn = doc.getElementById("btn-exit-clean-ss");
+const shellEl = doc.querySelector(".shell");
+assert.ok(cleanSsBtn && exitSsBtn && shellEl, "Clean SS buttons and shell must exist");
+cleanSsBtn.click();
+assert.equal(shellEl.classList.contains("is-clean-ss"), true, "Clean SS button must enable .is-clean-ss mode");
+exitSsBtn.click();
+assert.equal(shellEl.classList.contains("is-clean-ss"), false, "Exit Clean SS pill must restore normal UI");
+const penBtn = doc.getElementById("btn-pen-toggle");
+const penBar = doc.getElementById("pen-toolbar");
+assert.ok(penBtn && penBar, "Pen toggle and toolbar must exist");
+penBtn.click();
+assert.equal(penBar.style.display, "inline-flex", "Pen toolbar must open when Pena is clicked");
+doc.getElementById("btn-pen-done").click();
+assert.equal(penBar.style.display, "none", "Pen toolbar must close when Selesai is clicked");
+assert.ok(doc.getElementById("btn-add-note"), "+ Catatan button must exist");
 
 // Check global contextmenu guard (prevents WebView "Periksa Elemen" outside inputs!)
 const bodyCtxEv = new MockEvent("contextmenu");
@@ -665,7 +739,9 @@ await new Promise((r) => setTimeout(r, 20));
 const copyCardBtn = doc.querySelectorAll(".ctx-item").find((b) => b.textContent === "Salin isi kartu");
 const copyAnsBtn = doc.querySelectorAll(".ctx-item").find((b) => b.textContent === "Salin jawaban");
 const dupCardBtn = doc.querySelectorAll(".ctx-item").find((b) => b.textContent === "Duplikat kartu");
-assert.ok(copyCardBtn && copyAnsBtn && dupCardBtn, "Card context menu must show Salin isi kartu, Salin jawaban, and Duplikat kartu");
+const titleCardBtn = doc.querySelectorAll(".ctx-item").find((b) => b.textContent === "Ganti judul");
+const customCardColor = doc.querySelector("[data-card-custom-hex]");
+assert.ok(copyCardBtn && copyAnsBtn && dupCardBtn && titleCardBtn && customCardColor, "Card context menu must show Ganti judul, custom color picker, Salin, and Duplikat");
 copyCardBtn.click();
 await new Promise((r) => setTimeout(r, 15));
 
@@ -711,12 +787,84 @@ assert.ok(
   "Clicking Taruh in Lanjutan catalog should invoke upsert_board_block"
 );
 
-// Check Statistik tab t-Test card hydrated cleanly!
-const ttestRes = doc.getElementById("ttest-res");
-assert.ok(ttestRes.querySelectorAll(".stat-pill").length === 5, "Statistik t-Test card should render 5 result pills");
+// Check Statistik interactive widget cards spawn cleanly on Papan (including t-Test)!
+const btnStatsDrawer = doc.getElementById("btn-drawer-stats");
+assert.ok(btnStatsDrawer, "Statistik drawer button should exist in Papan toolbar");
+btnStatsDrawer.click();
+const spawnSummaryBtn = doc.querySelector('[data-spawn-widget="summary"]');
+assert.ok(spawnSummaryBtn, "Summary Statistik widget picker button should exist");
+spawnSummaryBtn.click();
+await new Promise((r) => setTimeout(r, 30));
+const summaryWidget = doc.querySelector('.board-widget-card[data-widget-kind="summary"]');
+assert.ok(summaryWidget, "Spawning Statistik summary should mount a board widget card on Papan");
+const ttestRes = summaryWidget.querySelector("[data-stres]");
+assert.ok(ttestRes && ttestRes.querySelectorAll(".stat-pill").length === 5, "Statistik widget t-Test pane should render 5 result pills");
 
-// Check Mode tabs switch cleanly (`Papan` -> `Grafik` -> `Statistik` -> `Papan`)
-for (const tab of ["graph", "stats", "board"]) {
+// Check Pie, Normal, Regression, and 3D Solid interactive widgets spawn & switch cleanly!
+for (const wk of ["pie", "normal", "regression"]) {
+  const picker = doc.querySelector(`[data-spawn-widget="${wk}"]`);
+  assert.ok(picker, `Widget picker for ${wk} should exist`);
+  picker.click();
+}
+await new Promise((r) => setTimeout(r, 30));
+assert.ok(doc.querySelector('.board-widget-card[data-widget-kind="pie"] [data-pslider]'), "Pie widget should expose live slice slider");
+assert.ok(doc.querySelector('.board-widget-card[data-widget-kind="normal"] [data-nx1-rng]'), "Normal widget should expose live x1 slider");
+assert.ok(doc.querySelector('.board-widget-card[data-widget-kind="regression"] [data-rres]'), "Regression widget should expose residual toggle");
+
+const solidPicker = doc.querySelector('[data-spawn-widget="solid3d"]');
+assert.ok(solidPicker, "Bangun 3D picker should exist in + Widget drawer");
+solidPicker.click();
+const solidWidget = doc.querySelector('.board-widget-card[data-widget-kind="solid3d"]');
+assert.ok(solidWidget, "Spawning Bangun 3D should mount solid3d widget on Papan");
+const solidCanvas = solidWidget.querySelector("[data-s3d-canvas]");
+assert.ok(solidCanvas && solidCanvas.drawStats.strokes > 0, "Solid 3D canvas should draw 3D edges immediately");
+for (const shapeBtn of solidWidget.querySelectorAll("[data-s3d-kind]")) {
+  shapeBtn.click();
+}
+solidWidget.querySelector('[data-s3d-tab="net"]').click();
+assert.ok(solidWidget.querySelector('[data-s3d-pane="net"] svg'), "Solid 3D Jaring tab should render unfolded net SVG");
+solidWidget.querySelector('[data-s3d-tab="steps"]').click();
+assert.ok(solidWidget.querySelectorAll('[data-s3d-pane="steps"] .stats-step-item').length >= 2, "Solid 3D Langkah tab should render formula steps");
+// Verify Bangun 3D free numeric input (> 12) + Liter conversion (bathtub test!)
+const boxBtn = solidWidget.querySelector('[data-s3d-kind="box"]');
+boxBtn.click();
+const numP = solidWidget.querySelector('[data-s3d-num="p"]');
+assert.ok(numP, "Bangun 3D should expose free numeric input for dimensions");
+numP.value = "120";
+numP.dispatchEvent(new MockEvent("input"));
+assert.ok(solidWidget.querySelector(".stat-pill-sub"), "Bangun 3D should show automatic Liter/m² unit conversion");
+
+// Verify Satuan (Unit Converter & Mixed-Unit Calculator + cross-dimension collision guard + Sat Keypad tab!)
+assert.ok(doc.querySelector('[data-kpad="units"]'), "Keypad should include Sat (units) tab");
+const unitsPicker = doc.querySelector('[data-spawn-widget="units"]');
+assert.ok(unitsPicker, "Satuan picker should exist in + Widget drawer");
+unitsPicker.click();
+const unitsWidget = doc.querySelector('.board-widget-card[data-widget-kind="units"]');
+assert.ok(unitsWidget, "Spawning Satuan should mount units widget on Papan");
+assert.ok(unitsWidget.querySelectorAll(".unit-conv-cell").length >= 6, "Units converter should render dimension table");
+unitsWidget.querySelector('[data-um="mixed"]').click();
+const mixedInp = unitsWidget.querySelector("[data-umixed]");
+mixedInp.value = "5 m + 2 L";
+mixedInp.dispatchEvent(new MockEvent("input"));
+assert.ok(
+  unitsWidget.querySelector("[data-uerr]").textContent.includes("tidak sejenis"),
+  "Mixed-unit calculator must reject cross-dimension collision (m + L) cleanly",
+);
+mixedInp.value = "1 km + 250 m - 50 cm";
+mixedInp.dispatchEvent(new MockEvent("input"));
+assert.equal(unitsWidget.querySelector("[data-uerr]").textContent, "", "Valid mixed-unit expression should have no error");
+
+// Fullscreen regression guard: inline zIndex must clear so fullscreen card stays ABOVE .step-fs-backdrop (z-index: 115)!
+solidWidget.querySelector("[data-w-fs]").click();
+assert.ok(solidWidget.classList.contains("is-fullscreen"), "Solid 3D widget should enter fullscreen");
+assert.equal(solidWidget.style.zIndex, "", "Fullscreen widget must clear inline zIndex so it is never trapped behind .step-fs-backdrop");
+solidWidget.querySelector("[data-w-fs]").click();
+for (const closeBtn of doc.querySelectorAll("[data-w-close]")) {
+  closeBtn.click();
+}
+
+// Check Mode tabs switch cleanly (`Papan` -> `Grafik` -> `Papan`)
+for (const tab of ["graph", "board"]) {
   doc.querySelector(`.mode-tab[data-tab="${tab}"]`).click();
   assert.ok(doc.getElementById(`panel-${tab}`).classList.contains("active"), `Tab ${tab} failed to activate`);
 }

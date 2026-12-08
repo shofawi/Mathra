@@ -43,6 +43,19 @@ pub struct MathBlock {
     /// `true` when this card was explicitly generated as a final answer card (styled distinctly).
     #[serde(default)]
     pub is_answer: bool,
+    /// `true` when this block is a plain-text sticky note (skipped by DAG math evaluation).
+    #[serde(default)]
+    pub is_note: bool,
+    /// Optional accent color tag (`"cyan" | "emerald" | "amber" | "rose" | "violet"` or `#rrggbb`).
+    #[serde(default)]
+    pub color_tag: Option<String>,
+    /// Optional free-form display title shown in the card header (e.g. `"No 1"`, `"Soal Budi"`).
+    /// Completely separate from `label`, which binds reactive DAG math variables.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Optional ID of the source card that spawned this answer card (used for detachable luminous branches).
+    #[serde(default)]
+    pub source_block_id: Option<String>,
 }
 
 /// Serializable `.mathra` board state (source of truth shared across Desktop & Android).
@@ -74,14 +87,24 @@ impl BoardState {
     /// Inserts or replaces a block by its `id`, stripping decorative MathLive LaTeX styling
     /// (such as `\textcolor{#ffffff}{...}`) so expressions and trails stay clean.
     pub fn upsert_block(&mut self, mut block: MathBlock) {
-        block.expression = sanitize_latex_decorations(&block.expression)
-            .trim()
-            .to_string();
-        block.history_trail = block
-            .history_trail
-            .into_iter()
-            .map(|entry| sanitize_latex_decorations(&entry))
-            .collect();
+        block.title = block
+            .title
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        if block.is_note {
+            block.expression = block.expression.trim().to_string();
+            block.label = None;
+            block.is_answer = false;
+        } else {
+            block.expression = sanitize_latex_decorations(&block.expression)
+                .trim()
+                .to_string();
+            block.history_trail = block
+                .history_trail
+                .into_iter()
+                .map(|entry| sanitize_latex_decorations(&entry))
+                .collect();
+        }
         if let Some(existing) = self.blocks.iter_mut().find(|b| b.id == block.id) {
             *existing = block;
         } else {
@@ -375,6 +398,7 @@ impl BoardState {
             history_trail: vec![format!("pecah dari: {}", orig.expression)],
             on_board: true,
             is_answer: false,
+            ..Default::default()
         });
         Ok(true)
     }
@@ -469,12 +493,15 @@ impl BoardState {
         self.blocks.push(MathBlock {
             id: new_id,
             x: source.x,
-            y: source.y - 2.2,
+            y: source.y - 2.85,
             label: ans_label,
             expression: ans_expr.clone(),
             history_trail: trail,
             on_board: true,
             is_answer: true,
+            color_tag: source.color_tag.clone(),
+            source_block_id: Some(source.id.clone()),
+            ..Default::default()
         });
         Ok(ans_expr)
     }
@@ -506,6 +533,9 @@ impl BoardState {
     fn evaluate_all_inner(&self) -> Result<BTreeMap<String, Result<ExactValue, MathError>>, MathError> {
         let mut label_to_block: BTreeMap<String, usize> = BTreeMap::new();
         for (idx, block) in self.blocks.iter().enumerate() {
+            if block.is_note {
+                continue;
+            }
             if let Some(label) = &block.label
                 && !label.is_empty()
             {
@@ -521,6 +551,10 @@ impl BoardState {
         let mut in_degree: Vec<usize> = vec![0; n];
 
         for (idx, block) in self.blocks.iter().enumerate() {
+            if block.is_note {
+                parsed.push(Err(MathError::InvalidStepInput("note".to_string())));
+                continue;
+            }
             if is_equation_str(&block.expression) {
                 // Collect dependencies from both sides of the equation for DAG ordering.
                 let mut deps = BTreeSet::new();
@@ -600,6 +634,9 @@ impl BoardState {
 
         for idx in order {
             let block = &self.blocks[idx];
+            if block.is_note {
+                continue;
+            }
             let eval_res = if is_equation_str(&block.expression) {
                 match solve_equation_str(&block.expression, &env) {
                     Ok(EquationOutcome::Linear { trace }) => match trace.solution {
@@ -741,6 +778,7 @@ mod tests {
             history_trail: Vec::new(),
             on_board: true,
             is_answer: false,
+            ..Default::default()
         }
     }
 
@@ -954,5 +992,61 @@ mod tests {
         let trail = &b2.blocks[0].history_trail[0];
         assert!(!trail.contains(r"\frac"), "unexpected raw LaTeX in trail: {trail}");
         assert!(trail.contains("2 / 3"), "expected plain fraction in trail: {trail}");
+    }
+
+    #[test]
+    fn note_blocks_and_color_tags_roundtrip_without_polluting_dag() {
+        let mut board = BoardState::new();
+        board.upsert_block(MathBlock {
+            id: "note_1".into(),
+            x: -3.0,
+            y: 3.0,
+            label: Some("ignored_var".into()),
+            expression: "Soal Budi: hitung 2x + 5 saat x = 10!".into(),
+            on_board: true,
+            is_note: true,
+            color_tag: Some("rose".into()),
+            ..Default::default()
+        });
+        board.upsert_block(MathBlock {
+            id: "calc_1".into(),
+            x: 0.0,
+            y: 0.0,
+            label: Some("x".into()),
+            title: Some("  Soal Budi No 1  ".into()),
+            expression: "10".into(),
+            on_board: true,
+            color_tag: Some("#f472b6".into()),
+            ..Default::default()
+        });
+
+        // Note block clears variable label and never causes DAG parse error!
+        let note = board.blocks.iter().find(|b| b.id == "note_1").unwrap();
+        assert!(note.is_note);
+        assert_eq!(note.label, None);
+        assert_eq!(note.color_tag.as_deref(), Some("rose"));
+
+        let calc = board.blocks.iter().find(|b| b.id == "calc_1").unwrap();
+        assert_eq!(calc.title.as_deref(), Some("Soal Budi No 1"));
+        assert_eq!(calc.label.as_deref(), Some("x"));
+        assert_eq!(calc.color_tag.as_deref(), Some("#f472b6"));
+
+        let evals = board.evaluate_all().unwrap();
+        assert!(!evals.contains_key("note_1"));
+        assert_eq!(
+            evals.get("calc_1").unwrap().as_ref().unwrap(),
+            &ExactValue::from_int(10)
+        );
+
+        // Roundtrip `.mathra` schema v1 preserves `is_note` and `color_tag`,
+        // AND legacy v1 JSON without those fields still loads cleanly!
+        let json = board.to_mathra_json().unwrap();
+        let restored = BoardState::from_mathra_json(&json).unwrap();
+        assert_eq!(board, restored);
+
+        let legacy_json = r#"{"schema_version":1,"blocks":[{"id":"old","x":0.0,"y":0.0,"label":null,"expression":"2+2","on_board":true}]}"#;
+        let legacy = BoardState::from_mathra_json(legacy_json).unwrap();
+        assert!(!legacy.blocks[0].is_note);
+        assert_eq!(legacy.blocks[0].color_tag, None);
     }
 }

@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "smoke": "node scripts/ui_smoke_bench.mjs",
+    "test:unit": "node --test scripts/frontend_unit_tests.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
   },

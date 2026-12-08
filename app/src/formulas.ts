@@ -58,6 +58,55 @@ export const BUILTIN_FORMULAS: FormulaItem[] = [
     expression: "5 + 3 * 2^2",
     note: "Urutan pangkat, kali, lalu tambah",
   },
+  {
+    id: "f_sub_borrow",
+    title: "Pengurangan pinjam beruntun",
+    category: "dasar",
+    expression: "502 - 168",
+    note: "Visual coret pinjam melewati angka nol",
+  },
+  {
+    id: "f_frac_div",
+    title: "Pembagian pecahan",
+    category: "dasar",
+    expression: "\\frac{3}{4} \\div \\frac{2}{5}",
+    note: "Visual balik pecahan lalu kalikan",
+  },
+  {
+    id: "f_dec_col",
+    title: "Desimal bersusun",
+    category: "dasar",
+    expression: "12.5 + 3.75",
+    note: "Luruskan koma desimal dan nol bantu",
+  },
+  {
+    id: "f_dist_fac",
+    title: "Faktor persekutuan",
+    category: "dasar",
+    expression: "7 * 18 + 7 * 12",
+    note: "Tarik faktor sama keluar kurung",
+  },
+  {
+    id: "f_pct_disc",
+    title: "Diskon persentase",
+    category: "dasar",
+    expression: "200 * (1 - 15\\%)",
+    note: "Batang proporsi 100% potongan diskon",
+  },
+  {
+    id: "f_sengkedan_fpb",
+    title: "Tabel sengkedan FPB",
+    category: "dasar",
+    expression: "gcd(24, 36)",
+    note: "Bagi serentak dengan prima untuk FPB & KPK",
+  },
+  {
+    id: "f_sengkedan_kpk",
+    title: "Tabel sengkedan KPK",
+    category: "dasar",
+    expression: "lcm(12, 18)",
+    note: "Kelipatan persekutuan terkecil dengan sengkedan",
+  },
 
   // Aljabar
   {
@@ -101,6 +150,27 @@ export const BUILTIN_FORMULAS: FormulaItem[] = [
     category: "aljabar",
     expression: "2\\sqrt{3} + \\sqrt{12}",
     note: "Otomatis menyederhanakan akar",
+  },
+  {
+    id: "f_exp_law",
+    title: "Sifat pangkat / eksponen",
+    category: "aljabar",
+    expression: "4^2 * 2^3",
+    note: "Samakan basis lalu gabungkan pangkat",
+  },
+  {
+    id: "f_sqrt_72",
+    title: "Sederhana akar kuadrat",
+    category: "aljabar",
+    expression: "\\sqrt{72}",
+    note: "Pasangkan faktor prima kembar & keluarkan",
+  },
+  {
+    id: "f_rad_rat",
+    title: "Rasionalisasi penyebut akar",
+    category: "aljabar",
+    expression: "\\frac{6}{\\sqrt{3}}",
+    note: "Kalikan akar sekawan agar penyebut bulat",
   },
 
   {
@@ -229,6 +299,13 @@ export const BUILTIN_FORMULAS: FormulaItem[] = [
     note: "Basis sepuluh",
   },
   {
+    id: "f_log_sub",
+    title: "Sifat pengurangan logaritma",
+    category: "trigo",
+    expression: "log(200) - log(2)",
+    note: "Gabungkan argumen jadi pembagian eksak",
+  },
+  {
     id: "f_ln",
     title: "Logaritma natural",
     category: "trigo",
@@ -311,10 +388,17 @@ export const BUILTIN_FORMULAS: FormulaItem[] = [
   },
   {
     id: "f_ncr",
-    title: "Kombinasi eksak",
+    title: "Kombinasi & coret faktorial",
     category: "lanjutan",
     expression: "ncr(10, 3)",
-    note: "Tersedia juga npr, fact, lcm, dan modinv",
+    note: "Visual coret faktorial; juga dukung npr, 7!/5!, FPB, KPK",
+  },
+  {
+    id: "f_fact_div",
+    title: "Coret pecahan faktorial",
+    category: "lanjutan",
+    expression: "7! / 5!",
+    note: "Urai pembilang lalu coret faktor faktorial yang sama",
   },
   {
     id: "f_prime_fac",

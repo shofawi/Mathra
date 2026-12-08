@@ -9,6 +9,10 @@ export interface MathBlock {
   history_trail?: string[];
   on_board?: boolean;
   is_answer?: boolean;
+  is_note?: boolean;
+  color_tag?: string | null;
+  title?: string | null;
+  source_block_id?: string | null;
 }
 
 export interface MethodInfo {
@@ -421,6 +425,7 @@ export type AlgebraVisualTrace =
       frames: KabatakuFrame[];
       final_latex: string;
       conclude_step: number;
+      is_exact?: boolean;
     }
   | {
       mode: "factor_tree";
@@ -612,6 +617,7 @@ export type EvalStatus =
   | "ready_decimal"
   | "multi_var"
   | "function_x"
+  | "note"
   | "incomplete"
   | "error";
 
@@ -653,6 +659,7 @@ export interface GridAndRootsDto {
   y_grid: GridTicks;
   roots: [number, number][];
   intersections: [number, number][];
+  y_intercepts?: [number, number][];
 }
 
 export interface GeometryHudDto {
@@ -663,12 +670,24 @@ export interface GeometryHudDto {
   slope_latex: string;
   midpoint_latex: string;
   line_latex: string;
+  line_plain: string;
   angle_deg: number;
+  mag_a_latex: string;
+  mag_b_latex: string;
+  mag_r_latex: string;
   resultant_x: number;
   resultant_y: number;
   resultant_latex: string;
+  diff_x: number;
+  diff_y: number;
+  diff_latex: string;
+  mag_diff_latex: string;
   dot_latex: string;
+  cross_z_latex: string;
   vec_angle_deg: number | null;
+  proj_x: number | null;
+  proj_y: number | null;
+  proj_latex: string | null;
 }
 
 export interface PorogapitStep {
@@ -753,6 +772,19 @@ export interface HistogramBin {
   count: number;
 }
 
+export interface NormalProbResult {
+  mean: number;
+  std_dev: number;
+  mode: "lte" | "gte" | "between" | string;
+  x1: number;
+  x2: number | null;
+  z1: number;
+  z2: number | null;
+  probability: number;
+  percent: number;
+  pdf_x1: number;
+}
+
 export interface TTestResult {
   count: number;
   mean: number;
@@ -834,6 +866,7 @@ export type CardTransformKind =
   | "abs"
   | "reciprocal"
   | "negate"
+  | "percent"
   | "sin"
   | "cos"
   | "tan"
@@ -930,6 +963,7 @@ export async function sampleCurvesBinary(
   yMax: number,
   widthPx: number,
   heightPx: number,
+  params?: Record<string, number>,
 ): Promise<BatchedCurvesBinary> {
   const raw = await invoke<ArrayBuffer>("sample_curves_binary", {
     expressions,
@@ -939,6 +973,7 @@ export async function sampleCurvesBinary(
     yMax,
     widthPx,
     heightPx,
+    params: params && Object.keys(params).length > 0 ? params : null,
   });
 
   const view = new DataView(raw);
@@ -961,6 +996,7 @@ export async function computeGridAndRoots(
   xMax: number,
   yMin: number,
   yMax: number,
+  params?: Record<string, number>,
 ): Promise<GridAndRootsDto> {
   return invoke<GridAndRootsDto>("compute_grid_and_roots", {
     expressions,
@@ -968,7 +1004,12 @@ export async function computeGridAndRoots(
     xMax,
     yMin,
     yMax,
+    params: params && Object.keys(params).length > 0 ? params : null,
   });
+}
+
+export async function listCurveParameters(expressions: string[]): Promise<string[]> {
+  return invoke<string[]>("list_curve_parameters", { expressions });
 }
 
 export async function analyzePointsAndVectors(
@@ -1018,4 +1059,62 @@ export async function computeRegression(
 
 export async function computeTTest(values: number[], mu0: number): Promise<TTestResult> {
   return invoke<TTestResult>("compute_t_test", { values, mu0 });
+}
+
+export async function computeNormalProb(
+  mean: number,
+  stdDev: number,
+  mode: "lte" | "gte" | "between",
+  x1: number,
+  x2: number | null,
+): Promise<NormalProbResult> {
+  return invoke<NormalProbResult>("compute_normal_prob", { mean, stdDev, mode, x1, x2 });
+}
+
+export async function loadStarterExamples(): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("load_starter_examples");
+}
+
+export async function readSystemClipboard(): Promise<string> {
+  return invoke<string>("read_system_clipboard");
+}
+
+export async function writeSystemClipboard(text: string): Promise<void> {
+  return invoke<void>("write_system_clipboard", { text });
+}
+
+export async function attachBlockUnit(id: string, unitKey: string): Promise<BoardSnapshot> {
+  return invoke<BoardSnapshot>("attach_block_unit", { id, unitKey });
+}
+
+export interface UnitTermFactor {
+  op: string;
+  raw_val: string;
+  unit_symbol: string;
+  dim_label: string;
+  si_val: string;
+  si_unit: string;
+  factor_label: string;
+}
+
+export interface UnitVisualDto {
+  display: string;
+  latex: string;
+  approx_f64: number;
+  alt_note: string | null;
+  dim_kind: "length" | "area" | "volume" | "mass" | "scalar";
+  output_unit_key: string;
+  output_unit_symbol: string;
+  source_units: string[];
+  available_units: string[];
+  term_factors: UnitTermFactor[];
+  quantity_label: string | null;
+  steps: [string, string][];
+}
+
+export async function evaluateUnitVisual(
+  expression: string,
+  targetUnit: string | null = null,
+): Promise<UnitVisualDto> {
+  return invoke<UnitVisualDto>("evaluate_unit_visual", { expression, targetUnit });
 }

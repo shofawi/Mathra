@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
+use dashu::{base::UnsignedAbs, integer::UBig, rational::RBig};
 use serde::{Deserialize, Serialize};
 
 /// Trigonometric angle unit (`Rad` default, `Deg` for degree-mode calculations).
@@ -299,6 +300,13 @@ impl Expr {
                     ("det", [a]) => format!(r"\det\left({a}\right)"),
                     ("transpose", [a]) => format!(r"\left({a}\right)^{{\mathsf{{T}}}}"),
                     ("inv", [a]) => format!(r"\left({a}\right)^{{-1}}"),
+                    ("fact", [a]) => {
+                        if matches!(args[0], Self::Literal(_) | Self::Var(_)) {
+                            format!("{a}!")
+                        } else {
+                            format!(r"\left({a}\right)!")
+                        }
+                    }
                     _ => format!(r"\operatorname{{{name}}}\left({}\right)", rendered.join(", ")),
                 }
             }
@@ -416,6 +424,13 @@ impl Expr {
                     ("det", [a]) => format!(r"\det\left({a}\right)"),
                     ("transpose", [a]) => format!(r"\left({a}\right)^{{\mathsf{{T}}}}"),
                     ("inv", [a]) => format!(r"\left({a}\right)^{{-1}}"),
+                    ("fact", [a]) => {
+                        if matches!(args[0], Self::Literal(_) | Self::Var(_)) {
+                            format!("{a}!")
+                        } else {
+                            format!(r"\left({a}\right)!")
+                        }
+                    }
                     _ => format!(r"\operatorname{{{name}}}\left({}\right)", rendered_args.join(", ")),
                 }
             }
@@ -529,6 +544,41 @@ impl Expr {
                 }
             }
             Self::Binary { op, left, right } => {
+                // Exact logarithm identity fast-path: `log(200) - log(2) -> log(100) = 2`,
+                // `log(4) + log(25) -> log(100) = 2`, `ln(5) - ln(5) -> ln(1) = 0`.
+                if matches!(op, BinaryOp::Add | BinaryOp::Sub)
+                    && let Self::Call {
+                        name: n1,
+                        args: a1,
+                    } = left.as_ref()
+                    && let Self::Call {
+                        name: n2,
+                        args: a2,
+                    } = right.as_ref()
+                    && n1 == n2
+                    && matches!(n1.as_str(), "log" | "ln")
+                    && a1.len() == 1
+                    && a2.len() == 1
+                    && let (Ok(v1), Ok(v2)) = (a1[0].eval(env), a2[0].eval(env))
+                    && v1.is_exact()
+                    && v2.is_exact()
+                    && !v1.is_zero()
+                    && !v1.is_negative()
+                    && !v2.is_zero()
+                    && !v2.is_negative()
+                {
+                    let combined = if matches!(op, BinaryOp::Add) {
+                        v1.checked_mul(&v2)
+                    } else {
+                        v1.checked_div(&v2)
+                    };
+                    if let Ok(arg_val) = combined
+                        && let Ok(log_res) = eval_function(n1, &[Self::Literal(arg_val)], env)
+                        && log_res.is_exact()
+                    {
+                        return Ok(log_res);
+                    }
+                }
                 let lhs = left.eval(env)?;
                 let rhs = right.eval(env)?;
                 match op {
@@ -1264,6 +1314,7 @@ fn find_braced_group_span(s: &str, from: usize) -> Option<(usize, usize)> {
     None
 }
 
+
 fn find_braced_group_end(s: &str, from: usize) -> Option<usize> {
     find_braced_group_span(s, from).map(|(_, end)| end)
 }
@@ -1357,6 +1408,7 @@ pub enum CardTransform {
     Abs,
     Reciprocal,
     Negate,
+    Percent,
     Sin,
     Cos,
     Tan,
@@ -1379,6 +1431,7 @@ impl CardTransform {
             Self::Abs => "|·|",
             Self::Reciprocal => "1/x",
             Self::Negate => "±",
+            Self::Percent => "%",
             Self::Sin => "sin",
             Self::Cos => "cos",
             Self::Tan => "tan",
@@ -1841,6 +1894,11 @@ fn wrap_ast_with_transform(ast: Expr, transform: CardTransform) -> Expr {
                 expr: Box::new(other),
             },
         },
+        CardTransform::Percent => Expr::Binary {
+            op: BinaryOp::Div,
+            left: Box::new(ast),
+            right: Box::new(Expr::Literal(ExactValue::from_int(100))),
+        },
         CardTransform::Sin => Expr::Call {
             name: "sin".to_string(),
             args: vec![ast],
@@ -1947,6 +2005,32 @@ fn apply_transform_single(input: &str, transform: CardTransform) -> Result<Strin
 /// Safely merges two expression strings with `op`, automatically adding parentheses only when
 /// operator precedence requires them (e.g. `10 + 10` merged via `/` with `5` becomes `(10 + 10) / 5`).
 pub fn merge_expr_strs(left: &str, op: BinaryOp, right: &str) -> Result<String, MathError> {
+    // Preserve explicit unit expressions (`\text{cm}`, `\text{m}`, `12 cm`) cleanly when merging cards!
+    let empty_env = BTreeMap::new();
+    let has_unit_tag = left.contains(r"\text{")
+        || right.contains(r"\text{")
+        || crate::units::is_unit_expr_str(left, &empty_env)
+        || crate::units::is_unit_expr_str(right, &empty_env);
+    if has_unit_tag {
+        let l = left.trim();
+        let r = right.trim();
+        let wrap = |s: &str, force: bool| -> String {
+            if force && (s.contains('+') || s.contains(" - ")) && !(s.starts_with('(') && s.ends_with(')')) {
+                format!("({s})")
+            } else {
+                s.to_string()
+            }
+        };
+        let combined = match op {
+            BinaryOp::Add => format!("{l} + {r}"),
+            BinaryOp::Sub => format!("{l} - {}", wrap(r, true)),
+            BinaryOp::Mul => format!("{} * {}", wrap(l, true), wrap(r, true)),
+            BinaryOp::Div => format!("{} / {}", wrap(l, true), wrap(r, true)),
+            BinaryOp::Pow => format!("({}) ^ ({})", l, r),
+        };
+        return Ok(combined);
+    }
+
     let lhs = parse_expr(left)?;
     let rhs = parse_expr(right)?;
     let combined = Expr::Binary {
@@ -2015,6 +2099,928 @@ pub fn extract_integer_binary_pair(input: &str) -> Option<(String, BinaryOp, Str
     Some((l, op, r))
 }
 
+/// Extracts a binary operation between two exact fractions (or fraction + integer),
+/// e.g. `2/3 + 1/4`, `\frac{5}{6} - \frac{1}{3}`, `2/3 * 3/4`, `\frac{3}{4} \div \frac{2}{5}`.
+/// At least one operand must have denominator > 1 so plain integer arithmetic never collides.
+pub fn extract_fraction_binary_pair(input: &str) -> Option<(i64, i64, BinaryOp, i64, i64)> {
+    if input.contains('%') {
+        return None;
+    }
+    let ast = parse_expr(input).ok()?;
+    // Handle plain-text `a/b * c/d`, which left-associates as `((a/b) * c) / d`.
+    if let Expr::Binary {
+        op: BinaryOp::Div,
+        left,
+        right,
+    } = &ast
+        && let Expr::Binary {
+            op: BinaryOp::Mul,
+            left: ll,
+            right: lr,
+        } = left.as_ref()
+        && let Some((n1, d1)) = expr_as_fraction_pair(ll)
+        && d1 > 1
+        && let Some(n2) = expr_as_i64(lr)
+        && let Some(d2) = expr_as_i64(right)
+        && d2 > 1
+        && n1.abs() <= 9999
+        && d1 <= 9999
+        && n2.abs() <= 9999
+        && d2 <= 9999
+    {
+        return Some((n1, d1, BinaryOp::Mul, n2, d2));
+    }
+
+    let Expr::Binary { op, left, right } = ast else {
+        return None;
+    };
+    if !matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div) {
+        return None;
+    }
+    let (n1, d1) = expr_as_fraction_pair(&left)?;
+    let (n2, d2) = expr_as_fraction_pair(&right)?;
+    if d1 <= 1 && d2 <= 1 {
+        return None;
+    }
+    if matches!(op, BinaryOp::Div) && n2 == 0 {
+        return None;
+    }
+    if n1.abs() > 9999 || d1 > 9999 || n2.abs() > 9999 || d2 > 9999 {
+        return None;
+    }
+    Some((n1, d1, op, n2, d2))
+}
+
+fn expr_as_i64(expr: &Expr) -> Option<i64> {
+    let s = expr_as_int_string(expr)?;
+    s.parse::<i64>().ok()
+}
+
+fn expr_as_fraction_pair(expr: &Expr) -> Option<(i64, i64)> {
+    match expr {
+        Expr::Binary {
+            op: BinaryOp::Div,
+            left,
+            right,
+        } => {
+            let mut n = expr_as_i64(left)?;
+            let mut d = expr_as_i64(right)?;
+            if d == 0 {
+                return None;
+            }
+            if d < 0 {
+                n = n.checked_neg()?;
+                d = d.checked_neg()?;
+            }
+            Some((n, d))
+        }
+        Expr::Unary {
+            op: UnaryOp::Neg,
+            expr: inner,
+        } => {
+            let (n, d) = expr_as_fraction_pair(inner)?;
+            Some((n.checked_neg()?, d))
+        }
+        _ => Some((expr_as_i64(expr)?, 1)),
+    }
+}
+
+/// One multiplicative/divisive factor in an exponent-law chain (`sign = +1` for `*`, `-1` for `/`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpChainTerm {
+    pub sign: i8,
+    pub raw_base: i64,
+    pub raw_exp: i64,
+    /// Power `k` such that `raw_base == root^k` (`k == 1` when already matching `root`).
+    pub base_pow_k: i64,
+}
+
+/// Recognized exponent-law pattern suitable for visual simplification before evaluation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExponentLawPattern {
+    /// Power of a power: `(base^m)^n = base^(m * n)`.
+    PowerOfPower { base: i64, inner_exp: i64, outer_exp: i64 },
+    /// Product / quotient chain of powers with a shared integer base `root`
+    /// (including rewritable bases like `4^2 * 2^3` where `4 = 2^2`).
+    Chain {
+        root_base: i64,
+        terms: Vec<ExpChainTerm>,
+    },
+}
+
+/// Detects integer exponent-law patterns: `(a^m)^n`, `a^m * a^n`, `a^m / a^n`,
+/// `a^m * a^n / a^k`, and rewritable common bases like `4^2 * 2^3` or `9^2 / 3^3`.
+pub fn extract_exponent_law(input: &str) -> Option<ExponentLawPattern> {
+    let ast = parse_expr(input).ok()?;
+
+    // 1. Power of a power: `(a^m)^n`
+    if let Expr::Binary {
+        op: BinaryOp::Pow,
+        left,
+        right,
+    } = &ast
+        && let Expr::Binary {
+            op: BinaryOp::Pow,
+            left: base_expr,
+            right: inner_expr,
+        } = left.as_ref()
+        && let Some(base) = expr_as_i64(base_expr)
+        && let Some(inner_exp) = expr_as_i64(inner_expr)
+        && let Some(outer_exp) = expr_as_i64(right)
+        && base.abs() >= 2
+        && base.abs() <= 999
+        && inner_exp.abs() <= 500
+        && outer_exp.abs() <= 500
+    {
+        return Some(ExponentLawPattern::PowerOfPower {
+            base,
+            inner_exp,
+            outer_exp,
+        });
+    }
+
+    // 2. Flatten multiplicative/divisive chain: `a^m * a^n / a^k`
+    let mut raw_terms: Vec<(i8, i64, i64, bool)> = Vec::new();
+    fn collect_chain(
+        expr: &Expr,
+        sign: i8,
+        out: &mut Vec<(i8, i64, i64, bool)>,
+    ) -> Option<()> {
+        match expr {
+            Expr::Binary {
+                op: BinaryOp::Mul,
+                left,
+                right,
+            } => {
+                collect_chain(left, sign, out)?;
+                collect_chain(right, sign, out)?;
+                Some(())
+            }
+            Expr::Binary {
+                op: BinaryOp::Div,
+                left,
+                right,
+            } => {
+                collect_chain(left, sign, out)?;
+                collect_chain(right, -sign, out)?;
+                Some(())
+            }
+            Expr::Binary {
+                op: BinaryOp::Pow,
+                left,
+                right,
+            } => {
+                let b = expr_as_i64(left)?;
+                let e = expr_as_i64(right)?;
+                if b.abs() < 2 || b.abs() > 1024 || e.abs() > 1000 {
+                    return None;
+                }
+                out.push((sign, b, e, true));
+                Some(())
+            }
+            _ => {
+                let b = expr_as_i64(expr)?;
+                if b.abs() < 2 || b.abs() > 1024 {
+                    return None;
+                }
+                out.push((sign, b, 1, false));
+                Some(())
+            }
+        }
+    }
+
+    collect_chain(&ast, 1, &mut raw_terms)?;
+    if raw_terms.len() < 2 || raw_terms.len() > 8 {
+        return None;
+    }
+    // Require at least one explicit `^` exponent so plain `2 * 2` or `8 / 2` stays integer arithmetic!
+    if !raw_terms.iter().any(|(_, _, _, has_pow)| *has_pow) {
+        return None;
+    }
+
+    // Fast path: all bases already identical!
+    let first_b = raw_terms[0].1;
+    if raw_terms.iter().all(|(_, b, _, _)| *b == first_b) {
+        return Some(ExponentLawPattern::Chain {
+            root_base: first_b,
+            terms: raw_terms
+                .into_iter()
+                .map(|(sign, raw_base, raw_exp, _)| ExpChainTerm {
+                    sign,
+                    raw_base,
+                    raw_exp,
+                    base_pow_k: 1,
+                })
+                .collect(),
+        });
+    }
+
+    // Shared integer root base (e.g. `4^2 * 2^3` -> root 2; `9^2 / 3^3` -> root 3).
+    if raw_terms.iter().all(|(_, b, _, _)| *b >= 2) {
+        fn exact_log_base(val: i64, root: i64) -> Option<i64> {
+            let mut acc: i64 = 1;
+            for k in 1..=12 {
+                acc = acc.checked_mul(root)?;
+                if acc == val {
+                    return Some(k);
+                }
+                if acc > val {
+                    return None;
+                }
+            }
+            None
+        }
+
+        let min_b = raw_terms.iter().map(|(_, b, _, _)| *b).min()?;
+        for root in 2..=min_b.min(32) {
+            let mut mapped = Vec::with_capacity(raw_terms.len());
+            let mut all_ok = true;
+            for &(sign, raw_base, raw_exp, _) in &raw_terms {
+                if let Some(k) = exact_log_base(raw_base, root) {
+                    mapped.push(ExpChainTerm {
+                        sign,
+                        raw_base,
+                        raw_exp,
+                        base_pow_k: k,
+                    });
+                } else {
+                    all_ok = false;
+                    break;
+                }
+            }
+            if all_ok {
+                return Some(ExponentLawPattern::Chain {
+                    root_base: root,
+                    terms: mapped,
+                });
+            }
+        }
+    }
+
+    None
+}
+
+/// Recognized radical simplification/operation pattern (`sqrt(12)+sqrt(27)`, `6/sqrt(3)`, `sqrt(8)*sqrt(2)`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RadicalOpPattern {
+    AddSub {
+        op: BinaryOp,
+        c1: i64,
+        r1: u64,
+        c2: i64,
+        r2: u64,
+    },
+    Mul {
+        c1: i64,
+        r1: u64,
+        c2: i64,
+        r2: u64,
+    },
+    Rationalize {
+        num: i64,
+        den_coeff: i64,
+        den_rad: u64,
+    },
+}
+
+fn expr_as_sqrt_term(expr: &Expr) -> Option<(i64, u64)> {
+    match expr {
+        Expr::Call { name, args } if name == "sqrt" && args.len() == 1 => {
+            let r = expr_as_i64(&args[0])?;
+            if (2..=1_000_000).contains(&r) {
+                Some((1, r as u64))
+            } else {
+                None
+            }
+        }
+        Expr::Unary {
+            op: UnaryOp::Neg,
+            expr: inner,
+        } => {
+            let (c, r) = expr_as_sqrt_term(inner)?;
+            Some((-c, r))
+        }
+        Expr::Binary {
+            op: BinaryOp::Mul,
+            left,
+            right,
+        } => {
+            if let Some(c) = expr_as_i64(left)
+                && c != 0
+                && c.abs() <= 999
+                && let Some((1, r)) = expr_as_sqrt_term(right)
+            {
+                return Some((c, r));
+            }
+            if let Some(c) = expr_as_i64(right)
+                && c != 0
+                && c.abs() <= 999
+                && let Some((1, r)) = expr_as_sqrt_term(left)
+            {
+                return Some((c, r));
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// Detects radical arithmetic (`sqrt(12) + sqrt(27)`, `sqrt(8) * sqrt(2)`, `6 / sqrt(3)`).
+pub fn extract_radical_op(input: &str) -> Option<RadicalOpPattern> {
+    let ast = parse_expr(input).ok()?;
+    let Expr::Binary { op, left, right } = ast else {
+        return None;
+    };
+    match op {
+        BinaryOp::Add | BinaryOp::Sub => {
+            let (c1, r1) = expr_as_sqrt_term(&left)?;
+            let (c2, r2) = expr_as_sqrt_term(&right)?;
+            Some(RadicalOpPattern::AddSub { op, c1, r1, c2, r2 })
+        }
+        BinaryOp::Mul => {
+            let (c1, r1) = expr_as_sqrt_term(&left)?;
+            let (c2, r2) = expr_as_sqrt_term(&right)?;
+            Some(RadicalOpPattern::Mul { c1, r1, c2, r2 })
+        }
+        BinaryOp::Div => {
+            let num = expr_as_i64(&left)?;
+            if num == 0 || num.abs() > 9999 {
+                return None;
+            }
+            let (den_coeff, den_rad) = expr_as_sqrt_term(&right)?;
+            // Only rationalize when `den_rad` is NOT already a perfect square.
+            let root = (den_rad as f64).sqrt().round() as u64;
+            if root * root == den_rad {
+                return None;
+            }
+            Some(RadicalOpPattern::Rationalize {
+                num,
+                den_coeff,
+                den_rad,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Recognized logarithm-law pattern (`log(4) + log(25)`, `log(200) - log(2)`, `ln(e^5)`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LogLawPattern {
+    Combine {
+        func: String,
+        op: BinaryOp,
+        a: i64,
+        b: i64,
+    },
+    Power {
+        func: String,
+        base_label: String,
+        exp: i64,
+    },
+}
+
+/// Detects logarithm-law shortcuts (`log(4)+log(25)`, `log(200)-log(2)`, `ln(e^5)`, `log(10^4)`).
+pub fn extract_log_law(input: &str) -> Option<LogLawPattern> {
+    let ast = parse_expr(input).ok()?;
+    match ast {
+        Expr::Binary {
+            op: op @ (BinaryOp::Add | BinaryOp::Sub),
+            left,
+            right,
+        } => {
+            let Expr::Call {
+                name: n1,
+                args: a1,
+            } = left.as_ref()
+            else {
+                return None;
+            };
+            let Expr::Call {
+                name: n2,
+                args: a2,
+            } = right.as_ref()
+            else {
+                return None;
+            };
+            if n1 != n2 || !matches!(n1.as_str(), "log" | "ln") || a1.len() != 1 || a2.len() != 1 {
+                return None;
+            }
+            let x = expr_as_i64(&a1[0])?;
+            let y = expr_as_i64(&a2[0])?;
+            if x <= 0 || y <= 0 || x > 1_000_000 || y > 1_000_000 {
+                return None;
+            }
+            Some(LogLawPattern::Combine {
+                func: n1.clone(),
+                op,
+                a: x,
+                b: y,
+            })
+        }
+        Expr::Call { name, args } if matches!(name.as_str(), "log" | "ln") && args.len() == 1 => {
+            let Expr::Binary {
+                op: BinaryOp::Pow,
+                left,
+                right,
+            } = &args[0]
+            else {
+                return None;
+            };
+            let exp = expr_as_i64(right)?;
+            if exp.abs() > 100 {
+                return None;
+            }
+            let base_label = match left.as_ref() {
+                Expr::Var(v) if v == "e" && name == "ln" => "e".to_string(),
+                _ => {
+                    let b = expr_as_i64(left)?;
+                    if !(2..=1000).contains(&b) {
+                        return None;
+                    }
+                    b.to_string()
+                }
+            };
+            Some(LogLawPattern::Power {
+                func: name,
+                base_label,
+                exp,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Detects positive terminating decimal binary operations (`12.5 + 3.75`, `10.2 - 4.85`, `2.4 * 1.5`).
+/// Requires an explicit decimal point `.` so plain integers and fractions never collide.
+pub fn extract_decimal_binary_pair(input: &str) -> Option<(String, BinaryOp, String)> {
+    if !input.contains('.') {
+        return None;
+    }
+    let ast = parse_expr(input).ok()?;
+    let Expr::Binary { op, left, right } = ast else {
+        return None;
+    };
+    if !matches!(op, BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul) {
+        return None;
+    }
+    fn expr_as_pos_decimal(expr: &Expr) -> Option<(String, bool)> {
+        let Expr::Literal(ExactValue::Rational(r)) = expr else {
+            return None;
+        };
+        if *r < RBig::ZERO {
+            return None;
+        }
+        let num = r.numerator().clone();
+        let den = r.denominator().clone();
+        if den.is_one() {
+            let s = num.to_string();
+            if s.len() > 8 {
+                return None;
+            }
+            return Some((s, false));
+        }
+        // Check terminating base-10 decimal up to 4 fractional digits
+        for k in 1u32..=4 {
+            let pow10 = UBig::from(10u64).pow(k as usize);
+            if (&pow10 % &den).is_zero() {
+                let scale = &pow10 / &den;
+                let scaled = (num.unsigned_abs() * scale).to_string();
+                let k_us = k as usize;
+                let formatted = if scaled.len() <= k_us {
+                    let zeros = "0".repeat(k_us - scaled.len());
+                    format!("0.{zeros}{scaled}")
+                } else {
+                    let split = scaled.len() - k_us;
+                    format!("{}.{}", &scaled[..split], &scaled[split..])
+                };
+                let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
+                if trimmed.len() > 10 {
+                    return None;
+                }
+                return Some((trimmed.to_string(), true));
+            }
+        }
+        None
+    }
+    let (ls, l_dec) = expr_as_pos_decimal(&left)?;
+    let (rs, r_dec) = expr_as_pos_decimal(&right)?;
+    if !l_dec && !r_dec {
+        return None;
+    }
+    Some((ls, op, rs))
+}
+
+/// Detects distributive common-factor shortcut (`7 * 18 + 7 * 12` -> `7 * (18 + 12)`).
+pub fn extract_common_factor_dist(input: &str) -> Option<(i64, i64, BinaryOp, i64)> {
+    let ast = parse_expr(input).ok()?;
+    let Expr::Binary {
+        op: op @ (BinaryOp::Add | BinaryOp::Sub),
+        left,
+        right,
+    } = ast
+    else {
+        return None;
+    };
+    let Expr::Binary {
+        op: BinaryOp::Mul,
+        left: l1,
+        right: l2,
+    } = left.as_ref()
+    else {
+        return None;
+    };
+    let Expr::Binary {
+        op: BinaryOp::Mul,
+        left: r1,
+        right: r2,
+    } = right.as_ref()
+    else {
+        return None;
+    };
+    let a = expr_as_i64(l1)?;
+    let b = expr_as_i64(l2)?;
+    let c = expr_as_i64(r1)?;
+    let d = expr_as_i64(r2)?;
+    if [a, b, c, d].iter().any(|x| x.abs() < 2 || x.abs() > 9999) {
+        return None;
+    }
+    if a == c {
+        Some((a, b, op, d))
+    } else if a == d {
+        Some((a, b, op, c))
+    } else if b == c {
+        Some((b, a, op, d))
+    } else if b == d {
+        Some((b, a, op, c))
+    } else {
+        None
+    }
+}
+
+/// Structured pattern for factorial cancellation & combinatorics (`7! / 5!`, `ncr(10, 3)`, `npr(5, 3)`, `5!`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FactCombPattern {
+    /// `n! / k!` with `0 <= n, k <= 500`.
+    Ratio { n: u64, k: u64 },
+    /// `n! / (a! * b!)` with `0 <= n, a, b <= 500`.
+    RatioTwo { n: u64, a: u64, b: u64 },
+    /// `npr(n, r)` with `0 <= r <= n <= 500`.
+    Perm { n: u64, r: u64 },
+    /// `ncr(n, r)` with `0 <= r <= n <= 500`.
+    Comb { n: u64, r: u64 },
+    /// Single `n!` with `2 <= n <= 500`.
+    Single { n: u64 },
+}
+
+fn expr_as_nonneg_u64(expr: &Expr, max_val: u64) -> Option<u64> {
+    let Expr::Literal(ExactValue::Rational(r)) = expr else {
+        return None;
+    };
+    if !r.denominator().is_one() || *r < RBig::ZERO {
+        return None;
+    }
+    let v = u64::try_from(r.numerator().clone()).ok()?;
+    (v <= max_val).then_some(v)
+}
+
+fn expr_as_fact_u64(expr: &Expr) -> Option<u64> {
+    let Expr::Call { name, args } = expr else {
+        return None;
+    };
+    if name != "fact" || args.len() != 1 {
+        return None;
+    }
+    expr_as_nonneg_u64(&args[0], 500)
+}
+
+/// Detects factorial cancellation or combinatorics expressions (`7! / 5!`, `10! / (3! * 7!)`, `ncr(10, 3)`, `npr(5, 3)`, `5!`).
+pub fn extract_fact_comb(input: &str) -> Option<FactCombPattern> {
+    let ast = parse_expr(input).ok()?;
+    match &ast {
+        Expr::Call { name, args } if name == "ncr" && args.len() == 2 => {
+            let n = expr_as_nonneg_u64(&args[0], 500)?;
+            let r = expr_as_nonneg_u64(&args[1], 500)?;
+            (r <= n).then_some(FactCombPattern::Comb { n, r })
+        }
+        Expr::Call { name, args } if name == "npr" && args.len() == 2 => {
+            let n = expr_as_nonneg_u64(&args[0], 500)?;
+            let r = expr_as_nonneg_u64(&args[1], 500)?;
+            (r <= n).then_some(FactCombPattern::Perm { n, r })
+        }
+        Expr::Binary {
+            op: BinaryOp::Div,
+            left,
+            right,
+        } => {
+            let n = expr_as_fact_u64(left)?;
+            if let Some(k) = expr_as_fact_u64(right) {
+                return Some(FactCombPattern::Ratio { n, k });
+            }
+            if let Expr::Binary {
+                op: BinaryOp::Mul,
+                left: r1,
+                right: r2,
+            } = right.as_ref()
+                && let (Some(a), Some(b)) = (expr_as_fact_u64(r1), expr_as_fact_u64(r2))
+            {
+                return Some(FactCombPattern::RatioTwo { n, a, b });
+            }
+            None
+        }
+        _ => {
+            let n = expr_as_fact_u64(&ast)?;
+            (n >= 2).then_some(FactCombPattern::Single { n })
+        }
+    }
+}
+
+/// Visual percentage operation category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PercentOpKind {
+    /// `p% * base` or `base * p%`
+    Of,
+    /// `base * (1 - p%)` or `base - p% * base`
+    Discount,
+    /// `base * (1 + p%)` or `base + p% * base`
+    Markup,
+}
+
+/// Structured pattern for visual percentage & discount/tax operations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PercentOpPattern {
+    pub kind: PercentOpKind,
+    pub pct: RBig,
+    pub base: RBig,
+}
+
+fn is_terminating_pos_rational(r: &RBig) -> bool {
+    if *r <= RBig::ZERO {
+        return false;
+    }
+    let den = r.denominator();
+    if den.is_one() {
+        return true;
+    }
+    let pow10 = UBig::from(10_000u64);
+    (&pow10 % den).is_zero()
+}
+
+fn expr_as_pos_base_rbig(expr: &Expr) -> Option<RBig> {
+    let Expr::Literal(ExactValue::Rational(r)) = expr else {
+        return None;
+    };
+    if !is_terminating_pos_rational(r) {
+        return None;
+    }
+    if *r > RBig::from(1_000_000_000_000i64) {
+        return None;
+    }
+    Some(r.clone())
+}
+
+fn expr_as_percent_rbig(expr: &Expr) -> Option<RBig> {
+    let Expr::Binary {
+        op: BinaryOp::Div,
+        left,
+        right,
+    } = expr
+    else {
+        return None;
+    };
+    let Expr::Literal(ExactValue::Rational(den)) = right.as_ref() else {
+        return None;
+    };
+    if *den != RBig::from(100) {
+        return None;
+    }
+    let p = expr_as_pos_base_rbig(left)?;
+    if p > RBig::from(1000) {
+        return None;
+    }
+    Some(p)
+}
+
+fn expr_as_one_plus_minus_pct(expr: &Expr) -> Option<(PercentOpKind, RBig)> {
+    let Expr::Binary { op, left, right } = expr else {
+        return None;
+    };
+    let Expr::Literal(ExactValue::Rational(one)) = left.as_ref() else {
+        return None;
+    };
+    if *one != RBig::ONE {
+        return None;
+    }
+    let pct = expr_as_percent_rbig(right)?;
+    match op {
+        BinaryOp::Sub if pct < RBig::from(100) => Some((PercentOpKind::Discount, pct)),
+        BinaryOp::Add => Some((PercentOpKind::Markup, pct)),
+        _ => None,
+    }
+}
+
+/// Detects visual percentage & discount/tax expressions (`25% * 800`, `200 * (1 - 15%)`, `150 * (1 + 10%)`, `200 - 15% * 200`).
+/// Requires an explicit `%` in input so plain fractions like `25/100 * 800` never collide.
+pub fn extract_percent_op(input: &str) -> Option<PercentOpPattern> {
+    if !input.contains('%') {
+        return None;
+    }
+    let ast = parse_expr(input).ok()?;
+    match &ast {
+        Expr::Binary {
+            op: BinaryOp::Mul,
+            left,
+            right,
+        } => {
+            if let (Some(pct), Some(base)) =
+                (expr_as_percent_rbig(left), expr_as_pos_base_rbig(right))
+            {
+                return Some(PercentOpPattern {
+                    kind: PercentOpKind::Of,
+                    pct,
+                    base,
+                });
+            }
+            if let (Some(base), Some(pct)) =
+                (expr_as_pos_base_rbig(left), expr_as_percent_rbig(right))
+            {
+                return Some(PercentOpPattern {
+                    kind: PercentOpKind::Of,
+                    pct,
+                    base,
+                });
+            }
+            if let (Some(base), Some((kind, pct))) =
+                (expr_as_pos_base_rbig(left), expr_as_one_plus_minus_pct(right))
+            {
+                return Some(PercentOpPattern { kind, pct, base });
+            }
+            if let (Some((kind, pct)), Some(base)) =
+                (expr_as_one_plus_minus_pct(left), expr_as_pos_base_rbig(right))
+            {
+                return Some(PercentOpPattern { kind, pct, base });
+            }
+            None
+        }
+        Expr::Binary {
+            op: op @ (BinaryOp::Sub | BinaryOp::Add),
+            left,
+            right,
+        } => {
+            let base = expr_as_pos_base_rbig(left)?;
+            let Expr::Binary {
+                op: BinaryOp::Mul,
+                left: r1,
+                right: r2,
+            } = right.as_ref()
+            else {
+                return None;
+            };
+            let pct = if let (Some(p), Some(b2)) =
+                (expr_as_percent_rbig(r1), expr_as_pos_base_rbig(r2))
+                && b2 == base
+            {
+                p
+            } else if let (Some(b2), Some(p)) =
+                (expr_as_pos_base_rbig(r1), expr_as_percent_rbig(r2))
+                && b2 == base
+            {
+                p
+            } else {
+                return None;
+            };
+            match op {
+                BinaryOp::Sub if pct < RBig::from(100) => Some(PercentOpPattern {
+                    kind: PercentOpKind::Discount,
+                    pct,
+                    base,
+                }),
+                BinaryOp::Add => Some(PercentOpPattern {
+                    kind: PercentOpKind::Markup,
+                    pct,
+                    base,
+                }),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// One evaluated index term in a finite sigma (`\sum`) or product (`\prod`) series expansion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeriesExpandTerm {
+    pub index: i64,
+    pub value_str: String,
+    pub running_str: String,
+    pub is_ellipsis: bool,
+}
+
+/// Structured trace for expanding a finite `\sum` or `\prod` expression term by term.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeriesExpandSpec {
+    pub is_product: bool,
+    pub var: String,
+    pub start: i64,
+    pub end: i64,
+    pub count: i64,
+    pub body_plain: String,
+    pub total_latex: String,
+    pub total_plain: String,
+    pub terms: Vec<SeriesExpandTerm>,
+}
+
+fn format_exact_compact(v: &ExactValue) -> String {
+    match v {
+        ExactValue::Rational(r) if r.denominator().is_one() => r.numerator().to_string(),
+        ExactValue::Rational(r) => format!("{}/{}", r.numerator(), r.denominator()),
+        _ => v.to_string(),
+    }
+}
+
+/// Extracts and evaluates a top-level finite `\sum` or `\prod` expression for visual term-by-term expansion.
+pub fn extract_series_expand(
+    input: &str,
+    env: &BTreeMap<String, ExactValue>,
+) -> Option<SeriesExpandSpec> {
+    let ast = parse_expr(input).ok()?;
+    let Expr::Series {
+        is_product,
+        var,
+        start,
+        end,
+        body,
+    } = ast
+    else {
+        return None;
+    };
+    let (ExactValue::Rational(sr), ExactValue::Rational(er)) =
+        (start.eval(env).ok()?, end.eval(env).ok()?)
+    else {
+        return None;
+    };
+    if !sr.denominator().is_one() || !er.denominator().is_one() {
+        return None;
+    }
+    let s_int = i64::try_from(sr.numerator().clone()).ok()?;
+    let e_int = i64::try_from(er.numerator().clone()).ok()?;
+    if e_int < s_int {
+        return None;
+    }
+    let count = e_int.saturating_sub(s_int).saturating_add(1);
+    if count > MAX_SERIES_TERMS {
+        return None;
+    }
+
+    let mut acc = if is_product {
+        ExactValue::one()
+    } else {
+        ExactValue::zero()
+    };
+    let mut local_env = env.clone();
+    let compress = count > 8;
+    let mut terms: Vec<SeriesExpandTerm> = Vec::new();
+    let mut emitted_ellipsis = false;
+
+    for (offset, k) in (s_int..=e_int).enumerate() {
+        local_env.insert(var.clone(), ExactValue::from_int(k));
+        let term = body.eval(&local_env).ok()?;
+        acc = if is_product {
+            acc.checked_mul(&term).ok()?
+        } else {
+            acc.checked_add(&term).ok()?
+        };
+        let keep = !compress || offset < 4 || k >= e_int - 1;
+        if keep {
+            terms.push(SeriesExpandTerm {
+                index: k,
+                value_str: format_exact_compact(&term),
+                running_str: format_exact_compact(&acc),
+                is_ellipsis: false,
+            });
+        } else if !emitted_ellipsis {
+            emitted_ellipsis = true;
+            terms.push(SeriesExpandTerm {
+                index: k,
+                value_str: "…".to_string(),
+                running_str: "…".to_string(),
+                is_ellipsis: true,
+            });
+        }
+    }
+
+    Some(SeriesExpandSpec {
+        is_product,
+        var,
+        start: s_int,
+        end: e_int,
+        count,
+        body_plain: body.to_plain_string(),
+        total_latex: acc.to_latex(),
+        total_plain: format_exact_compact(&acc),
+        terms,
+    })
+}
+
 fn expr_as_int_string(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Literal(ExactValue::Rational(r)) if r.denominator().is_one() => {
@@ -2039,6 +3045,8 @@ enum TokenKind {
     Minus,
     Star,
     Slash,
+    Percent,
+    Bang,
     Caret,
     LParen,
     RParen,
@@ -2067,7 +3075,147 @@ struct Token {
     pos: usize,
 }
 
+/// Normalizes TeX single-token shorthand arguments on `\frac`, `\dfrac`, `\tfrac`, and `\sqrt`
+/// (e.g. MathLive mobile output `\frac96\cdot\frac76` -> `\frac{9}{6}\cdot\frac{7}{6}`,
+/// `\frac1{12}` -> `\frac{1}{12}`, `\sqrt9` -> `\sqrt{9}`, `\sqrt[3]8` -> `\sqrt[3]{8}`).
+fn normalize_tex_shorthand(input: &str) -> std::borrow::Cow<'_, str> {
+    if !input.contains("\\frac")
+        && !input.contains("\\dfrac")
+        && !input.contains("\\tfrac")
+        && !input.contains("\\sqrt")
+    {
+        return std::borrow::Cow::Borrowed(input);
+    }
+
+    fn read_tex_arg(chars: &[char], mut i: usize) -> Option<(String, usize)> {
+        while i < chars.len() && chars[i].is_whitespace() {
+            i += 1;
+        }
+        if i >= chars.len() {
+            return None;
+        }
+        if chars[i] == '{' {
+            let start = i + 1;
+            let mut depth = 1usize;
+            i += 1;
+            while i < chars.len() && depth > 0 {
+                if chars[i] == '{' {
+                    depth += 1;
+                } else if chars[i] == '}' {
+                    depth -= 1;
+                }
+                i += 1;
+            }
+            if depth != 0 {
+                return None;
+            }
+            let inner: String = chars[start..i - 1].iter().collect();
+            let norm_inner = normalize_tex_shorthand(&inner);
+            return Some((format!("{{{norm_inner}}}"), i));
+        }
+        if chars[i] == '\\' {
+            let start = i;
+            i += 1;
+            while i < chars.len() && chars[i].is_ascii_alphabetic() {
+                i += 1;
+            }
+            if i == start + 1 {
+                return None;
+            }
+            let cmd: String = chars[start..i].iter().collect();
+            if matches!(cmd.as_str(), "\\frac" | "\\dfrac" | "\\tfrac") {
+                if let Some((a, next1)) = read_tex_arg(chars, i)
+                    && let Some((b, next2)) = read_tex_arg(chars, next1)
+                {
+                    return Some((format!("{{{cmd}{a}{b}}}"), next2));
+                }
+                return None;
+            }
+            if cmd == "\\sqrt" {
+                let mut deg = String::new();
+                let mut j = i;
+                while j < chars.len() && chars[j].is_whitespace() {
+                    j += 1;
+                }
+                if j < chars.len() && chars[j] == '[' {
+                    let d_start = j;
+                    while j < chars.len() && chars[j] != ']' {
+                        j += 1;
+                    }
+                    if j < chars.len() {
+                        j += 1;
+                        deg = chars[d_start..j].iter().collect();
+                    }
+                }
+                if let Some((a, next1)) = read_tex_arg(chars, j) {
+                    return Some((format!("{{\\sqrt{deg}{a}}}"), next1));
+                }
+                return None;
+            }
+            return Some((format!("{{{cmd}}}"), i));
+        }
+        if chars[i].is_ascii_alphanumeric() {
+            let ch = chars[i];
+            return Some((format!("{{{ch}}}"), i + 1));
+        }
+        None
+    }
+
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len() + 16);
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] == '\\' {
+            let start = i;
+            let mut j = i + 1;
+            while j < chars.len() && chars[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            let cmd: String = chars[start..j].iter().collect();
+            if matches!(cmd.as_str(), "\\frac" | "\\dfrac" | "\\tfrac") {
+                if let Some((a, next1)) = read_tex_arg(&chars, j)
+                    && let Some((b, next2)) = read_tex_arg(&chars, next1)
+                {
+                    out.push_str("\\frac");
+                    out.push_str(&a);
+                    out.push_str(&b);
+                    i = next2;
+                    continue;
+                }
+            } else if cmd == "\\sqrt" {
+                let mut k = j;
+                while k < chars.len() && chars[k].is_whitespace() {
+                    k += 1;
+                }
+                let mut deg = String::new();
+                if k < chars.len() && chars[k] == '[' {
+                    let d_start = k;
+                    while k < chars.len() && chars[k] != ']' {
+                        k += 1;
+                    }
+                    if k < chars.len() {
+                        k += 1;
+                        deg = chars[d_start..k].iter().collect();
+                    }
+                }
+                if let Some((a, next1)) = read_tex_arg(&chars, k) {
+                    out.push_str("\\sqrt");
+                    out.push_str(&deg);
+                    out.push_str(&a);
+                    i = next1;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    std::borrow::Cow::Owned(out)
+}
+
 fn tokenize(input: &str) -> Result<Vec<Token>, MathError> {
+    let normalized = normalize_tex_shorthand(input);
+    let input = normalized.as_ref();
     let mut tokens = Vec::new();
     let chars: Vec<(usize, char)> = input.char_indices().collect();
     let mut i = 0;
@@ -2128,13 +3276,26 @@ fn tokenize(input: &str) -> Result<Vec<Token>, MathError> {
             continue;
         }
 
-        // LaTeX backslash command or `\\` matrix row separator.
+        // LaTeX backslash command, `\\` matrix row separator, or `\%` percent sign.
         if ch == '\\' {
             if i + 1 < chars.len() && chars[i + 1].1 == '\\' {
                 tokens.push(Token {
                     kind: TokenKind::RowSep,
                     pos,
                 });
+                i += 2;
+                continue;
+            }
+            if i + 1 < chars.len() && chars[i + 1].1 == '%' {
+                tokens.push(Token {
+                    kind: TokenKind::Percent,
+                    pos,
+                });
+                i += 2;
+                continue;
+            }
+            if i + 1 < chars.len() && matches!(chars[i + 1].1, '!' | ',' | ';' | ':') {
+                // Ignore LaTeX spacing escapes (`\!`, `\,`, `\;`, `\:`).
                 i += 2;
                 continue;
             }
@@ -2154,7 +3315,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>, MathError> {
                     kind: TokenKind::LatexEnd,
                     pos,
                 }),
-                "frac" => tokens.push(Token {
+                "frac" | "dfrac" | "tfrac" => tokens.push(Token {
                     kind: TokenKind::LatexFrac,
                     pos,
                 }),
@@ -2221,6 +3382,8 @@ fn tokenize(input: &str) -> Result<Vec<Token>, MathError> {
             '-' | '−' => TokenKind::Minus,
             '*' | '×' | '·' => TokenKind::Star,
             '/' | '÷' => TokenKind::Slash,
+            '%' => TokenKind::Percent,
+            '!' => TokenKind::Bang,
             '^' => TokenKind::Caret,
             '_' => TokenKind::Underscore,
             '=' => TokenKind::Equals,
@@ -2328,6 +3491,35 @@ impl Parser {
         let mut lhs = self.parse_prefix()?;
 
         loop {
+            // Check for postfix percent operator (`50%` or `50\%` -> exact `50 / 100`).
+            if self.peek().is_some_and(|t| t.kind == TokenKind::Percent) {
+                let l_bp = 7;
+                if l_bp < min_bp {
+                    break;
+                }
+                self.next();
+                lhs = Expr::Binary {
+                    op: BinaryOp::Div,
+                    left: Box::new(lhs),
+                    right: Box::new(Expr::Literal(ExactValue::from_int(100))),
+                };
+                continue;
+            }
+
+            // Check for postfix factorial operator (`7!` -> `fact(7)`).
+            if self.peek().is_some_and(|t| t.kind == TokenKind::Bang) {
+                let l_bp = 7;
+                if l_bp < min_bp {
+                    break;
+                }
+                self.next();
+                lhs = Expr::Call {
+                    name: "fact".to_string(),
+                    args: vec![lhs],
+                };
+                continue;
+            }
+
             // Check for explicit infix operators.
             if let Some((op, l_bp, r_bp)) = self.peek().and_then(infix_binding_power) {
                 if l_bp < min_bp {
@@ -2459,7 +3651,8 @@ impl Parser {
             TokenKind::LatexSum => self.parse_latex_series(false),
             TokenKind::LatexProd => self.parse_latex_series(true),
             TokenKind::Ident(name) => {
-                if is_known_function(&name) {
+                let canonical = canonical_function_name(&name, self.peek().is_some_and(|t| t.kind == TokenKind::LParen));
+                if let Some(fn_name) = canonical {
                     if self.peek().is_some_and(|t| t.kind == TokenKind::LParen) {
                         self.next(); // consume `(`
                         let mut args = Vec::new();
@@ -2474,12 +3667,15 @@ impl Parser {
                             }
                         }
                         self.expect(TokenKind::RParen, "`)`")?;
-                        Ok(Expr::Call { name, args })
+                        Ok(Expr::Call {
+                            name: fn_name.to_string(),
+                            args,
+                        })
                     } else if self.peek().is_some_and(starts_function_arg) {
                         // Support MathLive/LaTeX parenless calls such as `\sin x`, `\cos\pi`, `\ln 2`.
                         let arg = self.parse_primary_or_group()?;
                         Ok(Expr::Call {
-                            name,
+                            name: fn_name.to_string(),
                             args: vec![arg],
                         })
                     } else {
@@ -2698,34 +3894,42 @@ impl Parser {
     }
 }
 
-fn is_known_function(name: &str) -> bool {
-    matches!(
-        name,
-        "sqrt"
-            | "abs"
-            | "det"
-            | "transpose"
-            | "inv"
-            | "sin"
-            | "cos"
-            | "tan"
-            | "asin"
-            | "acos"
-            | "atan"
-            | "ln"
-            | "log"
-            | "log10"
-            | "exp"
-            | "floor"
-            | "ceil"
-            | "fact"
-            | "npr"
-            | "ncr"
-            | "gcd"
-            | "egcd"
-            | "lcm"
-            | "modinv"
-    )
+fn canonical_function_name(name: &str, followed_by_lparen: bool) -> Option<&'static str> {
+    match name {
+        "sqrt" => Some("sqrt"),
+        "abs" => Some("abs"),
+        "det" => Some("det"),
+        "transpose" => Some("transpose"),
+        "inv" => Some("inv"),
+        "sin" => Some("sin"),
+        "cos" => Some("cos"),
+        "tan" => Some("tan"),
+        "asin" => Some("asin"),
+        "acos" => Some("acos"),
+        "atan" => Some("atan"),
+        "ln" => Some("ln"),
+        "log" => Some("log"),
+        "log10" => Some("log10"),
+        "exp" => Some("exp"),
+        "floor" => Some("floor"),
+        "ceil" => Some("ceil"),
+        "fact" => Some("fact"),
+        "npr" => Some("npr"),
+        "ncr" => Some("ncr"),
+        "gcd" => Some("gcd"),
+        "egcd" => Some("egcd"),
+        "lcm" => Some("lcm"),
+        "modinv" => Some("modinv"),
+        _ if followed_by_lparen => match name.to_ascii_lowercase().as_str() {
+            "ncr" => Some("ncr"),
+            "npr" => Some("npr"),
+            "gcd" | "fpb" => Some("gcd"),
+            "lcm" | "kpk" => Some("lcm"),
+            "fact" => Some("fact"),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 fn infix_binding_power(tok: &Token) -> Option<(BinaryOp, u8, u8)> {
@@ -2910,5 +4114,41 @@ mod tests {
         });
         // Restored back to Rad after scope!
         assert_eq!(current_angle_unit(), AngleUnit::Rad);
+    }
+
+    #[test]
+    fn evaluates_exact_percent_operator_plain_and_latex() {
+        assert_eq!(eval_str("50%").unwrap(), ExactValue::from_ratio(1, 2).unwrap());
+        assert_eq!(eval_str(r"50\%").unwrap(), ExactValue::from_ratio(1, 2).unwrap());
+        assert_eq!(eval_str("200 * 15%").unwrap(), ExactValue::from_int(30));
+        assert_eq!(eval_str("200 * (1 - 25%)").unwrap(), ExactValue::from_int(150));
+        assert_eq!(eval_str("-50%").unwrap(), ExactValue::from_ratio(-1, 2).unwrap());
+        assert_eq!(eval_str("(10 + 5)%").unwrap(), ExactValue::from_ratio(3, 20).unwrap());
+        assert_eq!(eval_str("50%(200)").unwrap(), ExactValue::from_int(100));
+        assert_eq!(
+            apply_transform_str("25", CardTransform::Percent).unwrap(),
+            "25 / 100"
+        );
+    }
+
+    #[test]
+    fn parses_mathlive_mobile_tex_shorthand_frac_and_sqrt() {
+        assert_eq!(
+            eval_str(r"\frac96\cdot\frac76").unwrap(),
+            ExactValue::from_ratio(7, 4).unwrap()
+        );
+        assert_eq!(
+            eval_str(r"\frac96\cdot\frac66").unwrap(),
+            ExactValue::from_ratio(3, 2).unwrap()
+        );
+        assert_eq!(eval_str(r"\frac1{12} + \frac{11}{12}").unwrap(), ExactValue::one());
+        assert_eq!(eval_str(r"\frac{12}3").unwrap(), ExactValue::from_int(4));
+        assert_eq!(eval_str(r"\dfrac96").unwrap(), ExactValue::from_ratio(3, 2).unwrap());
+        assert_eq!(eval_str(r"\sqrt9").unwrap(), ExactValue::from_int(3));
+        assert_eq!(eval_str(r"\sqrt[3]8").unwrap(), ExactValue::from_int(2));
+        assert_eq!(
+            eval_str(r"\frac{\frac12}3").unwrap(),
+            ExactValue::from_ratio(1, 6).unwrap()
+        );
     }
 }

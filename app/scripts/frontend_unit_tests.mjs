@@ -1,0 +1,1122 @@
+/**
+ * Unit & Property-Based Test Suite for Mathra Frontend Math & Visual Modules:
+ *   - solid3d.ts (7 3D solids, scaling laws, Liter conversions, net SVGs)
+ *   - plane2d.ts (5 2D shapes, Pythagoras exact radicals, Vector/Segment SVG roundtrips)
+ *   - units.ts (metric converter roundtrips & cross-dimension rejection)
+ *   - svgRenderers.ts (Tangga Satuan, Compound Units, Eigen/LU/SVD/Gram-Schmidt, Student-t)
+ */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const appDir = path.resolve(__dirname, "..");
+const esbuildBin = path.join(appDir, "node_modules", ".bin", "esbuild");
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "mathra-fe-tests-"));
+
+function bundleModule(relSrc, outName) {
+  const entry = path.join(appDir, relSrc);
+  const outfile = path.join(tmpDir, outName);
+  execFileSync(esbuildBin, [
+    entry,
+    "--bundle",
+    "--format=esm",
+    "--platform=node",
+    `--outfile=${outfile}`,
+  ]);
+  return import(pathToFileURL(outfile).href);
+}
+
+const solid3d = await bundleModule("src/solid3d.ts", "solid3d.mjs");
+const plane2d = await bundleModule("src/plane2d.ts", "plane2d.mjs");
+const units = await bundleModule("src/units.ts", "units.mjs");
+const svgRenderers = await bundleModule("src/svgRenderers.ts", "svgRenderers.mjs");
+const explainer = await bundleModule("src/explainer.ts", "explainer.mjs");
+const boardLayout = await bundleModule("src/boardLayout.ts", "boardLayout.mjs");
+const boardTheme = await bundleModule("src/boardTheme.ts", "boardTheme.mjs");
+
+function assertCleanSvg(svg, label) {
+  assert.ok(typeof svg === "string" && svg.includes("<svg"), `${label}: missing <svg>`);
+  assert.ok(!svg.includes("NaN"), `${label}: contains NaN`);
+  assert.ok(!svg.includes("Infinity"), `${label}: contains Infinity`);
+  assert.ok(!svg.includes("undefined"), `${label}: contains undefined`);
+}
+
+// ============================================================================
+// 1. Bangun Ruang 3D (`solid3d.ts`)
+// ============================================================================
+
+test("solid3d: all 7 solids satisfy k^3 volume and k^2 surface-area scaling laws", () => {
+  const kinds = Object.keys(solid3d.SOLID_SPECS);
+  assert.equal(kinds.length, 7);
+
+  for (const kind of kinds) {
+    const base = solid3d.defaultSolidParams(kind);
+    const m1 = solid3d.computeSolidMetrics(kind, base, "cm");
+    assert.ok(Number.isFinite(m1.volume) && m1.volume > 0, `${kind} volume`);
+    assert.ok(Number.isFinite(m1.surfaceArea) && m1.surfaceArea > 0, `${kind} area`);
+
+    for (const k of [2, 3.5, 0.5]) {
+      const scaled = {};
+      for (const [key, val] of Object.entries(base)) {
+        scaled[key] = val * k;
+      }
+      const mk = solid3d.computeSolidMetrics(kind, scaled, "cm");
+      assert.ok(
+        Math.abs(mk.volume / m1.volume - k ** 3) < 1e-8,
+        `${kind} volume scaling k=${k} failed`,
+      );
+      assert.ok(
+        Math.abs(mk.surfaceArea / m1.surfaceArea - k ** 2) < 1e-8,
+        `${kind} area scaling k=${k} failed`,
+      );
+    }
+
+    const netSvg = solid3d.renderSolidNetSvg(kind, base);
+    assertCleanSvg(netSvg, `solid3d net ${kind}`);
+  }
+});
+
+test("solid3d: exact volume-to-Liter conversions across mm, cm, dm, m", () => {
+  // 10 cm cube = 1000 cm^3 = 1 Liter
+  const c10 = solid3d.computeSolidMetrics("cube", { s: 10 }, "cm");
+  assert.ok(Math.abs(c10.volumeLiters - 1) < 1e-9);
+
+  // 1 m cube = 1 m^3 = 1000 Liters
+  const m1 = solid3d.computeSolidMetrics("cube", { s: 1 }, "m");
+  assert.ok(Math.abs(m1.volumeLiters - 1000) < 1e-9);
+
+  // 100 mm cube = 10 cm cube = 1 Liter
+  const mm100 = solid3d.computeSolidMetrics("cube", { s: 100 }, "mm");
+  assert.ok(Math.abs(mm100.volumeLiters - 1) < 1e-9);
+
+  // Bathtub 100 cm x 60 cm x 70 cm = 420 Liters
+  const tub = solid3d.computeSolidMetrics("box", { p: 100, l: 60, t: 70 }, "cm");
+  assert.ok(Math.abs(tub.volumeLiters - 420) < 1e-9);
+});
+
+// ============================================================================
+// 2. Bangun Datar 2D & Pythagoras (`plane2d.ts`)
+// ============================================================================
+
+test("plane2d: Pythagoras exact radicals, a^2+b^2=c^2 invariant, and SVG visual", () => {
+  const triples = [
+    [3, 4, "5"],
+    [5, 12, "13"],
+    [6, 8, "10"],
+    [1, 1, "\\sqrt{2}"],
+    [2, 4, "2\\sqrt{5}"],
+  ];
+  for (const [a, b, expectedLatex] of triples) {
+    const m = plane2d.computePlane2DMetrics("pythagoras", { a, b }, "cm");
+    assert.ok(
+      m.cards[0].latex.startsWith(expectedLatex),
+      `Pythagoras (${a},${b}): expected ${expectedLatex}, got ${m.cards[0].latex}`,
+    );
+    assert.ok(Math.abs(m.area - 0.5 * a * b) < 1e-9);
+    const c = m.perimeter - a - b;
+    assert.ok(Math.abs(c * c - (a * a + b * b)) < 1e-8);
+    const sqSvg = plane2d.renderPlane2DSvg("pythagoras", { a, b }, "cm", { showSquares: true });
+    assertCleanSvg(sqSvg, `pyth ${a},${b}`);
+    assert.ok(sqSvg.includes('xmlns="http://www.w3.org/2000/svg"'), "Pythagoras SVG must include xmlns for PNG export");
+    // Ensure `b = ...` and `b² = ...` never share the same Y coordinate inside the orange square
+    const bLabelY = sqSvg.match(/y="([0-9.]+)"[^>]*>b = /)?.[1];
+    const bSqY = sqSvg.match(/y="([0-9.]+)"[^>]*>b² = /)?.[1];
+    assert.ok(bLabelY && bSqY && Math.abs(Number(bSqY) - Number(bLabelY)) >= 12, `Pythagoras b & b^2 overlap: y=${bLabelY} vs ${bSqY}`);
+    assertCleanSvg(plane2d.renderPlane2DSvg("pythagoras", { a, b }, "cm", { showSquares: false }), `pyth nosq ${a},${b}`);
+  }
+});
+
+test("plane2d: Circle, Trapezoid, Parallelogram, Kite invariants and clean SVGs", () => {
+  // Circle 360° == full circle, 90° == 1/4 circle
+  const c360 = plane2d.computePlane2DMetrics("circle", { r: 7, deg: 360 }, "cm");
+  const c90 = plane2d.computePlane2DMetrics("circle", { r: 7, deg: 90 }, "cm");
+  assert.ok(Math.abs(c360.area - Math.PI * 49) < 1e-9);
+  assert.ok(Math.abs(c90.area - c360.area / 4) < 1e-9);
+
+  // Trapezoid with a == b reduces to rectangle a * t
+  const trapRect = plane2d.computePlane2DMetrics("trapezoid", { a: 8, b: 8, t: 5 }, "m");
+  assert.ok(Math.abs(trapRect.area - 40) < 1e-9);
+  assert.ok(Math.abs(trapRect.perimeter - 26) < 1e-9);
+
+  // Parallelogram area invariant under horizontal shear `shift`
+  const p1 = plane2d.computePlane2DMetrics("parallelogram", { a: 9, t: 4, shift: 1 }, "cm");
+  const p2 = plane2d.computePlane2DMetrics("parallelogram", { a: 9, t: 4, shift: 7 }, "cm");
+  assert.ok(Math.abs(p1.area - 36) < 1e-9);
+  assert.ok(Math.abs(p2.area - 36) < 1e-9);
+
+  // Kite with split = 0.5 is a Rhombus (all 4 sides equal)
+  const rhomb = plane2d.computePlane2DMetrics("kite", { d1: 6, d2: 8, split: 0.5 }, "cm");
+  assert.ok(Math.abs(rhomb.area - 24) < 1e-9);
+  assert.ok(Math.abs(rhomb.perimeter - 20) < 1e-9);
+
+  for (const kind of Object.keys(plane2d.PLANE2D_SPECS)) {
+    const svg = plane2d.renderPlane2DSvg(kind, plane2d.defaultPlane2DParams(kind), "cm");
+    assertCleanSvg(svg, `plane2d ${kind}`);
+  }
+});
+
+test("plane2d: 2D Vector/Segment SVG coordinate roundtrip across all zoom ranges", () => {
+  for (const range of [8, 12, 16, 24]) {
+    for (let x = -range; x <= range; x += 2) {
+      for (let y = -range; y <= range; y += 2) {
+        const { sx, sy } = plane2d.geoWorldToSvg(x, y, range);
+        const back = plane2d.geoSvgToWorld(sx, sy, range, 0.5);
+        assert.equal(back.x, x, `x roundtrip range=${range}`);
+        assert.equal(back.y, y, `y roundtrip range=${range}`);
+      }
+    }
+  }
+  const vecSvg = plane2d.renderGeo2DSvg({
+    mode: "vector",
+    vecOp: "add",
+    showProj: true,
+    ax: 4,
+    ay: 2,
+    bx: 1,
+    by: 4,
+    projX: 0.7,
+    projY: 2.8,
+    vecAngleDeg: 49.4,
+  });
+  assertCleanSvg(vecSvg, "geo2d vector");
+  const segSvg = plane2d.renderGeo2DSvg({
+    mode: "segment",
+    vecOp: "add",
+    showProj: false,
+    ax: -3,
+    ay: -2,
+    bx: 4,
+    by: 5,
+    projX: null,
+    projY: null,
+    vecAngleDeg: null,
+  });
+  assertCleanSvg(segSvg, "geo2d segment");
+});
+
+// ============================================================================
+// 3. Standalone Metric Converter (`units.ts`)
+// ============================================================================
+
+test("units.ts: mixed evaluation & cross-dimension collision protection", () => {
+  const ok = units.evaluateMixedUnitExpression("1 km + 250 m", "m");
+  assert.equal(ok.ok, true);
+  assert.ok(Math.abs(ok.result - 1250) < 1e-9);
+
+  const bad = units.evaluateMixedUnitExpression("5 m + 2 L", "m");
+  assert.equal(bad.ok, false);
+});
+
+// ============================================================================
+// 4. SVG Renderers: Tangga Satuan, Compound Units, Linalg 4 Methods, Student-t
+// ============================================================================
+
+test("svgRenderers: Tangga Satuan has clickable rungs across all 4 dimensions", () => {
+  const expectedCounts = { length: 7, area: 7, volume: 6, mass: 9 };
+  for (const [dim, count] of Object.entries(expectedCounts)) {
+    const svg = svgRenderers.renderUnitStaircaseSvg(dim, [], dim === "mass" ? "kg" : dim === "volume" ? "L" : dim === "area" ? "m2" : "m");
+    assertCleanSvg(svg, `staircase ${dim}`);
+    const rungs = svg.match(/data-stair-unit="/g) ?? [];
+    assert.equal(rungs.length, count, `${dim} rung count`);
+  }
+});
+
+test("svgRenderers: Compound Unit Diagram & 4 Advanced Linear Algebra visuals", () => {
+  const compHtml = svgRenderers.renderCompoundUnitDiagramHtml({
+    display: "0.001 kg·m²",
+    latex: "0.001\\,\\text{kg}\\cdot\\text{m}^2",
+    approx_f64: 0.001,
+    alt_note: "Satuan gabungan SI (kg·m²)",
+    dim_kind: "scalar",
+    output_unit_key: "kg·m²",
+    output_unit_symbol: "kg·m²",
+    source_units: ["dg", "dm", "m"],
+    available_units: [],
+    term_factors: [
+      { op: "", raw_val: "10", unit_symbol: "dg", dim_label: "Massa", si_val: "0.001", si_unit: "kg", factor_label: "÷ 10.000" },
+      { op: "×", raw_val: "10", unit_symbol: "dm", dim_label: "Panjang", si_val: "1", si_unit: "m", factor_label: "÷ 10" },
+      { op: "×", raw_val: "1", unit_symbol: "m", dim_label: "Panjang", si_val: "1", si_unit: "m", factor_label: "× 1" },
+    ],
+    quantity_label: "Momen inersia (I)",
+    steps: [],
+  });
+  assert.ok(compHtml.includes("Momen inersia (I)"));
+  assert.ok(compHtml.includes("Jalur angka") && compHtml.includes("Jalur satuan"));
+
+  // Eigen (real + complex rotation), LU (2x2 & 3x3), SVD, Gram-Schmidt
+  const matReal = "\\begin{pmatrix}4 & 1 \\\\ 2 & 3\\end{pmatrix}";
+  const matRot = "\\begin{pmatrix}0 & -1 \\\\ 1 & 0\\end{pmatrix}";
+  const mat3 = "[[2, 1, 1], [4, 3, 3], [8, 7, 9]]";
+
+  assertCleanSvg(svgRenderers.renderAdvancedLinalgVisual("mat_eigen", matReal), "eigen real");
+  assertCleanSvg(svgRenderers.renderAdvancedLinalgVisual("mat_eigen", matRot), "eigen complex");
+  const lu3 = svgRenderers.renderAdvancedLinalgVisual("mat_lu", mat3);
+  assert.ok(lu3.includes("L (bawah)") && lu3.includes("U (atas)") && !lu3.includes("NaN"));
+  assertCleanSvg(svgRenderers.renderAdvancedLinalgVisual("mat_svd", matReal), "svd 2x2");
+  assertCleanSvg(svgRenderers.renderAdvancedLinalgVisual("mat_gram_schmidt", matReal), "gram-schmidt 2x2");
+});
+
+test("svgRenderers: studentTCrit matches exact textbook t-table and renderTDistSvg is clean", () => {
+  // Exact textbook two-tailed critical values [df, alpha, expected]
+  const table = [
+    [1, 0.05, 12.706],
+    [2, 0.05, 4.303],
+    [5, 0.05, 2.571],
+    [10, 0.05, 2.228],
+    [30, 0.05, 2.042],
+    [100, 0.05, 1.984],
+    [10, 0.01, 3.169],
+    [30, 0.01, 2.750],
+    [10, 0.10, 1.812],
+    [30, 0.10, 1.697],
+  ];
+  for (const [df, alpha, expected] of table) {
+    const got = svgRenderers.studentTCrit(df, alpha);
+    assert.ok(
+      Math.abs(got - expected) < 0.015,
+      `studentTCrit(df=${df}, alpha=${alpha}): expected ${expected}, got ${got}`,
+    );
+  }
+
+  const svg = svgRenderers.renderTDistSvg(
+    {
+      count: 10,
+      mean: 84,
+      sample_std_dev: 4.2,
+      mu0: 80,
+      t_stat: 3.01,
+      df: 9,
+      p_value_two_tailed: 0.0147,
+      ci95_low: 80.99,
+      ci95_high: 87.01,
+      significant_005: true,
+    },
+    0.05,
+  );
+  assertCleanSvg(svg, "t-dist svg");
+  assert.ok(svg.includes("Tolak H₀"));
+});
+
+// ============================================================================
+// 5. Concept Knowledge Graph (`?` + Mode B Branching) & Digit Carry Engine
+// ============================================================================
+
+test("explainer: CONCEPT_GRAPH is a strict acyclic DAG with zero dangling branches", () => {
+  const graph = explainer.CONCEPT_GRAPH;
+  const ids = Object.keys(graph);
+  assert.ok(ids.length >= 25, `expected >= 25 concepts, got ${ids.length}`);
+
+  const visiting = new Set();
+  const visited = new Set();
+  const dfs = (id) => {
+    assert.ok(graph[id], `dangling branch target: ${id}`);
+    assert.ok(graph[id].what.length > 10 && graph[id].why.length > 10, `empty prose on ${id}`);
+    assert.ok(!visiting.has(id), `cycle detected involving concept ${id}`);
+    if (visited.has(id)) return;
+    visiting.add(id);
+    for (const next of graph[id].branches) {
+      dfs(next);
+    }
+    visiting.delete(id);
+    visited.add(id);
+  };
+  for (const id of ids) dfs(id);
+
+  assert.equal(explainer.detectConceptId("", "Hitung luas dalam are", "Konversi & hitung satuan = 1 are"), "unit_are");
+  assert.equal(explainer.detectConceptId("FlipInequality", "Bagi -2", "Pertidaksamaan"), "ineq_flip");
+  assert.equal(explainer.detectConceptId("", "", "Porogapit Bulat & Sisa"), "porogapit");
+  // Regression guard: Indonesian words like `penjumlahan` (contains `ml`) and `karena` (contains `are`) MUST NOT trigger unit concepts!
+  assert.equal(
+    explainer.detectConceptId("CombineLikeTerms", "Hitung penjumlahan: 32000 + 36 = 32036", "Urutan Operasi (KABATAKU)"),
+    "kabataku",
+  );
+  assert.equal(
+    explainer.detectConceptId("", "Sederhanakan karena tanda sama", "Urutan Operasi (KABATAKU)"),
+    "kabataku",
+  );
+  assert.deepEqual(explainer.extractStepMulPair("Hitung perkalian: 56 * 96 = 5376"), { a: "56", b: "96" });
+  assert.equal(explainer.extractStepMulPair("Hitung penjumlahan: 32000 + 36 = 32036"), null);
+  assert.equal(explainer.extractStepMulPair("Kali dengan 1 * 5 = 5"), null);
+
+  // Full cross-topic false-positive matrix across real Indonesian step captions
+  const matrix = [
+    ["CombineLikeTerms", "Hitung penjumlahan: 32000 + 36 = 32036", "Urutan Operasi (KABATAKU)", "kabataku"],
+    ["Initial", "Bagi 895 dengan 99 sisa 4", "Porogapit Bulat & Sisa", "porogapit"],
+    ["FlipInequality", "Kalikan kedua ruas dengan -1 (balik tanda)", "Pertidaksamaan Linear", "ineq_flip"],
+    ["Transpose", "Pindah ruas +6 menjadi -6", "Metode Pindah Ruas", "linear_transpose"],
+    ["Balance", "Kurangi kedua ruas dengan 6 (konsep neraca)", "Metode Neraca", "balance_rule"],
+    ["CombineLikeTerms", "Hitung diskriminan D = b^2 - 4ac", "Rumus ABC (Kuadratik)", "quad_discriminant"],
+    ["Initial", "Eliminasi variabel y dari kedua persamaan", "SPLDV Eliminasi", "spldv"],
+    ["Initial", "Susun persamaan karakteristik det(A - λI) = 0", "Nilai Eigen (Karakteristik 2×2)", "mat_eigen"],
+    ["Initial", "Faktorisasi matriks PA = LU", "Dekomposisi LU", "mat_lu"],
+    ["Initial", "Hitung nilai singular σ₁ dan σ₂", "Dekomposisi Nilai Singular (SVD)", "mat_svd"],
+    ["Initial", "Kurangkan proyeksi ortogonal untuk basis ortonormal", "Ortonormalisasi Gram-Schmidt", "mat_gram_schmidt"],
+    ["Initial", "Tentukan antiturunan lalu substitusi batas", "Integral Tentu", "calc_int"],
+    ["Initial", "Hitung turunan pertama f'(x)", "Turunan Orde 1", "calc_deriv"],
+    ["Initial", "Evaluasi limit x menuju 2 dengan L'Hôpital", "Limit Fungsi", "calc_limit"],
+    ["Initial", "Hitung statistik uji-t dan p-value dua arah", "Uji Hipotesis t-Test", "stat_ttest"],
+    ["Initial", "Hasil akhir dalam are", "Konversi & hitung satuan = 1 are", "unit_are"],
+    ["Initial", "Hasil akhir dalam mL", "Konversi & hitung satuan = 500 mL", "unit_liter"],
+    ["Initial", "Hasil eksak dalam satuan gabungan SI", "Konversi & hitung satuan = 10000 kg²", "unit_compound"],
+    ["Initial", "Satuan: pinjam ke kiri (jadi 12), lalu 12 − 8 = 4", "Pengurangan Bersusun (SVG) = 334", "borrow_rule"],
+    ["Initial", "Satuan: 8 + 5 = 13 → tulis 3, simpan +1", "Penjumlahan Bersusun (SVG) = 1043", "carry_rule"],
+    ["Initial", "Bagi 36 dengan prima terkecil 2", "Pohon Faktor Prima = 2² × 3²", "prime_factor"],
+    ["Initial", "Samakan penyebut dengan KPK(3, 4) = 12", "Operasi Pecahan = 11/12", "frac_ops"],
+    ["Initial", "Sederhanakan pangkat basis sama", "Sifat Pangkat = 128", "exp_laws"],
+  ];
+  for (const [kind, desc, title, expected] of matrix) {
+    const got = explainer.detectConceptId(kind, desc, title);
+    assert.equal(got, expected, `detectConceptId(${kind}, "${desc}", "${title}") -> ${got} != ${expected}`);
+    if (!title.toLowerCase().includes("satuan")) {
+      assert.ok(!got.startsWith("unit_"), `Non-unit topic "${title}" falsely matched unit concept "${got}"!`);
+    }
+  }
+});
+
+test("explainer: Spotlight step progression for 56x93 switches carries (+1 -> +5), dims completed rows, and hides carries in Semua", () => {
+  const steps = explainer.buildColumnMulSpotlightSteps("56", "93");
+  assert.equal(steps.length, 5); // 2 digits for x3 + 2 digits for x9 + 1 sum step
+
+  // Step 0 (6 x 3 = 18): shows +1 carry, does NOT show +5, does NOT show final 5208
+  const s0 = explainer.renderColumnMulSpotlightHtml("56", "93", 0, false);
+  assertCleanSvg(s0, "spotlight 56x93 step 0");
+  assert.ok(s0.includes("+1"), "Step 0 should show +1 carry");
+  assert.ok(!s0.includes("+5"), "Step 0 must NOT show +5 carry yet");
+  assert.ok(!s0.includes("5208"), "Step 0 must NOT show final sum yet");
+
+  // Step 2 (6 x 9 = 54): replaces carry with +5, dims previous row (`svg-dimmed`), no +1 left!
+  const s2 = explainer.renderColumnMulSpotlightHtml("56", "93", 2, false);
+  assertCleanSvg(s2, "spotlight 56x93 step 2");
+  assert.ok(s2.includes("+5"), "Step 2 should show +5 carry");
+  assert.ok(!s2.includes("+1"), "Step 2 must replace +1 carry, never stack");
+  assert.ok(s2.includes("svg-dimmed"), "Step 2 should dim completed row 1");
+
+  // Step 4 (Sum): dims top factors, reveals 5208, no floating carry badge
+  const s4 = explainer.renderColumnMulSpotlightHtml("56", "93", 4, false);
+  assertCleanSvg(s4, "spotlight 56x93 step 4");
+  assert.ok(s4.includes("+") && !s4.includes("+1") && !s4.includes("+5"));
+
+  // Semua (showAll = true): hides top floating carry badges (no overlap), shows micro breakdown list below, zero dimmed rows!
+  const all = explainer.renderColumnMulSpotlightHtml("56", "93", 4, true);
+  assertCleanSvg(all, "spotlight 56x93 showAll");
+  assert.ok(!all.includes("svg-dimmed"), "showAll must NOT dim any rows");
+  assert.ok(all.includes("carry-micro-list"), "showAll must display full micro breakdown list");
+});
+
+test("explainer: digit-by-digit carry multiplication 99x9 and 50 random pairs match exact BigInt", () => {
+  const c99 = explainer.computeDigitCarryMul("99", "9");
+  assert.equal(c99.finalProduct, "891");
+  assert.equal(c99.rows.length, 1);
+  assert.deepEqual(c99.rows[0].carriesAbove, [8, null]);
+  assert.equal(c99.rows[0].steps.length, 2);
+  assert.equal(c99.rows[0].steps[0].rawProd, 81);
+  assert.equal(c99.rows[0].steps[0].writeDigit, 1);
+  assert.equal(c99.rows[0].steps[0].carryOut, 8);
+  assert.equal(c99.rows[0].steps[1].total, 89);
+
+  assertCleanSvg(explainer.renderDigitCarryMulSvg("99", "9"), "carry svg 99x9");
+  assertCleanSvg(explainer.renderDigitCarryMulSvg("99", "29"), "carry svg 99x29");
+
+  // Property check over 50 multi-digit pairs: sum of shifted partial rows == exact BigInt product!
+  let seed = 0x1234567;
+  const nextInt = (max) => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return 1 + (seed % max);
+  };
+  for (let i = 0; i < 50; i++) {
+    const a = String(nextInt(9999));
+    const b = String(nextInt(999));
+    const res = explainer.computeDigitCarryMul(a, b);
+    assert.equal(res.finalProduct, (BigInt(a) * BigInt(b)).toString());
+    let sumRows = 0n;
+    for (const r of res.rows) {
+      sumRows += BigInt(r.rowResult) * 10n ** BigInt(r.shift);
+    }
+    assert.equal(sumRows.toString(), res.finalProduct);
+  }
+});
+
+test("explainer: column add/sub Spotlight handles chain-borrowing across zeros, negative swap, and 100 random BigInt pairs", () => {
+  // Chain-borrowing across zero: 502 - 168 = 334
+  const sub502 = explainer.computeDigitAddSub("502", "168", "sub");
+  assert.equal(sub502.finalResult, "334");
+  assert.equal(sub502.swappedForNegative, false);
+  assert.deepEqual(sub502.steps[0].topSnapshot, [12, 9, 4]);
+  assert.deepEqual(sub502.steps[0].crossedSnapshot, [true, true, true]);
+
+  // Triple-zero chain borrow: 1000 - 437 = 563
+  const sub1000 = explainer.computeDigitAddSub("1000", "437", "sub");
+  assert.equal(sub1000.finalResult, "563");
+  assert.deepEqual(sub1000.steps[0].topSnapshot, [10, 9, 9, 0]);
+
+  // Negative swap: 56 - 93 = -37
+  const subNeg = explainer.computeDigitAddSub("56", "93", "sub");
+  assert.equal(subNeg.finalResult, "-37");
+  assert.equal(subNeg.swappedForNegative, true);
+  assert.equal(subNeg.topStr, "93");
+  assert.equal(subNeg.botStr, "56");
+
+  // Carry addition: 568 + 475 = 1043
+  const add568 = explainer.computeDigitAddSub("568", "475", "add");
+  assert.equal(add568.finalResult, "1043");
+  assert.equal(add568.steps[0].carryOut, 1);
+  assert.equal(add568.steps[1].carryIn, 1);
+  assert.equal(add568.steps[1].carryOut, 1);
+
+  // Spotlight HTML renders cleanly across every step + showAll
+  for (let i = 0; i < sub502.steps.length; i++) {
+    assertCleanSvg(explainer.renderAddSubSpotlightHtml("502", "168", "sub", i, false), `sub 502-168 step ${i}`);
+  }
+  assertCleanSvg(explainer.renderAddSubSpotlightHtml("502", "168", "sub", 0, true), "sub 502-168 showAll");
+  assertCleanSvg(explainer.renderAddSubSpotlightHtml("56", "93", "sub", 1, false), "sub 56-93 neg");
+  assertCleanSvg(explainer.renderAddSubSpotlightHtml("568", "475", "add", 1, false), "add 568+475 step 1");
+  assertCleanSvg(explainer.renderAddSubSpotlightHtml("568", "475", "add", 2, true), "add 568+475 showAll");
+
+  // Property check: 50 random add + 50 random sub pairs match BigInt exact arithmetic
+  let seed = 0x51a7f3;
+  const nextInt = (max) => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed % max;
+  };
+  for (let i = 0; i < 50; i++) {
+    const a = String(nextInt(100000));
+    const b = String(nextInt(100000));
+    const rAdd = explainer.computeDigitAddSub(a, b, "add");
+    assert.equal(rAdd.finalResult, (BigInt(a) + BigInt(b)).toString());
+    const rSub = explainer.computeDigitAddSub(a, b, "sub");
+    assert.equal(rSub.finalResult, (BigInt(a) - BigInt(b)).toString());
+  }
+});
+
+test("explainer: Prime Factor Tree Spotlight builds exact prime factorizations across 50 random integers", () => {
+  const isPrime = (k) => {
+    if (k < 2) return false;
+    for (let d = 2; d * d <= k; d++) if (k % d === 0) return false;
+    return true;
+  };
+
+  const t36 = explainer.buildPrimeFactorTree(36);
+  assert.equal(t36.isAlreadyPrime, false);
+  assert.deepEqual(t36.primes, [2, 2, 3, 3]);
+  assert.equal(t36.formattedPow, "2² × 3²");
+  assert.equal(t36.splits.length, 3);
+  assert.equal(t36.captions.length, 4);
+
+  const t120 = explainer.buildPrimeFactorTree(120);
+  assert.equal(t120.formattedPow, "2³ × 3 × 5");
+
+  const t97 = explainer.buildPrimeFactorTree(97);
+  assert.equal(t97.isAlreadyPrime, true);
+  assert.deepEqual(t97.primes, [97]);
+  assert.equal(t97.captions.length, 1);
+
+  for (let i = 0; i < t36.captions.length; i++) {
+    assertCleanSvg(explainer.renderPrimeTreeSpotlightHtml(36, i, false), `prime tree 36 step ${i}`);
+  }
+  const all36 = explainer.renderPrimeTreeSpotlightHtml(36, 0, true);
+  assertCleanSvg(all36, "prime tree 36 showAll");
+  assert.ok(all36.includes("2² × 3²"));
+  assertCleanSvg(explainer.renderPrimeTreeSpotlightHtml(97, 0, false), "prime tree 97");
+
+  let seed = 0x998877;
+  const nextInt = (max) => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return 2 + (seed % max);
+  };
+  for (let i = 0; i < 50; i++) {
+    const n = nextInt(4998);
+    const tree = explainer.buildPrimeFactorTree(n);
+    const prod = tree.primes.reduce((acc, p) => acc * p, 1);
+    assert.equal(prod, n, `prime product mismatch for ${n}`);
+    for (const p of tree.primes) {
+      assert.ok(isPrime(p), `factor ${p} of ${n} is not prime!`);
+    }
+  }
+});
+
+test("explainer: Fraction Operations Spotlight (LCM bars, Area Grid, Flip-Multiply) matches exact BigInt across 80 random cases", () => {
+  const fAdd = explainer.computeFractionOp(2, 3, "add", 1, 4);
+  assert.equal(fAdd.finalDisplay, "11/12");
+  assert.equal(fAdd.lcmDen, 12);
+  assert.equal(fAdd.steps.length, 3); // init -> lcm -> combine
+
+  const fSub = explainer.computeFractionOp(5, 6, "sub", 1, 3);
+  assert.equal(fSub.finalDisplay, "1/2");
+  assert.equal(fSub.gcdReduce, 3);
+  assert.equal(fSub.steps.length, 4); // init -> lcm -> combine -> reduce
+
+  const fMul = explainer.computeFractionOp(2, 3, "mul", 3, 4);
+  assert.equal(fMul.finalDisplay, "1/2");
+  assert.equal(fMul.rawNum, 6);
+  assert.equal(fMul.rawDen, 12);
+
+  const fDiv = explainer.computeFractionOp(3, 4, "div", 2, 5);
+  assert.equal(fDiv.finalDisplay, "15/8");
+  assert.equal(fDiv.mixedDisplay, "1 7/8");
+  assert.equal(fDiv.steps.some((s) => s.kind === "flip"), true);
+
+  // Verify clean SVG across every step & showAll for all 4 operations
+  for (const [a, b, op, c, d] of [
+    [2, 3, "add", 1, 4],
+    [5, 6, "sub", 1, 3],
+    [2, 3, "mul", 3, 4],
+    [3, 4, "div", 2, 5],
+    [1, 2, "sub", 3, 4],
+  ]) {
+    const r = explainer.computeFractionOp(a, b, op, c, d);
+    for (let i = 0; i < r.steps.length; i++) {
+      assertCleanSvg(
+        explainer.renderFractionSpotlightHtml(a, b, op, c, d, i, false),
+        `frac ${a}/${b} ${op} ${c}/${d} step ${i}`,
+      );
+    }
+    assertCleanSvg(
+      explainer.renderFractionSpotlightHtml(a, b, op, c, d, 0, true),
+      `frac ${a}/${b} ${op} ${c}/${d} showAll`,
+    );
+  }
+
+  // Property check: 80 random fraction pairs across +, -, *, / match exact BigInt rational math
+  const gcdBig = (x, y) => {
+    let a = x < 0n ? -x : x;
+    let b = y < 0n ? -y : y;
+    while (b !== 0n) [a, b] = [b, a % b];
+    return a || 1n;
+  };
+  let seed = 0xabcdef;
+  const nextInt = (lo, hi) => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return lo + (seed % (hi - lo + 1));
+  };
+  const ops = ["add", "sub", "mul", "div"];
+  for (let i = 0; i < 80; i++) {
+    const n1 = nextInt(-12, 15);
+    const d1 = nextInt(1, 12);
+    let n2 = nextInt(-12, 15);
+    const d2 = nextInt(1, 12);
+    const op = ops[i % 4];
+    if (op === "div" && n2 === 0) n2 = 3;
+
+    const got = explainer.computeFractionOp(n1, d1, op, n2, d2);
+    const bn1 = BigInt(n1);
+    const bd1 = BigInt(d1);
+    const bn2 = BigInt(n2);
+    const bd2 = BigInt(d2);
+    let en = 0n;
+    let ed = 1n;
+    if (op === "add") {
+      en = bn1 * bd2 + bn2 * bd1;
+      ed = bd1 * bd2;
+    } else if (op === "sub") {
+      en = bn1 * bd2 - bn2 * bd1;
+      ed = bd1 * bd2;
+    } else if (op === "mul") {
+      en = bn1 * bn2;
+      ed = bd1 * bd2;
+    } else {
+      en = bn1 * bd2;
+      ed = bd1 * bn2;
+    }
+    if (ed < 0n) {
+      en = -en;
+      ed = -ed;
+    }
+    const g = en === 0n ? ed : gcdBig(en, ed);
+    const expNum = en === 0n ? 0n : en / g;
+    const expDen = en === 0n ? 1n : ed / g;
+    const expDisp = expDen === 1n ? expNum.toString() : `${expNum}/${expDen}`;
+    assert.equal(got.finalDisplay, expDisp, `mismatch for ${n1}/${d1} ${op} ${n2}/${d2}`);
+  }
+
+  // Regression guard for large-denominator improper sum (1/2 + 59/79 = 197/158):
+  // must show dual-bar `1 utuh` + `39/158`, percentage `50%`, and wide enough left column so `+` never overlaps `118/158`!
+  const bigHtml = explainer.renderFractionSpotlightHtml(1, 2, "add", 59, 79, 2, true);
+  assertCleanSvg(bigHtml, "frac 1/2 + 59/79");
+  assert.ok(bigHtml.includes("1 utuh"), "improper result > 1 must show `1 utuh` dual bar");
+  assert.ok(bigHtml.includes("39/158"), "improper result > 1 must show remainder bar `39/158`");
+  assert.ok(bigHtml.includes("50%"), "large-denominator bar must show clean percentage");
+  const lblMatch = bigHtml.match(/x="(\d+)" y="84" text-anchor="end"/);
+  assert.ok(lblMatch && Number(lblMatch[1]) >= 90, `labelX too narrow (${lblMatch?.[1]}), would overlap +`);
+});
+
+test("explainer: Square Root Spotlight (`sqrt_simplify`) satisfies outside^2 * inside == n across 60 random cases", () => {
+  const s72 = explainer.computeSqrtSimplify(72);
+  assert.equal(s72.display, "6√2");
+  assert.deepEqual(s72.pairs, [2, 3]);
+  assert.deepEqual(s72.leftovers, [2]);
+  assert.equal(s72.outside, 6);
+  assert.equal(s72.inside, 2);
+
+  const s144 = explainer.computeSqrtSimplify(144);
+  assert.equal(s144.display, "12");
+  assert.equal(s144.isPerfectSquare, true);
+
+  const s30 = explainer.computeSqrtSimplify(30);
+  assert.equal(s30.display, "√30");
+  assert.equal(s30.isSquareFree, true);
+
+  for (const n of [72, 144, 30, 180, 97]) {
+    const r = explainer.computeSqrtSimplify(n);
+    for (let i = 0; i < r.steps.length; i++) {
+      assertCleanSvg(explainer.renderSqrtSpotlightHtml(n, i, false), `sqrt(${n}) step ${i}`);
+    }
+    assertCleanSvg(explainer.renderSqrtSpotlightHtml(n, 0, true), `sqrt(${n}) showAll`);
+  }
+
+  let seed = 0x771122;
+  const nextInt = (max) => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return 2 + (seed % max);
+  };
+  for (let i = 0; i < 60; i++) {
+    const n = nextInt(4998);
+    const r = explainer.computeSqrtSimplify(n);
+    assert.equal(r.outside * r.outside * r.inside, n, `sqrt invariant failed for ${n}`);
+    // Verify `inside` is square-free (no d^2 divides inside for d >= 2)
+    for (let d = 2; d * d <= r.inside; d++) {
+      assert.notEqual(r.inside % (d * d), 0, `inside=${r.inside} is not square-free for n=${n}`);
+    }
+  }
+});
+
+test("extreme-scale SVG budget gate: bounded DOM primitives and readable viewBox width on mobile", () => {
+  const countPrimitives = (html) => (html.match(/<(?:line|text|rect|circle|path)\b/g) || []).length;
+  const parseViewBoxWidth = (html) => {
+    const m = html.match(/viewBox="0 0 (\d+(?:\.\d+)?) \d+(?:\.\d+)?"/);
+    return m ? Number(m[1]) : 0;
+  };
+
+  // 1. Vektor 2D at extreme coordinates (-5411,-5287) & (-7348,7043) and ±100,000 must NEVER flood grid lines!
+  for (const [ax, ay, bx, by] of [
+    [-5411, -5287, -7348, 7043],
+    [100000, -85000, -60000, 95000],
+  ]) {
+    const svg = plane2d.renderGeo2DSvg({
+      mode: "vector",
+      vecOp: "add",
+      showProj: true,
+      ax,
+      ay,
+      bx,
+      by,
+      projX: 0,
+      projY: 0,
+      vecAngleDeg: 82.3,
+    });
+    assertCleanSvg(svg, `geo2d extreme (${ax},${ay})`);
+    const prims = countPrimitives(svg);
+    assert.ok(prims <= 120, `Vektor 2D DOM flood detected: ${prims} primitives for (${ax},${ay})`);
+  }
+
+  // 2. Prime Factor Tree on deep number 12000000 (15 splits) must switch to vertical ladder with readable width <= 420px!
+  const tree12M = explainer.renderPrimeTreeSpotlightHtml(12000000, 0, true);
+  assertCleanSvg(tree12M, "prime tree 12000000");
+  assert.ok(tree12M.includes("prime-tree-ladder-svg"), "12000000 must use vertical ladder layout");
+  const w12M = parseViewBoxWidth(tree12M);
+  assert.ok(w12M > 0 && w12M <= 420, `Prime tree 12000000 viewBox too wide (${w12M}px) -> ant text on mobile`);
+  assert.ok(countPrimitives(tree12M) <= 220, "Prime tree 12000000 exceeded SVG primitive budget");
+
+  // 3. Large fractions (9999/9998 + 9997/9996) & large sqrt (sqrt(12000000)) stay bounded & clean!
+  const fracBig = explainer.renderFractionSpotlightHtml(9999, 9998, "add", 9997, 9996, 2, true);
+  assertCleanSvg(fracBig, "frac 9999/9998 + 9997/9996");
+  assert.ok(countPrimitives(fracBig) <= 120, "Large fraction exceeded SVG primitive budget");
+
+  // Regression guard: every Spotlight SVG MUST declare explicit numeric width & height (anti-WebKitGTK flex 0px collapse!)
+  const mul859 = explainer.renderColumnMulSpotlightHtml("859", "9", 0, false);
+  assert.ok(/<svg[^>]*\bwidth="\d+"[^>]*\bheight="\d+"/.test(mul859), "column mul SVG must have explicit width & height");
+  const divFlip = explainer.renderFractionSpotlightHtml(3, 4, "div", 2, 5, 2, false);
+  assert.ok(divFlip.includes('x="306" y="74" text-anchor="start"'), "balik! label must sit cleanly right of flip curve");
+  assert.ok(/<svg[^>]*\bwidth="\d+"[^>]*\bheight="\d+"/.test(divFlip), "div SVG must have explicit width & height");
+
+  const sqrt12M = explainer.renderSqrtSpotlightHtml(12000000, 0, true);
+  assertCleanSvg(sqrt12M, "sqrt 12000000");
+  assert.ok(countPrimitives(sqrt12M) <= 120, "Large sqrt exceeded SVG primitive budget");
+
+  // 4. Exponent laws on huge powers (`2^100 * 2^50 / 2^145 = 32`), division cancellation (`3^2 / 3^5`),
+  //    base rewrite (`4^2 * 2^3`), and power-of-power (`(2^3)^2`) all stay cleanly within SVG budget!
+  for (const payload of [
+    "chain|2|1:2:2:1,1:2:2:1|16",
+    "chain|3|1:3:2:1,-1:3:5:1|1/27",
+    "chain|2|1:4:2:2,1:2:3:1|128",
+    "powpow|2|3|2|64",
+    "chain|2|1:2:100:1,1:2:50:1,-1:2:145:1|32",
+  ]) {
+    const spec = explainer.parseExpLawPayload(payload);
+    assert.ok(spec, `failed to parse exp_laws payload: ${payload}`);
+    const res = explainer.computeExpLaws(spec);
+    for (let i = 0; i < res.steps.length; i++) {
+      const h = explainer.renderExpLawsSpotlightHtml(spec, i, false);
+      assertCleanSvg(h, `exp_laws ${payload} step ${i}`);
+      assert.ok(parseViewBoxWidth(h) <= 420, `exp_laws viewBox too wide for ${payload}`);
+      assert.ok(countPrimitives(h) <= 120, `exp_laws DOM budget exceeded for ${payload}`);
+    }
+    const all = explainer.renderExpLawsSpotlightHtml(spec, 0, true);
+    assertCleanSvg(all, `exp_laws ${payload} showAll`);
+    assert.ok(all.includes(spec.exactDisplay));
+  }
+
+  // 5. KABATAKU shortcut Spotlight renderers (rad_ops, log_laws, dec_bersusun, dist_factor,
+  //    fact_comb, nt_sengkedan, pct_visual) all satisfy explicit width/height + mobile viewBox <= 460px + bounded primitives!
+  const kabatakuChecks = [
+    [explainer.parseRadOpPayload("addsub|+|1|12|1|27|5√3"), explainer.renderRadOpSpotlightHtml, "rad addsub"],
+    [explainer.parseRadOpPayload("mul|1|8|1|2|4"), explainer.renderRadOpSpotlightHtml, "rad mul"],
+    [explainer.parseRadOpPayload("rat|6|1|3|2√3"), explainer.renderRadOpSpotlightHtml, "rad rationalize"],
+    [explainer.parseLogLawPayload("combine|log|+|4|25|2"), explainer.renderLogLawSpotlightHtml, "log combine"],
+    [explainer.parseLogLawPayload("power|ln|e|5|5"), explainer.renderLogLawSpotlightHtml, "log power"],
+    [explainer.parseDecOpPayload("dec|+|12.5|3.75|16.25"), explainer.renderDecOpSpotlightHtml, "dec add"],
+    [explainer.parseDecOpPayload("dec|*|2.4|1.5|3.6"), explainer.renderDecOpSpotlightHtml, "dec mul"],
+    [explainer.parseDistFactorPayload("dist|+|7|18|12|210"), explainer.renderDistFactorSpotlightHtml, "dist factor"],
+    [explainer.parseFactCombPayload("fact|ratio|7|5|42"), explainer.renderFactCombSpotlightHtml, "fact ratio 7!/5!"],
+    [explainer.parseFactCombPayload("fact|ratio|500|490|883789304000000000000000000"), explainer.renderFactCombSpotlightHtml, "fact extreme 500!/490!"],
+    [explainer.parseFactCombPayload("fact|ncr|10|3|120"), explainer.renderFactCombSpotlightHtml, "fact ncr(10,3)"],
+    [explainer.parseFactCombPayload("fact|npr|5|3|60"), explainer.renderFactCombSpotlightHtml, "fact npr(5,3)"],
+    [explainer.parseFactCombPayload("fact|single|5|120"), explainer.renderFactCombSpotlightHtml, "fact single 5!"],
+    [
+      explainer.parseSengkedanPayload("sengkedan|fpb|24|36|12|72|2,24,36,1;2,12,18,1;2,6,9,0;3,3,9,1;3,1,3,0"),
+      explainer.renderSengkedanSpotlightHtml,
+      "sengkedan gcd(24,36)",
+    ],
+    [
+      explainer.parseSengkedanPayload("sengkedan|kpk|12000000|9000000|3000000|36000000|2^6,12000000,9000000,1;2^2,187500,140625,0;3,46875,140625,1;3,15625,46875,0;5^6,15625,15625,1"),
+      explainer.renderSengkedanSpotlightHtml,
+      "sengkedan extreme 12M/9M",
+    ],
+    [explainer.parsePercentPayload("pct|of|25|800|200|200"), explainer.renderPercentSpotlightHtml, "pct of 25%*800"],
+    [explainer.parsePercentPayload("pct|discount|15|200|30|170"), explainer.renderPercentSpotlightHtml, "pct discount"],
+    [explainer.parsePercentPayload("pct|markup|10|150|15|165"), explainer.renderPercentSpotlightHtml, "pct markup"],
+    [explainer.parsePercentPayload("pct|of|150|800|1200|1200"), explainer.renderPercentSpotlightHtml, "pct over 100%"],
+    [
+      explainer.parseSeriesPayload("series|sum|i|1|5|5|i^2|55|1,1,1;2,4,5;3,9,14;4,16,30;5,25,55"),
+      explainer.renderSeriesSpotlightHtml,
+      "series sum 1..5",
+    ],
+    [
+      explainer.parseSeriesPayload("series|prod|k|1|5|5|k|120|1,1,1;2,2,2;3,6,6;4,24,24;5,120,120"),
+      explainer.renderSeriesSpotlightHtml,
+      "series prod 1..5",
+    ],
+    [
+      explainer.parseSeriesPayload("series|sum|i|1|100|100|i|5050|1,1,1;2,2,3;3,3,6;4,4,10;...;99,99,4950;100,100,5050"),
+      explainer.renderSeriesSpotlightHtml,
+      "series extreme 1..100",
+    ],
+  ];
+  for (const [spec, renderFn, label] of kabatakuChecks) {
+    assert.ok(spec, `failed to parse payload for ${label}`);
+    const h0 = renderFn(spec, 0, false);
+    const hAll = renderFn(spec, 0, true);
+    for (const h of [h0, hAll]) {
+      assertCleanSvg(h, label);
+      assert.ok(/<svg[^>]*\bxmlns="http:\/\/www\.w3\.org\/2000\/svg"/.test(h), `${label} missing xmlns`);
+      assert.ok(/<svg[^>]*\bwidth="\d+"[^>]*\bheight="\d+"/.test(h), `${label} missing explicit width/height`);
+      assert.ok(parseViewBoxWidth(h) <= 460, `${label} viewBox too wide (${parseViewBoxWidth(h)})`);
+      assert.ok(countPrimitives(h) <= 120, `${label} exceeded SVG primitive budget (${countPrimitives(h)})`);
+    }
+  }
+
+  // 5b. Calculus & Numerical visual stages (stationary_curve, limit_approach, newton_bounce, ode_rk4_field)
+  //     must carry xmlns + explicit width/height + bounded primitives + new visual polish elements!
+  const fakeKatex = (s) => `<span>${s}</span>`;
+  const stHtml = svgRenderers.renderIntegralVisualStage(
+    {
+      technique: "stationary_curve",
+      var: "x",
+      d1_latex: "3x^2 - 6x",
+      d2_latex: "6x - 6",
+      summary_latex: "x = 0, x = 2",
+      x_min: -1.5,
+      x_max: 3.5,
+      y_min: -3,
+      y_max: 4,
+      x_ticks: [-1, 0, 1, 2, 3],
+      y_ticks: [-2, 0, 2, 4],
+      curve_points: [
+        [-1, -2], [-0.5, 1.125], [0, 2], [0.5, 1.375], [1, 0], [1.5, -1.375], [2, -2], [2.5, -1.125], [3, 2],
+      ],
+      markers: [
+        { x: 0, y: 2, x_latex: "0", y_latex: "2", kind: "max", label: "Puncak (0, 2)", step_idx: 4 },
+        { x: 2, y: -2, x_latex: "2", y_latex: "-2", kind: "min", label: "Lembah (2, -2)", step_idx: 5 },
+      ],
+      conclude_step: 5,
+    },
+    fakeKatex,
+  );
+  assert.ok(stHtml.includes("↗ +") && stHtml.includes("↘ −"), "stationary_curve missing rising/falling interval badges");
+
+  const limHtml = svgRenderers.renderIntegralVisualStage(
+    {
+      technique: "limit_approach",
+      var: "x",
+      target_latex: "0",
+      body_latex: "\\frac{\\sin x}{x}",
+      result_latex: "1",
+      result_f64: 1,
+      target_f64: 0,
+      infinity_dir: 0,
+      is_hole: true,
+      x_min: -3,
+      x_max: 3,
+      y_min: -0.5,
+      y_max: 1.5,
+      x_ticks: [-2, 0, 2],
+      y_ticks: [0, 0.5, 1],
+      left_curve: [[-2, 0.45], [-1, 0.84], [-0.1, 0.998]],
+      right_curve: [[0.1, 0.998], [1, 0.84], [2, 0.45]],
+      left_probe_label: "x = -0.01 → 0.9999",
+      right_probe_label: "x = 0.01 → 0.9999",
+      conclude_step: 3,
+    },
+    fakeKatex,
+  );
+  assert.ok(limHtml.includes("<polygon") && limHtml.includes("L = 1"), "limit_approach missing arrowheads or L badge");
+
+  const nrHtml = svgRenderers.renderIntegralVisualStage(
+    {
+      technique: "newton_bounce",
+      var: "x",
+      f_latex: "\\cos(x) - x",
+      df_latex: "-\\sin(x) - 1",
+      x0: 0.5,
+      root_x: 0.739085,
+      summary_latex: "x \\approx 0.739085",
+      x_min: 0,
+      x_max: 1.2,
+      y_min: -0.6,
+      y_max: 1.0,
+      x_ticks: [0, 0.5, 1],
+      y_ticks: [-0.5, 0, 0.5, 1],
+      curve_points: [[0, 1], [0.5, 0.377], [0.739, 0], [1, -0.46]],
+      iterations: [
+        { iter: 1, step_idx: 2, x: 0.5, fx: 0.37758, x_next: 0.75522 },
+        { iter: 2, step_idx: 3, x: 0.75522, fx: -0.0271, x_next: 0.73914 },
+      ],
+      conclude_step: 4,
+    },
+    fakeKatex,
+  );
+  assert.ok(nrHtml.includes("nr-conv-row") && nrHtml.includes("<polygon"), "newton_bounce missing convergence strip or tangent arrows");
+
+  const odeHtml = svgRenderers.renderIntegralVisualStage(
+    {
+      technique: "ode_rk4_field",
+      rhs_latex: "-y",
+      x0: 0,
+      y0: 1,
+      x_end: 2,
+      y_end: 0.1353,
+      h: 0.5,
+      summary_latex: "y(2) \\approx 0.1353",
+      x_min: -0.2,
+      x_max: 2.2,
+      y_min: -0.2,
+      y_max: 1.2,
+      x_ticks: [0, 1, 2],
+      y_ticks: [0, 0.5, 1],
+      slope_field: [{ x: 0.5, y: 0.5, slope: -0.5 }, { x: 1.5, y: 0.5, slope: -0.5 }],
+      trajectory: [
+        { step_idx: 0, x: 0, y: 1 },
+        { step_idx: 1, x: 1, y: 0.3679 },
+        { step_idx: 2, x: 2, y: 0.1353 },
+      ],
+      conclude_step: 3,
+    },
+    fakeKatex,
+  );
+  assert.ok(odeHtml.includes("<polygon") && odeHtml.includes("y(2)"), "ode_rk4_field missing midpoint arrow or end badge");
+
+  for (const [h, name] of [
+    [stHtml, "stationary_curve"],
+    [limHtml, "limit_approach"],
+    [nrHtml, "newton_bounce"],
+    [odeHtml, "ode_rk4_field"],
+  ]) {
+    assertCleanSvg(h, name);
+    assert.ok(/<svg[^>]*\bxmlns="http:\/\/www\.w3\.org\/2000\/svg"/.test(h), `${name} missing xmlns for PNG export`);
+    assert.ok(/<svg[^>]*\bwidth="\d+"[^>]*\bheight="\d+"/.test(h), `${name} missing explicit width/height`);
+    assert.ok(parseViewBoxWidth(h) <= 460, `${name} viewBox too wide`);
+    assert.ok(countPrimitives(h) <= 200, `${name} exceeded SVG primitive budget`);
+  }
+
+  // 6. Legacy svgRenderers charts must ALSO declare explicit width & height (anti-WebKitGTK 0px collapse!)
+  const normSvg = svgRenderers.renderNormalDistSvg({
+    mean: 0,
+    std_dev: 1,
+    mode: "between",
+    x1: -1,
+    x2: 1,
+    z1: -1,
+    z2: 1,
+    probability: 0.6827,
+    percent: 68.27,
+    pdf_x1: 0.242,
+  });
+  const pieSvg = svgRenderers.renderPieChartSvg([
+    { label: "A", value: 30, color: "#0284c7" },
+    { label: "B", value: 70, color: "#f59e0b" },
+  ]);
+  for (const [s, name] of [
+    [normSvg, "normal dist"],
+    [pieSvg, "pie chart"],
+  ]) {
+    assertCleanSvg(s, name);
+    assert.ok(/<svg[^>]*\bwidth="\d+"[^>]*\bheight="\d+"/.test(s), `${name} missing explicit width/height`);
+  }
+});
+
+test("boardLayout: computeAutoTidyPositions eliminates all overlaps across 1, 2, and 3 columns and computeBoardBounds covers every rect", () => {
+  const blocks = Array.from({ length: 12 }, (_, i) => ({
+    id: `b${i}`,
+    x: (i % 3) * 0.4, // intentionally overlapping stack!
+    y: -(i % 4) * 0.3,
+    w: 2.4 + (i % 3) * 0.6,
+    h: 1.1 + (i % 2) * 0.5,
+  }));
+  const steps = [
+    { id: "s0", sourceBlockId: "b0", w: 6.2, h: 4.5 },
+    { id: "s1", sourceBlockId: "b1", w: 5.8, h: 3.9 },
+  ];
+  const widgets = [
+    { id: "w0", w: 6.0, h: 4.8 },
+    { id: "w1", w: 5.5, h: 4.2 },
+  ];
+
+  for (const cols of [1, 2, 3]) {
+    const res = boardLayout.computeAutoTidyPositions(blocks, steps, widgets, cols);
+    const rects = [
+      ...blocks.map((b) => ({ id: b.id, x: res.blocks[b.id].x, y: res.blocks[b.id].y, w: b.w, h: b.h })),
+      ...steps.map((s) => ({ id: s.id, x: res.steps[s.id].x, y: res.steps[s.id].y, w: s.w, h: s.h })),
+      ...widgets.map((w) => ({ id: w.id, x: res.widgets[w.id].x, y: res.widgets[w.id].y, w: w.w, h: w.h })),
+    ];
+
+    // Pairwise non-overlap invariant across ALL items!
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const a = rects[i];
+        const b = rects[j];
+        const sepX = a.x + a.w <= b.x + 1e-6 || b.x + b.w <= a.x + 1e-6;
+        const sepY = a.y - a.h >= b.y - 1e-6 || b.y - b.h >= a.y - 1e-6;
+        assert.ok(sepX || sepY, `Overlap detected in ${cols}-col layout between ${a.id} and ${b.id}`);
+      }
+    }
+
+    // Tight bounding box encloses every single item
+    const bounds = boardLayout.computeBoardBounds(rects);
+    assert.ok(bounds, `bounds must exist for ${cols}-col layout`);
+    for (const r of rects) {
+      assert.ok(r.x >= bounds.minX - 1e-6 && r.x + r.w <= bounds.maxX + 1e-6);
+      assert.ok(r.y - r.h >= bounds.minY - 1e-6 && r.y <= bounds.maxY + 1e-6);
+    }
+  }
+
+  // Regression guard: 2 short formula blocks + 1 tall step card + 2 wide widgets on desktop (3 cols)
+  // MUST place widgets strictly below the tall step card with zero overlap!
+  const tallStepRes = boardLayout.computeAutoTidyPositions(
+    [
+      { id: "op", x: 0, y: 0, w: 3.0, h: 1.9 },
+      { id: "ans", x: 0, y: -2.8, w: 3.1, h: 1.9 },
+    ],
+    [{ id: "step_frac", sourceBlockId: "op", w: 6.5, h: 5.4 }],
+    [
+      { id: "pie", w: 6.8, h: 7.0 },
+      { id: "ttest", w: 6.8, h: 7.0 },
+    ],
+    3,
+  );
+  const stepBottom = tallStepRes.steps["step_frac"].y - 5.4;
+  assert.ok(
+    tallStepRes.widgets["pie"].y <= stepBottom + 1e-6 && tallStepRes.widgets["ttest"].y <= stepBottom + 1e-6,
+    `Widgets overlapped tall step card: stepBottom=${stepBottom}, widgetY=${tallStepRes.widgets["ttest"].y}`,
+  );
+  assert.equal(boardLayout.computeBoardBounds([]), null);
+});
+
+test("boardTheme: all presets and extreme neon custom hexes guarantee high-contrast readable Light & Dark surfaces", () => {
+  const presets = ["neutral", "sakura", "sky", "sage", "lavender", "warm"];
+  const extremeHexes = ["#ff00aa", "#ffff00", "#00ff00", "#ff0000", "#000000", "#ffffff", "#f472b6"];
+
+  for (const mode of ["light", "dark"]) {
+    const inkHex = mode === "dark" ? "#f1f5f9" : "#0f172a";
+    for (const preset of presets) {
+      const pal = boardTheme.computeBoardPalette(preset, "#f472b6", mode, true);
+      const cr = boardTheme.wcagContrastRatio(pal.canvasBg, inkHex);
+      assert.ok(cr >= 10, `Preset ${preset} (${mode}) contrast too low: ${cr.toFixed(2)} (${pal.canvasBg})`);
+      assert.notEqual(pal.glowPrimary, "transparent");
+
+      const flat = boardTheme.computeBoardPalette(preset, "#f472b6", mode, false);
+      assert.equal(flat.glowPrimary, "transparent");
+    }
+
+    for (const hex of extremeHexes) {
+      const pal = boardTheme.computeBoardPalette("custom", hex, mode, true);
+      const cr = boardTheme.wcagContrastRatio(pal.canvasBg, inkHex);
+      assert.ok(cr >= 10, `Custom hex ${hex} (${mode}) contrast too low: ${cr.toFixed(2)} (${pal.canvasBg})`);
+
+      // Per-card smooth surface colors MUST ALSO maintain >= 9:1 contrast against card text!
+      const cardCol = boardTheme.computeCardColorStyle(hex, mode, true);
+      assert.ok(cardCol, `computeCardColorStyle failed for ${hex}`);
+      const cardCr = boardTheme.wcagContrastRatio(cardCol.baseHex, inkHex);
+      assert.ok(cardCr >= 9, `Card custom hex ${hex} (${mode}) contrast too low: ${cardCr.toFixed(2)} (${cardCol.baseHex})`);
+    }
+
+    for (const tag of ["cyan", "emerald", "amber", "rose", "violet"]) {
+      const cardCol = boardTheme.computeCardColorStyle(tag, mode, true);
+      assert.ok(cardCol && cardCol.background.includes("radial-gradient"), `Card preset ${tag} missing smooth lighting`);
+      const cardCr = boardTheme.wcagContrastRatio(cardCol.baseHex, inkHex);
+      assert.ok(cardCr >= 9, `Card preset ${tag} (${mode}) contrast too low: ${cardCr.toFixed(2)}`);
+    }
+  }
+
+  // Card evolution shape classification (atom -> op -> equation -> system -> function -> matrix -> answer -> note)
+  assert.equal(boardTheme.classifyCardShape({ expression: "360" }), "atom");
+  assert.equal(boardTheme.classifyCardShape({ expression: "360 + 2 * 5" }), "op");
+  assert.equal(boardTheme.classifyCardShape({ expression: "2x + 5 = 15" }), "equation");
+  assert.equal(boardTheme.classifyCardShape({ expression: "x + y = 5 ; x - y = 1" }, { is_system: true }), "system");
+  assert.equal(boardTheme.classifyCardShape({ expression: "x^3 - 3x^2 + 2" }, { status: "function_x" }), "function");
+  assert.equal(boardTheme.classifyCardShape({ expression: "\\begin{pmatrix}1 & 2 \\\\ 3 & 4\\end{pmatrix}" }, { is_matrix: true }), "matrix");
+  assert.equal(boardTheme.classifyCardShape({ expression: "42", is_answer: true }), "answer");
+  assert.equal(boardTheme.classifyCardShape({ expression: "Soal Budi", is_note: true }), "note");
+});
+
+test("methodCardAccent & branchCurve: inherits source color safely and computes clean Bezier ports", () => {
+  for (const mode of ["light", "dark"]) {
+    const surfaceBg = mode === "dark" ? "#141936" : "#ffffff";
+    for (const tag of [null, "rose", "emerald", "amber", "violet", "cyan", "#ff00aa", "#00ff88"]) {
+      const acc = boardTheme.computeMethodCardAccent(tag, mode);
+      assert.equal(acc.isCustom, tag !== null);
+      assert.ok(acc.headerTint.includes("linear-gradient"), "headerTint must be subtle gradient");
+      assert.ok(/^#[0-9a-f]{6}$/i.test(acc.beamColor), `beamColor must be hex: ${acc.beamColor}`);
+      const titleCr = boardTheme.wcagContrastRatio(acc.titleColor, surfaceBg);
+      assert.ok(titleCr >= 4.5, `Method card title contrast too low (${tag}, ${mode}): ${titleCr.toFixed(2)}`);
+    }
+  }
+
+  // Vertical layout (method card below source card)
+  const vCurve = boardLayout.computeBranchCurve(
+    { x: 100, y: 80, w: 200, h: 90 },
+    { x: 140, y: 260, w: 320, h: 200 },
+  );
+  assert.equal(vCurve.orientation, "vertical");
+  assert.equal(vCurve.y1, 170);
+  assert.equal(vCurve.y2, 260);
+  assert.ok(vCurve.midY > 170 && vCurve.midY < 260, "vertical midpoint must lie between cards");
+
+  // Horizontal layout (method card to the right of source card)
+  const hCurve = boardLayout.computeBranchCurve(
+    { x: 50, y: 120, w: 180, h: 90 },
+    { x: 360, y: 110, w: 300, h: 210 },
+  );
+  assert.equal(hCurve.orientation, "horizontal");
+  assert.equal(hCurve.x1, 230);
+  assert.equal(hCurve.x2, 360);
+  assert.ok(hCurve.midX > 230 && hCurve.midX < 360, "horizontal midpoint must lie between cards");
+});
+
+test.after(() => {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});

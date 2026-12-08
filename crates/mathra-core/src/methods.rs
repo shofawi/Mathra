@@ -15,15 +15,20 @@ use crate::equation::{EquationOutcome, is_equation_str, solve_equation_str};
 use crate::error::MathError;
 use crate::exact::ExactValue;
 use crate::expr::{
-    AngleUnit, BinaryOp, Expr, current_angle_unit, extract_integer_binary_pair,
-    has_unfilled_placeholder, parse_expr, sanitize_latex_decorations, split_top_level_equation,
-    try_eval_exact_special_call,
+    AngleUnit, BinaryOp, ExponentLawPattern, Expr, FactCombPattern, LogLawPattern, PercentOpKind,
+    RadicalOpPattern, current_angle_unit, extract_common_factor_dist, extract_decimal_binary_pair,
+    extract_exponent_law, extract_fact_comb, extract_fraction_binary_pair,
+    extract_integer_binary_pair, extract_log_law, extract_percent_op, extract_radical_op,
+    extract_series_expand, has_unfilled_placeholder, parse_expr, sanitize_latex_decorations,
+    split_top_level_equation, try_eval_exact_special_call,
 };
 use crate::inequality::{InequalityVisualTrace, generate_inequality_steps, is_inequality_str};
 use crate::linalg::{
     generate_eigen_steps, generate_gram_schmidt_steps, generate_lu_steps, generate_svd_steps,
 };
-use crate::number_theory::{generate_egcd_steps, generate_prime_factor_steps};
+use crate::number_theory::{
+    generate_egcd_steps, generate_prime_factor_steps, prime_factorize_u64,
+};
 use crate::ode_num::{generate_newton_raphson_steps, generate_ode_rk4_steps, is_ode_str};
 use crate::steps::{
     ColumnMulTrace, LinearSolution, LinearStep, LinearStepKind, PorogapitTrace,
@@ -217,6 +222,8 @@ pub enum AlgebraVisualTrace {
         frames: Vec<KabatakuFrame>,
         final_latex: String,
         conclude_step: usize,
+        #[serde(default)]
+        is_exact: bool,
     },
     FactorTree {
         n_str: String,
@@ -582,8 +589,129 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
         });
     }
 
+    // 3b. Integer addition & subtraction (`a + b`, `a - b`) -> Bersusun Simpanan / Pinjam-Coret SVG.
+    if let Some((a_s, op @ (BinaryOp::Add | BinaryOp::Sub), b_s)) =
+        extract_integer_binary_pair(&cleaned)
+        && !a_s.starts_with('-')
+        && !b_s.starts_with('-')
+    {
+        if matches!(op, BinaryOp::Add) {
+            methods.push(MethodInfo {
+                id: "add_bersusun".into(),
+                title: "Penjumlahan Bersusun (SVG)".into(),
+                subtitle: "Simpanan per digit bertahap (Spotlight)".into(),
+            });
+        } else {
+            methods.push(MethodInfo {
+                id: "sub_bersusun".into(),
+                title: "Pengurangan Bersusun (SVG)".into(),
+                subtitle: "Pinjam-coret berantai per digit (Spotlight)".into(),
+            });
+        }
+    }
+
+    // 3c. Fraction binary operations (`2/3 + 1/4`, `5/6 - 1/3`, `2/3 * 3/4`, `(3/4)/(2/5)`).
+    if extract_fraction_binary_pair(&cleaned).is_some() {
+        methods.push(MethodInfo {
+            id: "frac_visual_op".into(),
+            title: "Operasi Pecahan Visual (SVG)".into(),
+            subtitle: "Batang KPK, grid luas, & balik-kali (Spotlight)".into(),
+        });
+    }
+
+    // 3d. Exponent laws (`2^2 * 2^3`, `2^5 / 2^2`, `(2^3)^2`, `4^2 * 2^3`, `2^10 * 2^5 / 2^12`).
+    if extract_exponent_law(&cleaned).is_some() {
+        methods.push(MethodInfo {
+            id: "exp_laws".into(),
+            title: "Sifat Pangkat / Eksponen (SVG)".into(),
+            subtitle: "Gabungkan pangkat basis sama sebelum dihitung (Spotlight)".into(),
+        });
+    }
+
+    // 3e. Radical arithmetic & rationalization (`sqrt(12) + sqrt(27)`, `6 / sqrt(3)`, `sqrt(8) * sqrt(2)`).
+    if extract_radical_op(&cleaned).is_some() {
+        methods.push(MethodInfo {
+            id: "rad_ops".into(),
+            title: "Operasi & Rasionalisasi Akar (SVG)".into(),
+            subtitle: "Samakan bentuk akar atau rasionalkan penyebut (Spotlight)".into(),
+        });
+    }
+
+    // 3f. Logarithm laws (`log(4) + log(25)`, `log(200) - log(2)`, `ln(e^5)`).
+    if extract_log_law(&cleaned).is_some() {
+        methods.push(MethodInfo {
+            id: "log_laws".into(),
+            title: "Sifat Logaritma (SVG)".into(),
+            subtitle: "Gabungkan argumen logaritma sebelum dievaluasi (Spotlight)".into(),
+        });
+    }
+
+    // 3g. Decimal column arithmetic (`12.5 + 3.75`, `10.2 - 4.85`, `2.4 * 1.5`).
+    if extract_decimal_binary_pair(&cleaned).is_some() {
+        methods.push(MethodInfo {
+            id: "dec_bersusun".into(),
+            title: "Operasi Desimal Bersusun (SVG)".into(),
+            subtitle: "Luruskan koma atau geser posisi desimal (Spotlight)".into(),
+        });
+    }
+
+    // 3h. Common-factor distributive shortcut (`7 * 18 + 7 * 12 = 7 * (18 + 12)`).
+    if extract_common_factor_dist(&cleaned).is_some() {
+        methods.push(MethodInfo {
+            id: "dist_factor".into(),
+            title: "Faktor Persekutuan / Distributif Balik (SVG)".into(),
+            subtitle: "Tarik faktor sama keluar kurung agar ringan dihitung (Spotlight)".into(),
+        });
+    }
+
+    // 3i. Factorial cancellation & combinatorics (`7! / 5!`, `ncr(10, 3)`, `npr(5, 3)`, `5!`).
+    if extract_fact_comb(&cleaned).is_some() {
+        methods.push(MethodInfo {
+            id: "fact_comb".into(),
+            title: "Coret Faktorial & Kombinatorika (SVG)".into(),
+            subtitle: "Urai faktorial dan coret faktor yang sama (Spotlight)".into(),
+        });
+    }
+
+    // 3j. Visual percentage & discount/tax proportion bar (`25% * 800`, `200 * (1 - 15%)`, `150 * (1 + 10%)`).
+    if extract_percent_op(&cleaned).is_some() {
+        methods.push(MethodInfo {
+            id: "pct_visual".into(),
+            title: "Persentase & Diskon Visual (SVG)".into(),
+            subtitle: "Batang proporsi 100% untuk persen, diskon, dan pajak (Spotlight)".into(),
+        });
+    }
+
+    // 3k. Finite Sigma & Product Series expansion (`\sum_{i=1}^{5} i^2`, `\prod_{k=1}^{5} k`).
+    if let Some(ser) = extract_series_expand(&cleaned, env) {
+        methods.push(MethodInfo {
+            id: "series_expand".into(),
+            title: if ser.is_product {
+                "Uraian Perkalian Produk Π (SVG)".into()
+            } else {
+                "Uraian Deret Sigma Σ (SVG)".into()
+            },
+            subtitle: "Jabarkan tiap suku indeks beserta akumulasi berjalan (Spotlight)".into(),
+        });
+    }
+
     // 4. Matrix, Trig Visual, or general compound expression.
     if let Ok(ast) = parse_expr(&cleaned) {
+        // Direct square root of positive integer `sqrt(72)`, `\sqrt{144}` -> Visual Prime-Pair Simplification!
+        if let Expr::Call { name, args } = &ast
+            && name == "sqrt"
+            && args.len() == 1
+            && let Ok(ExactValue::Rational(r)) = args[0].eval(env)
+            && r.denominator().is_one()
+            && let Ok(n) = u64::try_from(r.numerator().clone())
+            && (2..=1_000_000_000).contains(&n)
+        {
+            methods.push(MethodInfo {
+                id: "sqrt_simplify".into(),
+                title: "Sederhanakan Akar Kuadrat (SVG)".into(),
+                subtitle: "Pasangkan faktor prima kembar & keluarkan (Spotlight)".into(),
+            });
+        }
         // Direct trig call `sin(θ)`, `cos(θ)`, `tan(θ)` -> Visual Unit Circle & Triangle Animation!
         if let Expr::Call { name, args } = &ast
             && matches!(name.as_str(), "sin" | "cos" | "tan")
@@ -667,18 +795,67 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
                         subtitle: "Uji Miller-Rabin & dekomposisi faktor prima".into(),
                     });
                 }
-                // `gcd(a, b)` or `egcd(a, b)` -> Extended Euclidean Algorithm (Bézout).
+                // `gcd(a, b)`, `egcd(a, b)`, `lcm(a, b)` -> Tabel Sengkedan FPB/KPK (+ Euclid for gcd/egcd).
                 if let Expr::Call { name, args } = &ast
-                    && matches!(name.as_str(), "gcd" | "egcd")
+                    && matches!(name.as_str(), "gcd" | "egcd" | "lcm")
                     && args.len() == 2
                 {
-                    methods.push(MethodInfo {
-                        id: "nt_egcd".into(),
-                        title: "Algoritma Euclid diperluas (Bézout)".into(),
-                        subtitle: "Cari FPB serta koefisien ax + by = FPB".into(),
-                    });
+                    let pos_pair = match (args[0].eval(env), args[1].eval(env)) {
+                        (
+                            Ok(ExactValue::Rational(ra)),
+                            Ok(ExactValue::Rational(rb)),
+                        ) if ra.denominator().is_one() && rb.denominator().is_one() => {
+                            match (
+                                u64::try_from(ra.numerator().clone()),
+                                u64::try_from(rb.numerator().clone()),
+                            ) {
+                                (Ok(a), Ok(b))
+                                    if (1..=1_000_000_000_000).contains(&a)
+                                        && (1..=1_000_000_000_000).contains(&b) =>
+                                {
+                                    Some((a, b))
+                                }
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    };
+                    if pos_pair.is_some() {
+                        methods.push(MethodInfo {
+                            id: "nt_sengkedan".into(),
+                            title: if name == "lcm" {
+                                "Tabel Sengkedan KPK & FPB (SVG)".into()
+                            } else {
+                                "Tabel Sengkedan FPB & KPK (SVG)".into()
+                            },
+                            subtitle: "Bagi serentak dengan prima untuk cari FPB dan KPK (Spotlight)"
+                                .into(),
+                        });
+                    }
+                    if matches!(name.as_str(), "gcd" | "egcd") {
+                        methods.push(MethodInfo {
+                            id: "nt_egcd".into(),
+                            title: "Algoritma Euclid diperluas (Bézout)".into(),
+                            subtitle: "Cari FPB serta koefisien ax + by = FPB".into(),
+                        });
+                    }
                 }
-                if methods.is_empty() && !matches!(ast, Expr::Literal(_) | Expr::Var(_)) {
+                let only_kabataku_shortcut = methods.len() == 1
+                    && matches!(
+                        methods[0].id.as_str(),
+                        "exp_laws"
+                            | "rad_ops"
+                            | "log_laws"
+                            | "dec_bersusun"
+                            | "dist_factor"
+                            | "fact_comb"
+                            | "pct_visual"
+                            | "nt_sengkedan"
+                            | "series_expand"
+                    );
+                if (methods.is_empty() || only_kabataku_shortcut)
+                    && !matches!(ast, Expr::Literal(_) | Expr::Var(_))
+                {
                     methods.push(MethodInfo {
                         id: "expr_kabataku".into(),
                         title: "Urutan Operasi (KABATAKU)".into(),
@@ -857,6 +1034,680 @@ pub fn generate_steps_by_method(
             })
         }
         "mul_distributive" => generate_mul_distributive_steps(&cleaned),
+        "add_bersusun" => {
+            let Some((a_s, BinaryOp::Add, b_s)) = extract_integer_binary_pair(&cleaned) else {
+                return Err(MathError::InvalidStepInput(
+                    "Penjumlahan bersusun memerlukan dua bilangan bulat".into(),
+                ));
+            };
+            let a = IBig::from_str(&a_s).map_err(|_| MathError::InvalidNumber(a_s.clone()))?;
+            let b = IBig::from_str(&b_s).map_err(|_| MathError::InvalidNumber(b_s.clone()))?;
+            let sum = (&a + &b).to_string();
+            Ok(MethodStepsOutput::StepsList {
+                method_title: "Penjumlahan Bersusun".into(),
+                summary_latex: sum.clone(),
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: "Susun sesuai nilai tempat (satuan lurus satuan)".into(),
+                        left_latex: format!("{a_s} + {b_s}"),
+                        right_latex: sum.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: "Hasil akhir penjumlahan bersusun".into(),
+                        left_latex: sum.clone(),
+                        right_latex: sum,
+                    },
+                ],
+            })
+        }
+        "sub_bersusun" => {
+            let Some((a_s, BinaryOp::Sub, b_s)) = extract_integer_binary_pair(&cleaned) else {
+                return Err(MathError::InvalidStepInput(
+                    "Pengurangan bersusun memerlukan dua bilangan bulat".into(),
+                ));
+            };
+            let a = IBig::from_str(&a_s).map_err(|_| MathError::InvalidNumber(a_s.clone()))?;
+            let b = IBig::from_str(&b_s).map_err(|_| MathError::InvalidNumber(b_s.clone()))?;
+            let diff = (&a - &b).to_string();
+            Ok(MethodStepsOutput::StepsList {
+                method_title: "Pengurangan Bersusun".into(),
+                summary_latex: diff.clone(),
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: "Susun sesuai nilai tempat dan pinjam bila digit atas lebih kecil".into(),
+                        left_latex: format!("{a_s} - {b_s}"),
+                        right_latex: diff.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: "Hasil akhir pengurangan bersusun".into(),
+                        left_latex: diff.clone(),
+                        right_latex: diff,
+                    },
+                ],
+            })
+        }
+        "frac_visual_op" => {
+            let Some((n1, d1, op, n2, d2)) = extract_fraction_binary_pair(&cleaned) else {
+                return Err(MathError::InvalidStepInput(
+                    "Operasi pecahan visual memerlukan dua bilangan dengan minimal satu pecahan"
+                        .into(),
+                ));
+            };
+            let op_sym = match op {
+                BinaryOp::Add => "+",
+                BinaryOp::Sub => "-",
+                BinaryOp::Mul => "*",
+                BinaryOp::Div => "/",
+                _ => {
+                    return Err(MathError::InvalidStepInput(
+                        "Operator pecahan harus +, -, *, atau /".into(),
+                    ));
+                }
+            };
+            let a_r = RBig::from_parts_signed(n1.into(), d1.into());
+            let b_r = RBig::from_parts_signed(n2.into(), d2.into());
+            let res_r = match op {
+                BinaryOp::Add => a_r + b_r,
+                BinaryOp::Sub => a_r - b_r,
+                BinaryOp::Mul => a_r * b_r,
+                BinaryOp::Div => {
+                    if b_r.is_zero() {
+                        return Err(MathError::DivisionByZero);
+                    }
+                    a_r / b_r
+                }
+                _ => unreachable!(),
+            };
+            let res_val = ExactValue::Rational(res_r);
+            let summary_latex = res_val.to_latex();
+            Ok(MethodStepsOutput::StepsList {
+                method_title: "Operasi Pecahan Visual".into(),
+                summary_latex: summary_latex.clone(),
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: "Siapkan kedua pecahan untuk dioperasikan".into(),
+                        left_latex: format!("{n1}/{d1} {op_sym} {n2}/{d2}"),
+                        right_latex: summary_latex.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: "Hasil akhir dalam bentuk paling sederhana".into(),
+                        left_latex: summary_latex.clone(),
+                        right_latex: summary_latex,
+                    },
+                ],
+            })
+        }
+        "sqrt_simplify" => {
+            let ast = parse_expr(&cleaned)?;
+            let Expr::Call { name, args } = ast else {
+                return Err(MathError::InvalidStepInput(
+                    "Penyederhanaan akar memerlukan bentuk sqrt(n)".into(),
+                ));
+            };
+            if name != "sqrt" || args.len() != 1 {
+                return Err(MathError::InvalidStepInput(
+                    "Penyederhanaan akar memerlukan satu argumen bulat ≥ 2".into(),
+                ));
+            }
+            let ExactValue::Rational(r) = args[0].eval(env)? else {
+                return Err(MathError::InvalidStepInput(
+                    "Penyederhanaan akar memerlukan bilangan bulat positif ≥ 2".into(),
+                ));
+            };
+            if !r.denominator().is_one() {
+                return Err(MathError::InvalidStepInput(
+                    "Penyederhanaan akar memerlukan bilangan bulat positif ≥ 2".into(),
+                ));
+            }
+            let n = u64::try_from(r.numerator().clone()).map_err(|_| {
+                MathError::InvalidStepInput("Bilangan di dalam akar harus bulat positif ≥ 2".into())
+            })?;
+            if !(2..=1_000_000_000).contains(&n) {
+                return Err(MathError::InvalidStepInput(
+                    "Bilangan di dalam akar harus di antara 2 sampai 1.000.000.000".into(),
+                ));
+            }
+            let exact_root = ExactValue::from_int(n).checked_sqrt()?;
+            let summary_latex = exact_root.to_latex();
+            Ok(MethodStepsOutput::StepsList {
+                method_title: "Sederhanakan Akar Kuadrat".into(),
+                summary_latex: summary_latex.clone(),
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: "Faktorkan bilangan di dalam akar menjadi faktor prima".into(),
+                        left_latex: format!("sqrt({n})"),
+                        right_latex: summary_latex.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: "Hasil penyederhanaan akar kuadrat".into(),
+                        left_latex: summary_latex.clone(),
+                        right_latex: summary_latex,
+                    },
+                ],
+            })
+        }
+        "exp_laws" => {
+            let Some(pat) = extract_exponent_law(&cleaned) else {
+                return Err(MathError::InvalidStepInput(
+                    "Sifat pangkat memerlukan operasi pangkat dengan basis sama (misal 2^2 * 2^3)"
+                        .into(),
+                ));
+            };
+            let (root, total_exp, payload) = match &pat {
+                ExponentLawPattern::PowerOfPower {
+                    base,
+                    inner_exp,
+                    outer_exp,
+                } => (
+                    *base,
+                    inner_exp.saturating_mul(*outer_exp),
+                    format!("powpow|{base}|{inner_exp}|{outer_exp}"),
+                ),
+                ExponentLawPattern::Chain { root_base, terms } => {
+                    let sum_e: i64 = terms
+                        .iter()
+                        .map(|t| (t.sign as i64) * t.raw_exp * t.base_pow_k)
+                        .sum();
+                    let enc_terms = terms
+                        .iter()
+                        .map(|t| format!("{}:{}:{}:{}", t.sign, t.raw_base, t.raw_exp, t.base_pow_k))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    (*root_base, sum_e, format!("chain|{root_base}|{enc_terms}"))
+                }
+            };
+            // Compute exact simplified result directly from `root^total_exp` so even `2^100 * 2^50 / 2^145 = 2^5 = 32`
+            // avoids huge intermediate evaluation AND stays 100% exact!
+            let (summary_latex, exact_display) = if total_exp.abs() <= 64 {
+                let exact_v = ExactValue::from_int(root).checked_pow(&ExactValue::from_int(total_exp))?;
+                (exact_v.to_latex(), exact_v.to_string())
+            } else {
+                let tex = format!("{root}^{{{total_exp}}}");
+                let disp = format!("{root}^{total_exp}");
+                (tex, disp)
+            };
+            Ok(MethodStepsOutput::StepsList {
+                method_title: "Sifat Pangkat / Eksponen".into(),
+                summary_latex: summary_latex.clone(),
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: "Identifikasi basis sama dan gabungkan pangkatnya terlebih dahulu".into(),
+                        left_latex: format!("{payload}|{exact_display}"),
+                        right_latex: summary_latex.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: "Hasil akhir penyederhanaan pangkat".into(),
+                        left_latex: summary_latex.clone(),
+                        right_latex: summary_latex,
+                    },
+                ],
+            })
+        }
+        "rad_ops" => {
+            let Some(pat) = extract_radical_op(&cleaned) else {
+                return Err(MathError::InvalidStepInput(
+                    "Operasi akar memerlukan bentuk seperti sqrt(12) + sqrt(27) atau 6 / sqrt(3)"
+                        .into(),
+                ));
+            };
+            let ast = parse_expr(&cleaned)?;
+            let val = ast.eval(env)?;
+            let summary_latex = val.to_latex();
+            let exact_display = val.to_string();
+            let payload = match pat {
+                RadicalOpPattern::AddSub { op, c1, r1, c2, r2 } => {
+                    let sym = if matches!(op, BinaryOp::Add) { "+" } else { "-" };
+                    format!("addsub|{sym}|{c1}|{r1}|{c2}|{r2}|{exact_display}")
+                }
+                RadicalOpPattern::Mul { c1, r1, c2, r2 } => {
+                    format!("mul|{c1}|{r1}|{c2}|{r2}|{exact_display}")
+                }
+                RadicalOpPattern::Rationalize {
+                    num,
+                    den_coeff,
+                    den_rad,
+                } => format!("rat|{num}|{den_coeff}|{den_rad}|{exact_display}"),
+            };
+            Ok(MethodStepsOutput::StepsList {
+                method_title: "Operasi & Rasionalisasi Akar".into(),
+                summary_latex: summary_latex.clone(),
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: "Sederhanakan akar terlebih dahulu sebelum digabungkan".into(),
+                        left_latex: payload,
+                        right_latex: summary_latex.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: "Hasil akhir bentuk akar sederhana".into(),
+                        left_latex: summary_latex.clone(),
+                        right_latex: summary_latex,
+                    },
+                ],
+            })
+        }
+        "log_laws" => {
+            let Some(pat) = extract_log_law(&cleaned) else {
+                return Err(MathError::InvalidStepInput(
+                    "Sifat logaritma memerlukan bentuk seperti log(4) + log(25) atau ln(e^5)".into(),
+                ));
+            };
+            // Combine argument FIRST so `log(4) + log(25) -> log(100) = 2` is 100% exact without float drift!
+            let combined_expr_str = match &pat {
+                LogLawPattern::Combine { func, op, a, b } => {
+                    if matches!(op, BinaryOp::Add) {
+                        format!("{func}({a} * {b})")
+                    } else {
+                        format!("{func}({a} / {b})")
+                    }
+                }
+                LogLawPattern::Power {
+                    func,
+                    base_label,
+                    exp,
+                } => format!("({exp}) * {func}({base_label})"),
+            };
+            let val = parse_expr(&combined_expr_str)?.eval(env)?;
+            let summary_latex = val.to_latex();
+            let exact_display = val.to_string();
+            let payload = match pat {
+                LogLawPattern::Combine { func, op, a, b } => {
+                    let sym = if matches!(op, BinaryOp::Add) { "+" } else { "-" };
+                    format!("combine|{func}|{sym}|{a}|{b}|{exact_display}")
+                }
+                LogLawPattern::Power {
+                    func,
+                    base_label,
+                    exp,
+                } => format!("power|{func}|{base_label}|{exp}|{exact_display}"),
+            };
+            Ok(MethodStepsOutput::StepsList {
+                method_title: "Sifat Logaritma".into(),
+                summary_latex: summary_latex.clone(),
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: "Gabungkan logaritma memakai sifat dasar sebelum dihitung"
+                            .into(),
+                        left_latex: payload,
+                        right_latex: summary_latex.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: "Hasil akhir penyederhanaan logaritma".into(),
+                        left_latex: summary_latex.clone(),
+                        right_latex: summary_latex,
+                    },
+                ],
+            })
+        }
+        "dec_bersusun" => {
+            let Some((a_s, op, b_s)) = extract_decimal_binary_pair(&cleaned) else {
+                return Err(MathError::InvalidStepInput(
+                    "Operasi desimal bersusun memerlukan dua bilangan desimal/bulat dengan koma"
+                        .into(),
+                ));
+            };
+            let ast = parse_expr(&cleaned)?;
+            let val = ast.eval(env)?;
+            let summary_latex = val.to_latex();
+            let op_sym = match op {
+                BinaryOp::Add => "+",
+                BinaryOp::Sub => "-",
+                BinaryOp::Mul => "*",
+                _ => unreachable!(),
+            };
+            // Format exact clean decimal result using f64-safe string from RBig!
+            let dec_disp = match &val {
+                ExactValue::Rational(r) => crate::units::rbig_to_clean_string_pub(r),
+                _ => val.to_string(),
+            };
+            Ok(MethodStepsOutput::StepsList {
+                method_title: "Operasi Desimal Bersusun".into(),
+                summary_latex: summary_latex.clone(),
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: "Sejajarkan koma desimal (tambah/kurang) atau hitung jumlah desimal (kali)".into(),
+                        left_latex: format!("dec|{op_sym}|{a_s}|{b_s}|{dec_disp}"),
+                        right_latex: dec_disp.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: "Hasil akhir operasi desimal".into(),
+                        left_latex: dec_disp.clone(),
+                        right_latex: dec_disp,
+                    },
+                ],
+            })
+        }
+        "dist_factor" => {
+            let Some((k, x, op, y)) = extract_common_factor_dist(&cleaned) else {
+                return Err(MathError::InvalidStepInput(
+                    "Faktor persekutuan memerlukan bentuk seperti 7 * 18 + 7 * 12".into(),
+                ));
+            };
+            let op_sym = if matches!(op, BinaryOp::Add) { "+" } else { "-" };
+            let inner = if matches!(op, BinaryOp::Add) {
+                x.saturating_add(y)
+            } else {
+                x.saturating_sub(y)
+            };
+            let total = (IBig::from(k) * IBig::from(inner)).to_string();
+            Ok(MethodStepsOutput::StepsList {
+                method_title: "Faktor Persekutuan (Distributif Balik)".into(),
+                summary_latex: total.clone(),
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: "Keluarkan faktor yang sama ke depan kurung".into(),
+                        left_latex: format!("dist|{op_sym}|{k}|{x}|{y}|{total}"),
+                        right_latex: total.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: "Hasil akhir distributif balik".into(),
+                        left_latex: total.clone(),
+                        right_latex: total,
+                    },
+                ],
+            })
+        }
+        "fact_comb" => {
+            let Some(pat) = extract_fact_comb(&cleaned) else {
+                return Err(MathError::InvalidStepInput(
+                    "Coret faktorial memerlukan bentuk seperti 7! / 5!, ncr(10, 3), atau npr(5, 3)"
+                        .into(),
+                ));
+            };
+            let ast = parse_expr(&cleaned)?;
+            let val = ast.eval(env)?;
+            let exact_latex = val.to_latex();
+            let exact_plain = match &val {
+                ExactValue::Rational(r) if r.denominator().is_one() => r.numerator().to_string(),
+                ExactValue::Rational(r) => format!("{}/{}", r.numerator(), r.denominator()),
+                _ => val.to_string(),
+            };
+            let payload = match pat {
+                FactCombPattern::Ratio { n, k } => format!("fact|ratio|{n}|{k}|{exact_plain}"),
+                FactCombPattern::RatioTwo { n, a, b } => {
+                    format!("fact|ratio2|{n}|{a}|{b}|{exact_plain}")
+                }
+                FactCombPattern::Perm { n, r } => format!("fact|npr|{n}|{r}|{exact_plain}"),
+                FactCombPattern::Comb { n, r } => format!("fact|ncr|{n}|{r}|{exact_plain}"),
+                FactCombPattern::Single { n } => format!("fact|single|{n}|{exact_plain}"),
+            };
+            Ok(MethodStepsOutput::StepsList {
+                method_title: "Coret Faktorial & Kombinatorika".into(),
+                summary_latex: exact_latex.clone(),
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: "Urai faktorial pembilang lalu coret faktor yang sama".into(),
+                        left_latex: payload,
+                        right_latex: exact_latex.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: "Hasil akhir eksak".into(),
+                        left_latex: exact_latex.clone(),
+                        right_latex: exact_latex,
+                    },
+                ],
+            })
+        }
+        "pct_visual" => {
+            let Some(pat) = extract_percent_op(&cleaned) else {
+                return Err(MathError::InvalidStepInput(
+                    "Visual persen memerlukan bentuk seperti 25% * 800 atau 200 * (1 - 15%)".into(),
+                ));
+            };
+            let pct_ratio = &pat.pct / RBig::from(100);
+            let delta = &pat.base * &pct_ratio;
+            let final_r = match pat.kind {
+                PercentOpKind::Of => delta.clone(),
+                PercentOpKind::Discount => &pat.base - &delta,
+                PercentOpKind::Markup => &pat.base + &delta,
+            };
+            let mode = match pat.kind {
+                PercentOpKind::Of => "of",
+                PercentOpKind::Discount => "discount",
+                PercentOpKind::Markup => "markup",
+            };
+            let pct_s = crate::units::rbig_to_clean_string_pub(&pat.pct);
+            let base_s = crate::units::rbig_to_clean_string_pub(&pat.base);
+            let delta_s = crate::units::rbig_to_clean_string_pub(&delta);
+            let final_s = crate::units::rbig_to_clean_string_pub(&final_r);
+            let summary_latex = ExactValue::Rational(final_r).to_latex();
+            Ok(MethodStepsOutput::StepsList {
+                method_title: "Persentase & Diskon Visual".into(),
+                summary_latex,
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: "Bandingkan porsi persen terhadap nilai dasar 100%".into(),
+                        left_latex: format!("pct|{mode}|{pct_s}|{base_s}|{delta_s}|{final_s}"),
+                        right_latex: final_s.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: "Hasil akhir persentase".into(),
+                        left_latex: final_s.clone(),
+                        right_latex: final_s,
+                    },
+                ],
+            })
+        }
+        "nt_sengkedan" => {
+            let ast = parse_expr(&cleaned)?;
+            let Expr::Call { name, args } = ast else {
+                return Err(MathError::InvalidStepInput(
+                    "Tabel sengkedan memerlukan format gcd(a, b) atau lcm(a, b)".into(),
+                ));
+            };
+            if !matches!(name.as_str(), "gcd" | "egcd" | "lcm") || args.len() != 2 {
+                return Err(MathError::InvalidStepInput(
+                    "Tabel sengkedan memerlukan format gcd(a, b) atau lcm(a, b)".into(),
+                ));
+            }
+            let to_pos_u64 = |e: &Expr| -> Result<u64, MathError> {
+                if let ExactValue::Rational(r) = e.eval(env)?
+                    && r.denominator().is_one()
+                    && let Ok(n) = u64::try_from(r.numerator().clone())
+                    && (1..=1_000_000_000_000).contains(&n)
+                {
+                    return Ok(n);
+                }
+                Err(MathError::InvalidStepInput(
+                    "Tabel sengkedan memerlukan dua bilangan bulat positif (1..10^12)".into(),
+                ))
+            };
+            let a0 = to_pos_u64(&args[0])?;
+            let b0 = to_pos_u64(&args[1])?;
+            let mode = if name == "lcm" { "kpk" } else { "fpb" };
+
+            // Collect sorted unique prime factors of a0 and b0.
+            let mut primes: Vec<u64> = prime_factorize_u64(a0)
+                .into_iter()
+                .chain(prime_factorize_u64(b0))
+                .map(|(p, _)| p)
+                .collect();
+            primes.sort_unstable();
+            primes.dedup();
+
+            #[derive(Clone)]
+            struct RawRow {
+                prime: u64,
+                exp: u32,
+                cur_a: u64,
+                cur_b: u64,
+                shared: bool,
+            }
+            let mut cur_a = a0;
+            let mut cur_b = b0;
+            let mut raw_rows: Vec<RawRow> = Vec::new();
+            for p in primes {
+                while cur_a % p == 0 || cur_b % p == 0 {
+                    let div_a = cur_a % p == 0;
+                    let div_b = cur_b % p == 0;
+                    let shared = div_a && div_b;
+                    raw_rows.push(RawRow {
+                        prime: p,
+                        exp: 1,
+                        cur_a,
+                        cur_b,
+                        shared,
+                    });
+                    if div_a {
+                        cur_a /= p;
+                    }
+                    if div_b {
+                        cur_b /= p;
+                    }
+                }
+            }
+
+            // Compress consecutive identical (prime, shared) rows when raw_rows > 12 (anti-DOM-flood).
+            let rows: Vec<RawRow> = if raw_rows.len() > 12 {
+                let mut grouped: Vec<RawRow> = Vec::new();
+                for r in raw_rows {
+                    if let Some(last) = grouped.last_mut()
+                        && last.prime == r.prime
+                        && last.shared == r.shared
+                    {
+                        last.exp += r.exp;
+                    } else {
+                        grouped.push(r);
+                    }
+                }
+                grouped
+            } else {
+                raw_rows
+            };
+
+            let fpb = a0.gcd(b0);
+            let kpk = IBig::from(a0 / fpb) * IBig::from(b0);
+            let fpb_s = fpb.to_string();
+            let kpk_s = kpk.to_string();
+            let summary_latex = if mode == "kpk" {
+                kpk_s.clone()
+            } else {
+                fpb_s.clone()
+            };
+
+            let encoded_rows: Vec<String> = rows
+                .iter()
+                .map(|r| {
+                    let div_lbl = if r.exp == 1 {
+                        r.prime.to_string()
+                    } else {
+                        format!("{}^{}", r.prime, r.exp)
+                    };
+                    let sh = if r.shared { "1" } else { "0" };
+                    format!("{div_lbl},{},{},{sh}", r.cur_a, r.cur_b)
+                })
+                .collect();
+            let payload = format!(
+                "sengkedan|{mode}|{a0}|{b0}|{fpb_s}|{kpk_s}|{}",
+                encoded_rows.join(";")
+            );
+
+            Ok(MethodStepsOutput::StepsList {
+                method_title: if mode == "kpk" {
+                    "Tabel Sengkedan KPK & FPB".into()
+                } else {
+                    "Tabel Sengkedan FPB & KPK".into()
+                },
+                summary_latex: summary_latex.clone(),
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: "Bagi kedua bilangan dengan faktor prima hingga menjadi 1"
+                            .into(),
+                        left_latex: payload,
+                        right_latex: summary_latex.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: format!("FPB = {fpb_s}, KPK = {kpk_s}"),
+                        left_latex: summary_latex.clone(),
+                        right_latex: summary_latex,
+                    },
+                ],
+            })
+        }
+        "series_expand" => {
+            let Some(ser) = extract_series_expand(&cleaned, env) else {
+                return Err(MathError::InvalidStepInput(
+                    "Uraian deret memerlukan bentuk sigma (\\sum) atau produk (\\prod) berhingga"
+                        .into(),
+                ));
+            };
+            let kind_tag = if ser.is_product { "prod" } else { "sum" };
+            // Sanitize `|` / `;` / `,` in body_plain just in case.
+            let body_clean = ser
+                .body_plain
+                .replace('|', "/")
+                .replace(';', " ")
+                .replace(',', " ");
+            let encoded_terms: Vec<String> = ser
+                .terms
+                .iter()
+                .map(|t| {
+                    if t.is_ellipsis {
+                        "...".to_string()
+                    } else {
+                        format!("{},{},{}", t.index, t.value_str, t.running_str)
+                    }
+                })
+                .collect();
+            let payload = format!(
+                "series|{kind_tag}|{}|{}|{}|{}|{}|{}|{}",
+                ser.var,
+                ser.start,
+                ser.end,
+                ser.count,
+                body_clean,
+                ser.total_plain,
+                encoded_terms.join(";")
+            );
+            Ok(MethodStepsOutput::StepsList {
+                method_title: if ser.is_product {
+                    "Uraian Perkalian Produk (Π)".into()
+                } else {
+                    "Uraian Deret Sigma (Σ)".into()
+                },
+                summary_latex: ser.total_latex.clone(),
+                steps: vec![
+                    LinearStep {
+                        kind: LinearStepKind::Initial,
+                        description: format!(
+                            "Substitusikan {} = {} sampai {} ({} suku)",
+                            ser.var, ser.start, ser.end, ser.count
+                        ),
+                        left_latex: payload,
+                        right_latex: ser.total_latex.clone(),
+                    },
+                    LinearStep {
+                        kind: LinearStepKind::Conclude,
+                        description: "Hasil akhir deret".into(),
+                        left_latex: ser.total_latex.clone(),
+                        right_latex: ser.total_latex,
+                    },
+                ],
+            })
+        }
         "calc_diff1" => {
             let var = match parse_calculus_query(&cleaned) {
                 Some(CalculusQuery::Derivative { var, .. }) => var,
@@ -2197,10 +3048,15 @@ fn generate_kabataku_steps(
     }
 
     let final_latex = final_val.to_latex();
+    let is_exact = final_val.is_exact();
     let conclude_step = steps.len();
     steps.push(LinearStep {
         kind: LinearStepKind::Conclude,
-        description: "Hasil akhir eksak".into(),
+        description: if is_exact {
+            "Hasil akhir eksak".into()
+        } else {
+            "Hasil pendekatan (desimal)".into()
+        },
         left_latex: initial_expr_latex.clone(),
         right_latex: final_latex.clone(),
     });
@@ -2221,6 +3077,7 @@ fn generate_kabataku_steps(
             frames,
             final_latex,
             conclude_step,
+            is_exact,
         },
         steps,
     })
@@ -2771,5 +3628,283 @@ mod tests {
             let tv_tan90 = generate_steps_by_method("tan(90)", "trig_unit_circle", &env).unwrap();
             assert!(matches!(tv_tan90, MethodStepsOutput::TrigVisual { result_display, .. } if result_display == "tak terdefinisi"));
         });
+
+        // Column addition & subtraction (add_bersusun / sub_bersusun)
+        let add_m = available_methods("568 + 475", &env);
+        assert!(add_m.iter().any(|m| m.id == "add_bersusun"));
+        let add_out = generate_steps_by_method("568 + 475", "add_bersusun", &env).unwrap();
+        assert!(matches!(add_out, MethodStepsOutput::StepsList { ref summary_latex, .. } if summary_latex == "1043"));
+
+        let sub_m = available_methods("502 - 168", &env);
+        assert!(sub_m.iter().any(|m| m.id == "sub_bersusun"));
+        let sub_out = generate_steps_by_method("502 - 168", "sub_bersusun", &env).unwrap();
+        assert!(matches!(sub_out, MethodStepsOutput::StepsList { ref summary_latex, .. } if summary_latex == "334"));
+
+        let sub_neg = generate_steps_by_method("56 - 93", "sub_bersusun", &env).unwrap();
+        assert!(matches!(sub_neg, MethodStepsOutput::StepsList { ref summary_latex, .. } if summary_latex == "-37"));
+
+        // Fraction binary operations (`frac_visual_op`) + anti-collision with plain integers!
+        assert!(!add_m.iter().any(|m| m.id == "frac_visual_op"));
+        for (expr, expected_tex) in [
+            ("2/3 + 1/4", r"\frac{11}{12}"),
+            ("5/6 - 1/3", r"\frac{1}{2}"),
+            ("2/3 * 3/4", r"\frac{1}{2}"),
+            (r"\frac{3}{4} \div \frac{2}{5}", r"\frac{15}{8}"),
+            (r"\frac96\cdot\frac76", r"\frac{7}{4}"),
+            (r"\frac96\cdot\frac66", r"\frac{3}{2}"),
+            (r"\frac1{12} + \frac{11}{12}", "1"),
+            ("2 + 1/3", r"\frac{7}{3}"),
+        ] {
+            let ms = available_methods(expr, &env);
+            assert!(
+                ms.iter().any(|m| m.id == "frac_visual_op"),
+                "expected frac_visual_op for `{expr}`"
+            );
+            let out = generate_steps_by_method(expr, "frac_visual_op", &env).unwrap();
+            assert!(
+                matches!(out, MethodStepsOutput::StepsList { ref summary_latex, .. } if summary_latex == expected_tex),
+                "unexpected result for `{expr}`: {out:?}"
+            );
+        }
+
+        // Square root prime-pair simplification (`sqrt_simplify`)
+        for (expr, expected_tex) in [
+            ("sqrt(72)", r"6\sqrt{2}"),
+            (r"\sqrt{144}", "12"),
+            ("sqrt(30)", r"\sqrt{30}"),
+        ] {
+            let ms = available_methods(expr, &env);
+            assert!(
+                ms.iter().any(|m| m.id == "sqrt_simplify"),
+                "expected sqrt_simplify for `{expr}`"
+            );
+            let out = generate_steps_by_method(expr, "sqrt_simplify", &env).unwrap();
+            assert!(
+                matches!(out, MethodStepsOutput::StepsList { ref summary_latex, .. } if summary_latex == expected_tex),
+                "unexpected sqrt_simplify result for `{expr}`: {out:?}"
+            );
+        }
+
+        // Exponent laws (`exp_laws`) + coexistence with KABATAKU + anti-collision with plain `2 * 2`!
+        let plain_mul = available_methods("2 * 2", &env);
+        assert!(!plain_mul.iter().any(|m| m.id == "exp_laws"));
+
+        for (expr, expected_tex) in [
+            ("2^2 * 2^2", "16"),
+            (r"2^3 \cdot 2^4", "128"),
+            ("2^5 / 2^2", "8"),
+            (r"\frac{3^2}{3^5}", r"\frac{1}{27}"),
+            ("(2^3)^2", "64"),
+            ("4^2 * 2^3", "128"),
+            ("2^10 * 2^5 / 2^12", "8"),
+            ("2^100 * 2^50 / 2^145", "32"),
+        ] {
+            let ms = available_methods(expr, &env);
+            assert!(
+                ms.iter().any(|m| m.id == "exp_laws"),
+                "expected exp_laws for `{expr}`"
+            );
+            assert!(
+                ms.iter().any(|m| m.id == "expr_kabataku"),
+                "expected expr_kabataku coexistence for `{expr}`"
+            );
+            let out = generate_steps_by_method(expr, "exp_laws", &env).unwrap();
+            assert!(
+                matches!(out, MethodStepsOutput::StepsList { ref summary_latex, .. } if summary_latex == expected_tex),
+                "unexpected exp_laws result for `{expr}`: {out:?}"
+            );
+        }
+
+        // KABATAKU upgrades: rad_ops, log_laws, dec_bersusun, dist_factor (each coexisting with KABATAKU!)
+        for (expr, method_id, expected_tex) in [
+            ("sqrt(12) + sqrt(27)", "rad_ops", r"5\sqrt{3}"),
+            (r"\frac{6}{\sqrt3}", "rad_ops", r"2\sqrt{3}"),
+            ("sqrt(8) * sqrt(2)", "rad_ops", "4"),
+            ("log(4) + log(25)", "log_laws", "2"),
+            ("log(200) - log(2)", "log_laws", "2"),
+            ("ln(e^5)", "log_laws", "5"),
+            ("12.5 + 3.75", "dec_bersusun", r"\frac{65}{4}"),
+            ("10.2 - 4.85", "dec_bersusun", r"\frac{107}{20}"),
+            ("2.4 * 1.5", "dec_bersusun", r"\frac{18}{5}"),
+            ("7 * 18 + 7 * 12", "dist_factor", "210"),
+            (r"15 \cdot 43 - 15 \cdot 23", "dist_factor", "300"),
+        ] {
+            let ms = available_methods(expr, &env);
+            assert!(
+                ms.iter().any(|m| m.id == method_id),
+                "expected {method_id} for `{expr}`, got {ms:?}"
+            );
+            assert!(
+                ms.iter().any(|m| m.id == "expr_kabataku"),
+                "expected KABATAKU coexistence for `{expr}`"
+            );
+            let out = generate_steps_by_method(expr, method_id, &env).unwrap();
+            assert!(
+                matches!(out, MethodStepsOutput::StepsList { ref summary_latex, .. } if summary_latex == expected_tex),
+                "unexpected {method_id} result for `{expr}`: {out:?}"
+            );
+        }
+        // Anti-collision: plain fraction `1/2 + 1/4` MUST NOT trigger dec_bersusun!
+        assert!(!available_methods("1/2 + 1/4", &env).iter().any(|m| m.id == "dec_bersusun"));
+
+        // Exact log-identity in main evaluator (`log(200) - log(2) = 2` exact!)
+        let log_sub = crate::expr::parse_expr("log(200) - log(2)").unwrap().eval(&env).unwrap();
+        assert_eq!(log_sub, ExactValue::from_int(2));
+        assert!(log_sub.is_exact());
+        let log_add = crate::expr::parse_expr("log(4) + log(25)").unwrap().eval(&env).unwrap();
+        assert_eq!(log_add, ExactValue::from_int(2));
+        assert!(log_add.is_exact());
+
+        // Inexact KABATAKU (`log(4) + log(25)^2`) must format cleanly (<= 6 decimal places, no 32-digit noise!)
+        // and label conclusion honestly as `is_exact: false` ("Hasil pendekatan (desimal)").
+        let kab_dec = generate_steps_by_method("log(4) + log(25)^2", "expr_kabataku", &env).unwrap();
+        assert!(matches!(
+            kab_dec,
+            MethodStepsOutput::AlgebraVisual {
+                ref summary_latex,
+                visual: AlgebraVisualTrace::Kabataku { is_exact: false, .. },
+                ref steps,
+                ..
+            } if summary_latex == "2.556296"
+                && steps.last().is_some_and(|s| s.description.contains("pendekatan"))
+        ));
+
+        // Factorial cancellation & combinatorics (`fact_comb`) + postfix `!` + case-insensitive `nCr`/`nPr`
+        for (expr, expected_tex) in [
+            ("7! / 5!", "42"),
+            (r"\frac{7!}{5!}", "42"),
+            ("10! / (3! * 7!)", "120"),
+            ("ncr(10, 3)", "120"),
+            ("nCr(10, 3)", "120"),
+            ("npr(5, 3)", "60"),
+            ("nPr(5, 3)", "60"),
+            ("5!", "120"),
+            ("100! / 98!", "9900"),
+        ] {
+            let ms = available_methods(expr, &env);
+            assert!(
+                ms.iter().any(|m| m.id == "fact_comb"),
+                "expected fact_comb for `{expr}`, got {ms:?}"
+            );
+            assert!(
+                ms.iter().any(|m| m.id == "expr_kabataku"),
+                "expected KABATAKU coexistence for `{expr}`"
+            );
+            let out = generate_steps_by_method(expr, "fact_comb", &env).unwrap();
+            assert!(
+                matches!(out, MethodStepsOutput::StepsList { ref summary_latex, .. } if summary_latex == expected_tex),
+                "unexpected fact_comb result for `{expr}`: {out:?}"
+            );
+        }
+
+        // Indonesian Sengkedan Table (`nt_sengkedan`) for `gcd`, `FPB`, `lcm`, `KPK` + huge grouped compression
+        for (expr, expected_tex, expect_egcd) in [
+            ("gcd(24, 36)", "12", true),
+            ("FPB(24, 36)", "12", true),
+            ("lcm(12, 18)", "36", false),
+            ("KPK(12, 18)", "36", false),
+            ("gcd(7, 11)", "1", true),
+            ("gcd(12000000, 9000000)", "3000000", true),
+        ] {
+            let ms = available_methods(expr, &env);
+            assert!(
+                ms.iter().any(|m| m.id == "nt_sengkedan"),
+                "expected nt_sengkedan for `{expr}`, got {ms:?}"
+            );
+            assert_eq!(
+                ms.iter().any(|m| m.id == "nt_egcd"),
+                expect_egcd,
+                "unexpected nt_egcd presence for `{expr}`"
+            );
+            let out = generate_steps_by_method(expr, "nt_sengkedan", &env).unwrap();
+            let MethodStepsOutput::StepsList {
+                summary_latex,
+                steps,
+                ..
+            } = out
+            else {
+                panic!("expected StepsList for nt_sengkedan `{expr}`");
+            };
+            assert_eq!(summary_latex, expected_tex, "wrong summary for `{expr}`");
+            // Anti-DOM-flood check: grouped rows for huge `12000000, 9000000` must stay <= 12 rows!
+            let row_part = steps[0].left_latex.split('|').nth(6).unwrap_or("");
+            let row_count = if row_part.is_empty() {
+                0
+            } else {
+                row_part.split(';').count()
+            };
+            assert!(
+                row_count <= 12,
+                "sengkedan exceeded 12 rows ({row_count}) for `{expr}`"
+            );
+        }
+
+        // Visual percentage & discount/tax (`pct_visual`) + anti-collision against plain `25/100 * 800`
+        for (expr, expected_tex) in [
+            ("25% * 800", "200"),
+            (r"25\% \cdot 800", "200"),
+            ("200 * (1 - 15%)", "170"),
+            ("200 - 15% * 200", "170"),
+            ("150 * (1 + 10%)", "165"),
+            ("150 + 10% * 150", "165"),
+            ("12.5% * 400", "50"),
+        ] {
+            let ms = available_methods(expr, &env);
+            assert!(
+                ms.iter().any(|m| m.id == "pct_visual"),
+                "expected pct_visual for `{expr}`, got {ms:?}"
+            );
+            assert!(
+                !ms.iter().any(|m| m.id == "frac_visual_op"),
+                "pct_visual `{expr}` must NOT collide with frac_visual_op!"
+            );
+            assert!(
+                ms.iter().any(|m| m.id == "expr_kabataku"),
+                "expected KABATAKU coexistence for `{expr}`"
+            );
+            let out = generate_steps_by_method(expr, "pct_visual", &env).unwrap();
+            assert!(
+                matches!(out, MethodStepsOutput::StepsList { ref summary_latex, .. } if summary_latex == expected_tex),
+                "unexpected pct_visual result for `{expr}`: {out:?}"
+            );
+        }
+        assert!(
+            !available_methods("25/100 * 800", &env)
+                .iter()
+                .any(|m| m.id == "pct_visual")
+        );
+
+        // Finite Sigma & Product Series expansion (`series_expand`) + compression for 100 terms
+        for (expr, expected_tex, expect_ellipsis) in [
+            (r"\sum_{i=1}^{5} i^2", "55", false),
+            (r"\prod_{k=1}^{5} k", "120", false),
+            (r"\sum_{i=1}^{100} i", "5050", true),
+        ] {
+            let ms = available_methods(expr, &env);
+            assert!(
+                ms.iter().any(|m| m.id == "series_expand"),
+                "expected series_expand for `{expr}`, got {ms:?}"
+            );
+            assert!(
+                ms.iter().any(|m| m.id == "expr_kabataku"),
+                "expected KABATAKU coexistence for `{expr}`"
+            );
+            let out = generate_steps_by_method(expr, "series_expand", &env).unwrap();
+            let MethodStepsOutput::StepsList {
+                summary_latex,
+                steps,
+                ..
+            } = out
+            else {
+                panic!("expected StepsList for series_expand `{expr}`");
+            };
+            assert_eq!(summary_latex, expected_tex);
+            let payload = &steps[0].left_latex;
+            assert_eq!(
+                payload.contains(";...;"),
+                expect_ellipsis,
+                "ellipsis compression mismatch for `{expr}`: {payload}"
+            );
+        }
     }
 }

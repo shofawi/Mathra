@@ -14,6 +14,7 @@ pub mod plotter;
 pub mod stats;
 pub mod steps;
 pub mod system;
+pub mod units;
 
 pub use board::{BoardHistory, BoardState, MathBlock, SCHEMA_VERSION};
 pub use calculus::{
@@ -55,8 +56,9 @@ pub use plotter::{
     find_roots, heckbert_nice_num, sample_curve_f64, sample_curves_batch_f32,
 };
 pub use stats::{
-    HistogramBin, QuartileMethod, RegressionResult, StatsSummary, WelfordStats, build_histogram,
-    linear_regression, polynomial_regression, summarize, summarize_with_method, welford_stats,
+    HistogramBin, NormalProbResult, QuartileMethod, RegressionResult, StatsSummary, WelfordStats,
+    build_histogram, compute_normal_probability, linear_regression, polynomial_regression,
+    summarize, summarize_with_method, welford_stats,
 };
 pub use steps::{
     ColumnMulTrace, LinearEquationTrace, LinearSolution, LinearStep, LinearStepKind,
@@ -64,3 +66,7 @@ pub use steps::{
     generate_porogapit, solve_linear_equation,
 };
 pub use system::{SystemSolution, is_system_str, solve_system_str, split_system_equations};
+pub use units::{
+    DimVec, UNIT_SPECS, UnitEvalOutcome, UnitSpec, attach_unit_to_expr, eval_unit_expr_str,
+    eval_unit_expr_with_target, is_unit_expr_str, lookup_unit,
+};
