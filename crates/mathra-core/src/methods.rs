@@ -33,6 +33,10 @@ use crate::human_methods::{
     is_horner_query, is_pascal_binomial_query, is_sequence_query_str, is_truth_table_str,
 };
 use crate::inequality::{InequalityVisualTrace, generate_inequality_steps, is_inequality_str};
+use crate::junior_high::{
+    eval_circle_similarity_str, eval_geo_transform_str, eval_venn_str,
+    is_circle_similarity_expr_str, is_geo_transform_expr_str, is_venn_expr_str,
+};
 use crate::linalg::{
     generate_eigen_steps, generate_gram_schmidt_steps, generate_lu_steps, generate_svd_steps,
 };
@@ -409,6 +413,27 @@ pub enum MethodStepsOutput {
 pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -> Vec<MethodInfo> {
     if has_unfilled_placeholder(expression) {
         return Vec::new();
+    }
+    if is_venn_expr_str(expression) {
+        return vec![MethodInfo {
+            id: "smp_venn".into(),
+            title: "Himpunan & Diagram Venn (SMP)".into(),
+            subtitle: "Irisan, gabungan, selisih, komplemen, dan aturan inklusi-eksklusi".into(),
+        }];
+    }
+    if is_geo_transform_expr_str(expression) {
+        return vec![MethodInfo {
+            id: "smp_geo_transform".into(),
+            title: "Transformasi Geometri 2D (Kartesius)".into(),
+            subtitle: "Translasi, refleksi, rotasi, dan dilatasi dengan grafik titik asal-bayangan".into(),
+        }];
+    }
+    if is_circle_similarity_expr_str(expression) {
+        return vec![MethodInfo {
+            id: "smp_circle_similarity".into(),
+            title: "Sudut Lingkaran & Kesebangunan (SMP)".into(),
+            subtitle: "Teorema sudut pusat-keliling dan perbandingan sisi/luas segitiga sebangun".into(),
+        }];
     }
     if is_ratio_scale_expr_str(expression) {
         return vec![MethodInfo {
@@ -1071,6 +1096,35 @@ pub fn generate_steps_by_method(
                 summary_latex: res.summary_latex,
                 visual: res.visual,
                 steps: res.steps,
+            })
+        }
+        "smp_venn" => {
+            let (_, method_title, _, _, summary_latex, visual, steps) = eval_venn_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title,
+                summary_latex,
+                visual: HumanVisualTrace::VennDiagram(visual),
+                steps,
+            })
+        }
+        "smp_geo_transform" => {
+            let (_, method_title, _, _, summary_latex, visual, steps) =
+                eval_geo_transform_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title,
+                summary_latex,
+                visual: HumanVisualTrace::GeoTransform(visual),
+                steps,
+            })
+        }
+        "smp_circle_similarity" => {
+            let (_, method_title, _, _, summary_latex, visual, steps) =
+                eval_circle_similarity_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title,
+                summary_latex,
+                visual: HumanVisualTrace::CircleSimilarity(visual),
+                steps,
             })
         }
         "elem_ratio_scale" => {

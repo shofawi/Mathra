@@ -293,11 +293,43 @@ def main() -> int:
             assert abs(sum(p["pcts"]) - 100.0) < 1e-7
         checks += 1
 
+    # 14. Junior High SMP Complete (Venn, 2D Transformations, Circle Angles & Similarity)
+    for jh in data["junior_high"]:
+        jk, p = jh["kind"], jh["payload"]
+        if jk == "venn":
+            sa, sb = set(p["a"]), set(p["b"])
+            su = set(range(1, 11))
+            assert [int(v) for v in p["inter"]] == sorted(sa & sb)
+            assert [int(v) for v in p["union"]] == sorted(sa | sb)
+            assert [int(v) for v in p["outside"]] == sorted(su - (sa | sb))
+        elif jk == "translasi":
+            assert int(p["bx"]) == p["x"] + p["dx"] and int(p["by"]) == p["y"] + p["dy"]
+        elif jk == "refleksi":
+            x, y, ax = p["x"], p["y"], p["axis"]
+            exp = {"x": (x, -y), "y": (-x, y), "y=x": (y, x), "y=-x": (-y, -x), "O": (-x, -y)}[ax]
+            assert (int(p["bx"]), int(p["by"])) == exp
+        elif jk == "rotasi":
+            x, y, ang = p["x"], p["y"], p["ang"] % 360
+            exp = {0: (x, y), 90: (-y, x), 180: (-x, -y), 270: (y, -x)}[ang]
+            assert (int(p["bx"]), int(p["by"])) == exp
+        elif jk == "dilatasi":
+            assert int(p["bx"]) == p["x"] * p["k"] and int(p["by"]) == p["y"] * p["k"]
+        elif jk == "circle":
+            assert abs(p["inscribed"] - p["central"] / 2.0) < 1e-9
+            assert abs(p["opposite"] - (180.0 - p["central"] / 2.0)) < 1e-9
+        elif jk == "sebangun":
+            exp_b2 = Fraction(p["b1"] * p["a2"], p["a1"])
+            exp_ar = Fraction(p["a2"], p["a1"]) ** 2
+            assert Fraction(p["b2"]) == exp_b2
+            assert Fraction(p["area"]) == exp_ar
+        checks += 1
+
     print(
-        f"[Oracle Verification] PASS: {checks} independent cross-checks across 13 domains "
+        f"[Oracle Verification] PASS: {checks} independent cross-checks across 14 domains "
         f"(11 Fraction units, 60 NumPy vectors, 30 Student-t Simpson, 25 Normal CDF, 30 Matrix det, "
         f"50 Exact Rationals, 50 Number Theory, 40 Equations, 30 SPLDV/SPLTV, 25 Calculus, 80 Radix/Bitwise, "
-        f"{len(data['human'])} Human Methods, {len(data['elementary'])} Elementary SD Complete)."
+        f"{len(data['human'])} Human Methods, {len(data['elementary'])} Elementary SD, "
+        f"{len(data['junior_high'])} Junior High SMP)."
     )
     return 0
 

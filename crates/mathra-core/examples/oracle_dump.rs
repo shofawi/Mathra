@@ -6,12 +6,13 @@ use std::collections::BTreeMap;
 use dashu::integer::IBig;
 use mathra_core::{
     EquationOutcome, ExactValue, HumanVisualTrace, LinearSolution, Point2D, SystemSolution, Vec2D,
-    analyze_segment, differentiate_expr, eval_abs_relation_str, eval_clock_angle_str,
-    eval_horner_str, eval_pascal_binomial_str, eval_pie_chart_str, eval_radix_expr_str,
-    eval_ratio_scale_str, eval_sequence_gauss_str, eval_str, eval_truth_table_str,
-    eval_unit_expr_with_target, exact_factorial, exact_ncr, exact_npr, extended_gcd_i128,
-    generate_lattice_mul_trace, integrate_gauss_kronrod_f64, one_sample_t_test, parse_expr,
-    prime_factorize_u64, solve_equation_str, solve_system_str, stats::compute_normal_probability,
+    analyze_segment, differentiate_expr, eval_abs_relation_str, eval_circle_similarity_str,
+    eval_clock_angle_str, eval_geo_transform_str, eval_horner_str, eval_pascal_binomial_str,
+    eval_pie_chart_str, eval_radix_expr_str, eval_ratio_scale_str, eval_sequence_gauss_str,
+    eval_str, eval_truth_table_str, eval_unit_expr_with_target, eval_venn_str, exact_factorial,
+    exact_ncr, exact_npr, extended_gcd_i128, generate_lattice_mul_trace,
+    integrate_gauss_kronrod_f64, one_sample_t_test, parse_expr, prime_factorize_u64,
+    solve_equation_str, solve_system_str, stats::compute_normal_probability,
 };
 use serde::Serialize;
 
@@ -158,6 +159,7 @@ struct OracleDump {
     radix: Vec<RadixSpecimen>,
     human: Vec<HumanSpecimen>,
     elementary: Vec<HumanSpecimen>,
+    junior_high: Vec<HumanSpecimen>,
 }
 
 struct Rng(u64);
@@ -664,6 +666,89 @@ fn main() {
         });
     }
 
+    // 14. 70 Junior High SMP Complete specimens (20 Venn, 30 Geo Transform, 20 Circle/Similarity)
+    let mut junior_high = Vec::new();
+    for _ in 0..20 {
+        let a: Vec<i64> = (1..=10).filter(|_| rng.next() % 2 == 0).collect();
+        let b: Vec<i64> = (1..=10).filter(|_| rng.next() % 2 == 0).collect();
+        let a = if a.is_empty() { vec![1] } else { a };
+        let b = if b.is_empty() { vec![2] } else { b };
+        let a_s = a.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",");
+        let b_s = b.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(",");
+        let (_, _, _, _, _, tr, _) = eval_venn_str(&format!("venn(S={{1,2,3,4,5,6,7,8,9,10}}, A={{{a_s}}}, B={{{b_s}}})")).unwrap();
+        junior_high.push(HumanSpecimen {
+            kind: "venn".into(),
+            payload: serde_json::json!({
+                "a": a, "b": b,
+                "inter": tr.inter_ab, "union": tr.union_all, "outside": tr.outside,
+            }),
+        });
+    }
+    for i in 0..30 {
+        let x = rng.i64(-12, 12);
+        let y = rng.i64(-12, 12);
+        match i % 4 {
+            0 => {
+                let dx = rng.i64(-9, 9);
+                let dy = rng.i64(-9, 9);
+                let (_, _, _, _, _, tr, _) = eval_geo_transform_str(&format!("translasi(({x},{y}),({dx},{dy}))")).unwrap();
+                junior_high.push(HumanSpecimen {
+                    kind: "translasi".into(),
+                    payload: serde_json::json!({ "x": x, "y": y, "dx": dx, "dy": dy, "bx": tr.bx_str, "by": tr.by_str }),
+                });
+            }
+            1 => {
+                let axes = ["x", "y", "y=x", "y=-x", "O"];
+                let ax = axes[(i as usize) % axes.len()];
+                let (_, _, _, _, _, tr, _) = eval_geo_transform_str(&format!("refleksi(({x},{y}), {ax})")).unwrap();
+                junior_high.push(HumanSpecimen {
+                    kind: "refleksi".into(),
+                    payload: serde_json::json!({ "x": x, "y": y, "axis": ax, "bx": tr.bx_str, "by": tr.by_str }),
+                });
+            }
+            2 => {
+                let ang = [90, 180, 270, -90][(i as usize) % 4];
+                let (_, _, _, _, _, tr, _) = eval_geo_transform_str(&format!("rotasi(({x},{y}), {ang})")).unwrap();
+                junior_high.push(HumanSpecimen {
+                    kind: "rotasi".into(),
+                    payload: serde_json::json!({ "x": x, "y": y, "ang": ang, "bx": tr.bx_str, "by": tr.by_str }),
+                });
+            }
+            _ => {
+                let k = rng.i64(-4, 5);
+                let k = if k == 0 { 2 } else { k };
+                let (_, _, _, _, _, tr, _) = eval_geo_transform_str(&format!("dilatasi(({x},{y}), {k})")).unwrap();
+                junior_high.push(HumanSpecimen {
+                    kind: "dilatasi".into(),
+                    payload: serde_json::json!({ "x": x, "y": y, "k": k, "bx": tr.bx_str, "by": tr.by_str }),
+                });
+            }
+        }
+    }
+    for i in 0..20 {
+        if i % 2 == 0 {
+            let deg = rng.i64(20, 320);
+            let (_, _, _, _, _, tr, _) = eval_circle_similarity_str(&format!("sudutlingkaran(pusat={deg})")).unwrap();
+            junior_high.push(HumanSpecimen {
+                kind: "circle".into(),
+                payload: serde_json::json!({
+                    "central": deg,
+                    "inscribed": tr.inscribed_deg.unwrap(),
+                    "opposite": tr.opposite_deg.unwrap(),
+                }),
+            });
+        } else {
+            let a1 = rng.i64(2, 20);
+            let a2 = rng.i64(2, 30);
+            let b1 = rng.i64(2, 20);
+            let (_, _, _, _, _, tr, _) = eval_circle_similarity_str(&format!("sebangun({a1}, {a2}, {b1}, ?)")).unwrap();
+            junior_high.push(HumanSpecimen {
+                kind: "sebangun".into(),
+                payload: serde_json::json!({ "a1": a1, "a2": a2, "b1": b1, "b2": tr.primary_value, "area": tr.area_ratio_str.unwrap() }),
+            });
+        }
+    }
+
     let dump = OracleDump {
         units,
         vectors,
@@ -678,6 +763,7 @@ fn main() {
         radix,
         human,
         elementary,
+        junior_high,
     };
     println!("{}", serde_json::to_string(&dump).unwrap());
 }

@@ -20,6 +20,12 @@ use crate::elementary::{
 };
 use crate::error::MathError;
 use crate::expr::{BinaryOp, Expr, UnaryOp, parse_expr, sanitize_latex_decorations};
+use crate::junior_high::{
+    CircleSimilarityVisualTrace, GeoTransformVisualTrace, VennVisualTrace,
+    eval_circle_similarity_str, eval_geo_transform_str, eval_venn_str,
+    is_circle_similarity_expr_str, is_geo_transform_expr_str, is_junior_high_direct_expr_str,
+    is_venn_expr_str,
+};
 use crate::steps::{LinearStep, LinearStepKind};
 
 // ============================================================================
@@ -115,6 +121,9 @@ pub enum HumanVisualTrace {
     ClockAngle(ClockAngleVisualTrace),
     LatticeMul(LatticeMulVisualTrace),
     PieChart(PieChartVisualTrace),
+    VennDiagram(VennVisualTrace),
+    GeoTransform(GeoTransformVisualTrace),
+    CircleSimilarity(CircleSimilarityVisualTrace),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1616,6 +1625,7 @@ pub fn is_human_direct_expr_str(input: &str) -> bool {
         || is_sequence_query_str(input)
         || is_truth_table_str(input)
         || is_elementary_direct_expr_str(input)
+        || is_junior_high_direct_expr_str(input)
 }
 
 pub fn eval_human_direct_expr_str(input: &str) -> Result<HumanMethodEval, MathError> {
@@ -1673,6 +1683,42 @@ pub fn eval_human_direct_expr_str(input: &str) -> Result<HumanMethodEval, MathEr
             display,
             summary_latex,
             visual: HumanVisualTrace::LatticeMul(visual),
+            steps,
+        })
+    } else if is_venn_expr_str(input) {
+        let (method_id, method_title, expr_latex, display, summary_latex, visual, steps) =
+            eval_venn_str(input)?;
+        Ok(HumanMethodEval {
+            method_id,
+            method_title,
+            expr_latex,
+            display,
+            summary_latex,
+            visual: HumanVisualTrace::VennDiagram(visual),
+            steps,
+        })
+    } else if is_geo_transform_expr_str(input) {
+        let (method_id, method_title, expr_latex, display, summary_latex, visual, steps) =
+            eval_geo_transform_str(input)?;
+        Ok(HumanMethodEval {
+            method_id,
+            method_title,
+            expr_latex,
+            display,
+            summary_latex,
+            visual: HumanVisualTrace::GeoTransform(visual),
+            steps,
+        })
+    } else if is_circle_similarity_expr_str(input) {
+        let (method_id, method_title, expr_latex, display, summary_latex, visual, steps) =
+            eval_circle_similarity_str(input)?;
+        Ok(HumanMethodEval {
+            method_id,
+            method_title,
+            expr_latex,
+            display,
+            summary_latex,
+            visual: HumanVisualTrace::CircleSimilarity(visual),
             steps,
         })
     } else {

@@ -21,7 +21,7 @@ echo "=== [2/6] Tauri IPC contract tests ==="
 cargo test -p mathra-app --lib ipc_contract_tests --offline
 
 echo ""
-echo "=== [3/6] Independent Python Differential Oracle (583 cross-checks, 13 domains) ==="
+echo "=== [3/6] Independent Python Differential Oracle (653 cross-checks, 14 domains) ==="
 python3 scripts/verify_differential_oracle.py
 
 echo ""

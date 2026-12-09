@@ -8,6 +8,7 @@ pub mod expr;
 pub mod geometry;
 pub mod human_methods;
 pub mod inequality;
+pub mod junior_high;
 pub mod linalg;
 pub mod methods;
 pub mod number_theory;
@@ -67,6 +68,12 @@ pub use human_methods::{
     eval_horner_str, eval_human_direct_expr_str, eval_pascal_binomial_str, eval_sequence_gauss_str,
     eval_truth_table_str, is_abs_relation_str, is_explicit_horner_str, is_horner_query,
     is_human_direct_expr_str, is_pascal_binomial_query, is_sequence_query_str, is_truth_table_str,
+};
+pub use junior_high::{
+    CircleSimilarityVisualTrace, GeoTransformVisualTrace, VennVisualTrace,
+    eval_circle_similarity_str, eval_geo_transform_str, eval_venn_str,
+    is_circle_similarity_expr_str, is_geo_transform_expr_str, is_junior_high_direct_expr_str,
+    is_venn_expr_str,
 };
 pub use plotter::{
     BatchedCurvesF32, GridTicks, SamplingConfig, Viewport, compute_grid_ticks, find_intersections,

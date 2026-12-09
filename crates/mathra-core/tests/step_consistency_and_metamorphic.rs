@@ -11,11 +11,11 @@ use std::collections::BTreeMap;
 
 use dashu::integer::IBig;
 use mathra_core::{
-    ExactValue, HumanVisualTrace, MethodStepsOutput, antiderivative_expr,
-    differentiate_expr, eval_clock_angle_str, eval_horner_str, eval_pascal_binomial_str,
-    eval_pie_chart_str, eval_radix_expr_str, eval_ratio_scale_str, eval_sequence_gauss_str,
-    generate_column_multiplication, generate_lattice_mul_trace, generate_porogapit,
-    generate_steps_by_method, parse_expr,
+    ExactValue, HumanVisualTrace, MethodStepsOutput, antiderivative_expr, differentiate_expr,
+    eval_circle_similarity_str, eval_clock_angle_str, eval_geo_transform_str, eval_horner_str,
+    eval_pascal_binomial_str, eval_pie_chart_str, eval_radix_expr_str, eval_ratio_scale_str,
+    eval_sequence_gauss_str, eval_venn_str, generate_column_multiplication,
+    generate_lattice_mul_trace, generate_porogapit, generate_steps_by_method, parse_expr,
 };
 
 struct SplitMix64(u64);
@@ -370,5 +370,139 @@ fn metamorphic_calculus_roundtrip_and_sd_complete_laws() {
         assert!((pct_sum - 100.0).abs() < 1e-9, "pie percent sum != 100: {pct_sum}");
         assert!((deg_sum - 360.0).abs() < 1e-9, "pie deg sum != 360: {deg_sum}");
         assert!((pv.slices.last().unwrap().end_deg - 360.0).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn metamorphic_smp_venn_transforms_and_circle_similarity() {
+    let mut rng = SplitMix64(0x5A9_2026);
+
+    // 1. Venn 2-set & 3-set partition conservation, inclusion-exclusion, and De Morgan
+    for i in 0..40 {
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        let mut c = Vec::new();
+        for x in 1..=12 {
+            if rng.next() % 2 == 0 { a.push(x.to_string()); }
+            if rng.next() % 2 == 0 { b.push(x.to_string()); }
+            if rng.next() % 3 == 0 { c.push(x.to_string()); }
+        }
+        if a.is_empty() { a.push("1".into()); }
+        if b.is_empty() { b.push("2".into()); }
+        if c.is_empty() { c.push("3".into()); }
+
+        if i % 2 == 0 {
+            let s_str = "1,2,3,4,5,6,7,8,9,10,11,12";
+            let q = format!("venn(S={{{s_str}}}, A={{{}}}, B={{{}}})", a.join(","), b.join(","));
+            let (_, _, _, _, _, v, _) = eval_venn_str(&q).unwrap();
+            assert_eq!(v.set_count, 2);
+            // Disjoint partition sum must equal |S| = 12
+            let part_sum = v.only_a.len() + v.only_b.len() + v.ab_only.len() + v.outside.len();
+            assert_eq!(part_sum, 12);
+            // Inclusion-Exclusion: |A u B| = |A| + |B| - |A n B|
+            assert_eq!(
+                v.union_all.len(),
+                v.elements_a.len() + v.elements_b.len() - v.inter_ab.len()
+            );
+            // Commutativity check
+            let q_swap = format!("venn(S={{{s_str}}}, B={{{}}}, A={{{}}})", b.join(","), a.join(","));
+            let (_, _, _, _, _, vs, _) = eval_venn_str(&q_swap).unwrap();
+            assert_eq!(v.union_all, vs.union_all);
+            assert_eq!(v.inter_ab, vs.inter_ab);
+        } else {
+            let q = format!(
+                "himpunan(A={{{}}}, B={{{}}}, C={{{}}})",
+                a.join(","),
+                b.join(","),
+                c.join(",")
+            );
+            let (_, _, _, _, _, v, _) = eval_venn_str(&q).unwrap();
+            assert_eq!(v.set_count, 3);
+            let part_sum = v.only_a.len()
+                + v.only_b.len()
+                + v.only_c.len()
+                + v.ab_only.len()
+                + v.ac_only.len()
+                + v.bc_only.len()
+                + v.abc_all.len();
+            assert_eq!(part_sum, v.union_all.len());
+        }
+    }
+
+    // 2. 2D Geometric Transformations: inverse, involution, isometry, and scaling laws
+    for _ in 0..40 {
+        let x = rng.i64(-15, 15);
+        let y = rng.i64(-15, 15);
+        let dx = rng.i64(-10, 10);
+        let dy = rng.i64(-10, 10);
+
+        // Translation round-trip: T(dx, dy) then T(-dx, -dy) == (x, y)
+        let (_, _, _, _, _, t1, _) = eval_geo_transform_str(&format!("translasi(({x},{y}),({dx},{dy}))")).unwrap();
+        let (_, _, _, _, _, t2, _) = eval_geo_transform_str(&format!("translasi(({},{}),({},{}))", t1.bx_str, t1.by_str, -dx, -dy)).unwrap();
+        assert_eq!((t2.bx_str, t2.by_str), (x.to_string(), y.to_string()));
+
+        // Reflection involution across all 7 mirror types: R(R(P)) == P
+        let h = rng.i64(-8, 8);
+        let axes = [
+            "x".to_string(),
+            "y".to_string(),
+            "y=x".to_string(),
+            "y=-x".to_string(),
+            "O".to_string(),
+            format!("x={h}"),
+            format!("y={h}"),
+        ];
+        for ax in axes {
+            let (_, _, _, _, _, r1, _) = eval_geo_transform_str(&format!("refleksi(({x},{y}), {ax})")).unwrap();
+            let (_, _, _, _, _, r2, _) = eval_geo_transform_str(&format!("refleksi(({},{}), {ax})", r1.bx_str, r1.by_str)).unwrap();
+            assert_eq!(
+                (r2.bx_str, r2.by_str),
+                (x.to_string(), y.to_string()),
+                "Reflection involution failed on axis `{ax}` for ({x},{y})"
+            );
+        }
+
+        // Rotation group law around custom center (cx, cy): 4 x 90 deg == identity, preserves radius
+        let cx = rng.i64(-6, 6);
+        let cy = rng.i64(-6, 6);
+        let mut cur_x = x.to_string();
+        let mut cur_y = y.to_string();
+        let r0_sq = ((x - cx).pow(2) + (y - cy).pow(2)) as f64;
+        for _ in 0..4 {
+            let (_, _, _, _, _, rot, _) = eval_geo_transform_str(&format!("rotasi(({cur_x},{cur_y}), 90, ({cx},{cy}))")).unwrap();
+            let rk_sq = (rot.bx_f64 - cx as f64).powi(2) + (rot.by_f64 - cy as f64).powi(2);
+            assert!((rk_sq - r0_sq).abs() < 1e-9);
+            cur_x = rot.bx_str;
+            cur_y = rot.by_str;
+        }
+        assert_eq!((cur_x, cur_y), (x.to_string(), y.to_string()));
+
+        // Dilation inverse: D(k) then D(1/k) == identity
+        let k = loop { let v = rng.i64(-5, 5); if v != 0 { break v; } };
+        let (_, _, _, _, _, d1, _) = eval_geo_transform_str(&format!("dilatasi(({x},{y}), {k}, ({cx},{cy}))")).unwrap();
+        let (_, _, _, _, _, d2, _) = eval_geo_transform_str(&format!("dilatasi(({},{}), 1/{k}, ({cx},{cy}))", d1.bx_str, d1.by_str)).unwrap();
+        assert_eq!((d2.bx_str, d2.by_str), (x.to_string(), y.to_string()));
+    }
+
+    // 3. Circle angles & triangle similarity round-trips
+    for deg in (10..=340).step_by(15) {
+        let (_, _, _, _, _, c1, _) = eval_circle_similarity_str(&format!("sudutlingkaran(pusat={deg})")).unwrap();
+        let ins = c1.inscribed_deg.unwrap();
+        let opp = c1.opposite_deg.unwrap();
+        assert!((ins * 2.0 - deg as f64).abs() < 1e-9);
+        assert!((ins + opp - 180.0).abs() < 1e-9);
+        let ins_clean = c1.secondary_value.trim_end_matches('°');
+        let (_, _, _, _, _, c2, _) = eval_circle_similarity_str(&format!("sudutlingkaran(keliling={ins_clean})")).unwrap();
+        assert!((c2.central_deg.unwrap() - deg as f64).abs() < 1e-9);
+    }
+
+    for _ in 0..30 {
+        let a1 = rng.i64(2, 20);
+        let a2 = rng.i64(2, 30);
+        let b1 = rng.i64(2, 20);
+        let (_, _, _, _, _, s1, _) = eval_circle_similarity_str(&format!("sebangun({a1}, {a2}, {b1}, ?)")).unwrap();
+        let b2_s = s1.primary_value.clone();
+        let (_, _, _, _, _, s2, _) = eval_circle_similarity_str(&format!("sebangun({a2}, {a1}, {b2_s}, ?)")).unwrap();
+        assert_eq!(s2.primary_value, b1.to_string());
     }
 }
