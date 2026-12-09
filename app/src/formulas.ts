@@ -222,6 +222,13 @@ export const BUILTIN_FORMULAS: FormulaItem[] = [
     expression: "x^2 - 5x + 6 \\le 0",
     note: "Uji tanda antar selang akar",
   },
+  {
+    id: "f_smp_venn2",
+    title: "Himpunan & Diagram Venn (SMP)",
+    category: "aljabar",
+    expression: "venn(S={1,2,3,4,5,6,7,8}, A={1,2,3,4}, B={3,4,5,6})",
+    note: "Irisan, gabungan, selisih, komplemen, dan 2 atau 3 lingkaran",
+  },
 
   // Kalkulus
   {
@@ -309,6 +316,48 @@ export const BUILTIN_FORMULAS: FormulaItem[] = [
     category: "geometri",
     expression: "\\frac{6 - 2}{4 - 1}",
     note: "Perubahan y dibagi perubahan x",
+  },
+  {
+    id: "f_smp_translasi",
+    title: "Transformasi: Translasi 2D (SMP)",
+    category: "geometri",
+    expression: "translasi((2, 3), (4, -1))",
+    note: "Geser titik A oleh vektor translasi T(a, b)",
+  },
+  {
+    id: "f_smp_refleksi",
+    title: "Transformasi: Refleksi 2D (SMP)",
+    category: "geometri",
+    expression: "refleksi((3, 4), y=x)",
+    note: "Cerminkan terhadap x, y, y=x, y=-x, O, x=h, atau y=k",
+  },
+  {
+    id: "f_smp_rotasi",
+    title: "Transformasi: Rotasi 2D (SMP)",
+    category: "geometri",
+    expression: "rotasi((3, 2), 90)",
+    note: "Putar titik dengan sudut derajat terhadap pusat (0,0) atau (cx,cy)",
+  },
+  {
+    id: "f_smp_dilatasi",
+    title: "Transformasi: Dilatasi 2D (SMP)",
+    category: "geometri",
+    expression: "dilatasi((2, -3), 3)",
+    note: "Perbesar atau perkecil koordinat dengan faktor skala k",
+  },
+  {
+    id: "f_smp_circle_ang",
+    title: "Sudut pusat & keliling lingkaran (SMP)",
+    category: "geometri",
+    expression: "sudutlingkaran(pusat=80)",
+    note: "Sudut pusat = 2x sudut keliling dan segi empat tali busur",
+  },
+  {
+    id: "f_smp_sebangun",
+    title: "Kesebangunan segitiga (SMP)",
+    category: "geometri",
+    expression: "sebangun(6, 9, 4, ?)",
+    note: "Cari sisi bersesuaian, faktor skala k, dan rasio luas k²",
   },
 
   // Trigonometri & Logaritma

@@ -1967,6 +1967,18 @@ mod ipc_contract_tests {
     }
 
     #[test]
+    fn ipc_junior_high_smp_complete_contract() {
+        let empty = BTreeMap::new();
+        assert!(generate_steps_by_method("venn(S={1,2,3,4,5,6}, A={1,2,3}, B={3,4,5})", "smp_venn", &empty).is_ok());
+        assert!(generate_steps_by_method("translasi((2, 3), (4, -1))", "smp_geo_transform", &empty).is_ok());
+        assert!(generate_steps_by_method("refleksi((3, 4), y=x)", "smp_geo_transform", &empty).is_ok());
+        assert!(generate_steps_by_method("rotasi((3, 2), 90)", "smp_geo_transform", &empty).is_ok());
+        assert!(generate_steps_by_method("dilatasi((2, -3), 3)", "smp_geo_transform", &empty).is_ok());
+        assert!(generate_steps_by_method("sudutlingkaran(pusat=80)", "smp_circle_similarity", &empty).is_ok());
+        assert!(generate_steps_by_method("sebangun(6, 9, 4, ?)", "smp_circle_similarity", &empty).is_ok());
+    }
+
+    #[test]
     fn ipc_elementary_sd_complete_contract() {
         let empty = BTreeMap::new();
         assert!(generate_steps_by_method("senilai(3 -> 12000, 5 -> ?)", "elem_ratio_scale", &empty).is_ok());

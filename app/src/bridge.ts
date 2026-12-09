@@ -727,6 +727,70 @@ export type HumanVisualTrace =
         start_deg: number;
         end_deg: number;
       }[];
+    }
+  | {
+      kind: "venn_diagram";
+      set_count: number;
+      label_a: string;
+      label_b: string;
+      label_c: string | null;
+      has_universe: boolean;
+      elements_a: string[];
+      elements_b: string[];
+      elements_c: string[];
+      only_a: string[];
+      only_b: string[];
+      only_c: string[];
+      ab_only: string[];
+      ac_only: string[];
+      bc_only: string[];
+      abc_all: string[];
+      outside: string[];
+      union_all: string[];
+      inter_ab: string[];
+      diff_ab: string[];
+      diff_ba: string[];
+      sym_diff_ab: string[];
+      inclusion_exclusion_note: string;
+    }
+  | {
+      kind: "geo_transform";
+      transform_kind: "translasi" | "refleksi" | "rotasi" | "dilatasi" | string;
+      rule_label: string;
+      ax_str: string;
+      ay_str: string;
+      ax_f64: number;
+      ay_f64: number;
+      bx_str: string;
+      by_str: string;
+      bx_f64: number;
+      by_f64: number;
+      center_x: number;
+      center_y: number;
+      param_label: string;
+      mirror_axis: string | null;
+      mirror_const: number | null;
+      angle_deg: number | null;
+      scale_k: number | null;
+    }
+  | {
+      kind: "circle_similarity";
+      mode: "circle_angle" | "similarity" | string;
+      primary_label: string;
+      primary_value: string;
+      secondary_label: string;
+      secondary_value: string;
+      extra_label: string;
+      extra_value: string;
+      central_deg: number | null;
+      inscribed_deg: number | null;
+      opposite_deg: number | null;
+      side_a1: number | null;
+      side_a2: number | null;
+      side_b1: number | null;
+      side_b2: number | null;
+      scale_str: string | null;
+      area_ratio_str: string | null;
     };
 
 export interface RadixVisualTrace {

@@ -1420,6 +1420,106 @@ test("svgRenderers: 4 elementary SD complete visualizers produce strict XML-safe
   assert.ok(pHtml.includes("360°") && pHtml.includes("Matematika") && pHtml.includes("120°"));
 });
 
+test("svgRenderers: 3 junior-high SMP visualizers produce strict XML-safe SVG and HTML", () => {
+  // 1. Venn Diagram (2-circle and 3-circle)
+  for (const sc of [2, 3]) {
+    const vHtml = svgRenderers.renderHumanVisualStage({
+      kind: "venn_diagram",
+      set_count: sc,
+      label_a: "A",
+      label_b: "B",
+      label_c: sc === 3 ? "C" : null,
+      has_universe: true,
+      elements_a: ["1", "2", "3"],
+      elements_b: ["3", "4", "5"],
+      elements_c: sc === 3 ? ["2", "3", "6"] : [],
+      only_a: ["1"],
+      only_b: ["4", "5"],
+      only_c: sc === 3 ? ["6"] : [],
+      ab_only: ["3"],
+      ac_only: sc === 3 ? ["2"] : [],
+      bc_only: [],
+      abc_all: sc === 3 ? ["3"] : [],
+      outside: ["7", "8"],
+      union_all: ["1", "2", "3", "4", "5"],
+      inter_ab: ["3"],
+      diff_ab: ["1", "2"],
+      diff_ba: ["4", "5"],
+      sym_diff_ab: ["1", "2", "4", "5"],
+      inclusion_exclusion_note: "|A u B| = 3 + 3 - 1 = 5",
+    });
+    assertCleanSvg(vHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", `venn ${sc}-circle`);
+  }
+
+  // 2. 2D Geometric Transformations (all 4 kinds)
+  for (const tk of ["translasi", "refleksi", "rotasi", "dilatasi"]) {
+    const tHtml = svgRenderers.renderHumanVisualStage({
+      kind: "geo_transform",
+      transform_kind: tk,
+      rule_label: "(x, y) -> (x', y')",
+      ax_str: "3",
+      ay_str: "4",
+      ax_f64: 3,
+      ay_f64: 4,
+      bx_str: "4",
+      by_str: "3",
+      bx_f64: 4,
+      by_f64: 3,
+      center_x: 0,
+      center_y: 0,
+      param_label: tk,
+      mirror_axis: tk === "refleksi" ? "y=x" : null,
+      mirror_const: null,
+      angle_deg: tk === "rotasi" ? 90 : null,
+      scale_k: tk === "dilatasi" ? 2 : null,
+    });
+    assertCleanSvg(tHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", `geo_transform ${tk}`);
+  }
+
+  // 3. Circle Angle & Triangle Similarity
+  const caHtml = svgRenderers.renderHumanVisualStage({
+    kind: "circle_similarity",
+    mode: "circle_angle",
+    primary_label: "Sudut Pusat",
+    primary_value: "80°",
+    secondary_label: "Sudut Keliling",
+    secondary_value: "40°",
+    extra_label: "Berhadapan",
+    extra_value: "140°",
+    central_deg: 80,
+    inscribed_deg: 40,
+    opposite_deg: 140,
+    side_a1: null,
+    side_a2: null,
+    side_b1: null,
+    side_b2: null,
+    scale_str: null,
+    area_ratio_str: null,
+  });
+  assertCleanSvg(caHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "circle_angle 80");
+
+  const simHtml = svgRenderers.renderHumanVisualStage({
+    kind: "circle_similarity",
+    mode: "similarity",
+    primary_label: "Sisi x",
+    primary_value: "6",
+    secondary_label: "Skala k",
+    secondary_value: "1.5",
+    extra_label: "Rasio Luas",
+    extra_value: "2.25",
+    central_deg: null,
+    inscribed_deg: null,
+    opposite_deg: null,
+    side_a1: 6,
+    side_a2: 9,
+    side_b1: 4,
+    side_b2: 6,
+    scale_str: "1.5",
+    area_ratio_str: "2.25",
+  });
+  assertCleanSvg(simHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "similarity 6->9");
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
