@@ -590,7 +590,120 @@ export type MethodStepsOutput =
       summary_latex: string;
       visual: AlgebraVisualTrace;
       steps: LinearStep[];
+    }
+  | {
+      kind: "radix_visual";
+      method_title: string;
+      summary_latex: string;
+      visual: RadixVisualTrace;
+      steps: LinearStep[];
+    }
+  | {
+      kind: "human_visual";
+      method_title: string;
+      summary_latex: string;
+      visual: HumanVisualTrace;
+      steps: LinearStep[];
     };
+
+export type HumanVisualTrace =
+  | {
+      kind: "horner";
+      var: string;
+      k_str: string;
+      dividend_latex: string;
+      divisor_latex: string;
+      coeffs: string[];
+      products: string[];
+      results: string[];
+      quotient_latex: string;
+      remainder_str: string;
+    }
+  | {
+      kind: "pascal";
+      n: number;
+      u_latex: string;
+      v_latex: string;
+      is_minus: boolean;
+      rows: string[][];
+      terms: { coeff: string; u_pow: number; v_pow: number; term_latex: string }[];
+      expanded_latex: string;
+    }
+  | {
+      kind: "abs_distance";
+      var: string;
+      op: string;
+      center_str: string;
+      center_f64: number;
+      radius_str: string;
+      radius_f64: number;
+      left_str: string;
+      left_f64: number;
+      right_str: string;
+      right_f64: number;
+      region_mode: "points" | "inside" | "outside" | "single" | "none" | "all";
+      closed: boolean;
+      solution_latex: string;
+      solution_display: string;
+    }
+  | {
+      kind: "sequence_gauss";
+      seq_kind: "arithmetic" | "geometric";
+      first_str: string;
+      step_str: string;
+      n: number;
+      terms: string[];
+      un_str: string;
+      sn_str: string;
+      pair_sum_str: string | null;
+      gauss_pairs: [string, string][];
+      inf_sum_str: string | null;
+    }
+  | {
+      kind: "truth_table";
+      vars: string[];
+      headers: string[];
+      rows: boolean[][];
+      classification: string;
+      true_count: number;
+      total_rows: number;
+    };
+
+export interface RadixVisualTrace {
+  kind: string;
+  bit_width: number;
+  dec_str: string;
+  bin_grouped: string;
+  oct_str: string;
+  hex_str: string;
+  division_rows: {
+    dividend: string;
+    divisor: number;
+    quotient: string;
+    remainder: number;
+    remainder_digit: string;
+  }[];
+  power_weights: { weight: number; bit: number }[];
+  nibbles: { bits: string; hex_digit: string }[];
+  bit_rows: { label: string; bits: string; is_carry: boolean; is_result: boolean }[];
+  summary_note: string;
+}
+
+export interface RadixEvalResult {
+  value: number;
+  bit_width: number;
+  dec_str: string;
+  bin_str: string;
+  bin_grouped: string;
+  oct_str: string;
+  hex_str: string;
+  display: string;
+  latex: string;
+  expr_latex: string;
+  badge: string;
+  steps: LinearStep[];
+  visual: RadixVisualTrace;
+}
 
 export interface BlockActionsDto {
   can_split: boolean;
@@ -1117,4 +1230,24 @@ export async function evaluateUnitVisual(
   targetUnit: string | null = null,
 ): Promise<UnitVisualDto> {
   return invoke<UnitVisualDto>("evaluate_unit_visual", { expression, targetUnit });
+}
+
+export async function evalRadixExpr(expression: string): Promise<RadixEvalResult> {
+  return invoke<RadixEvalResult>("eval_radix_expr", { expression });
+}
+
+export async function savePngFile(fileName: string, base64Data: string): Promise<string> {
+  return invoke<string>("save_png_file", { fileName, base64Data });
+}
+
+export async function saveMathraFile(fileName: string, jsonContent: string): Promise<string> {
+  return invoke<string>("save_mathra_file", { fileName, jsonContent });
+}
+
+export async function listSavedMathraFiles(): Promise<string[]> {
+  return invoke<string[]>("list_saved_mathra_files");
+}
+
+export async function readSavedMathraFile(fileName: string): Promise<string> {
+  return invoke<string>("read_saved_mathra_file", { fileName });
 }

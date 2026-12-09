@@ -28,14 +28,18 @@ import {
   isTauriRuntime,
   listBlockMethods,
   listCurveParameters,
+  listSavedMathraFiles,
   loadStarterExamples,
   mergeBoardBlocks,
   mergeBoardSystem,
   moveBoardBlock,
+  readSavedMathraFile,
   readSystemClipboard,
   redoBoard,
   removeBoardBlock,
   replaceBlockAtom,
+  saveMathraFile,
+  savePngFile,
   setAngleUnit,
   splitBoardBlock,
   transformBoardBlock,
@@ -92,10 +96,12 @@ import {
   type GeoVecOp,
   PLANE2D_SPECS,
   type Plane2DKind,
+  type PythagorasSolveMode,
   computeGeoRange,
   computePlane2DMetrics,
   defaultPlane2DParams,
   geoSvgToWorld,
+  getPythagorasParamDefs,
   renderGeo2DSvg,
   renderPlane2DSvg,
 } from "./plane2d";
@@ -117,12 +123,14 @@ import {
   renderCategoryBarChartSvg,
   renderCompoundUnitDiagramHtml,
   renderHistogramSvg,
+  renderHumanVisualStage,
   renderInequalityVisualStage,
   renderIntegralVisualStage,
   renderMatrixVisualStage,
   renderNormalDistSvg,
   renderPieChartSvg,
   renderPorogapitSvg,
+  renderRadixVisualStage,
   renderScatterRegressionSvg,
   renderTDistSvg,
   renderTrigUnitCircleMarkup,
@@ -1287,6 +1295,13 @@ function appTemplate(): string {
                 </div>
                 <span class="widget-picker-desc">Ubah atau jumlahkan satuan panjang, luas, dan volume air dengan pengaman bentrok dimensi.</span>
               </button>
+              <button class="widget-picker-card" data-spawn-widget="radix" type="button">
+                <div class="widget-picker-top">
+                  <span class="widget-picker-title">Lab Biner, Hexa &amp; Bitwise 8-Bit</span>
+                  <span class="widget-kind-tag">BIN · OCT · HEX · XOR</span>
+                </div>
+                <span class="widget-picker-desc">Sakelar bit 0/1 interaktif, operasi AND/OR/XOR/Shift, Two's Complement, dan jatuh otomatis ke papan.</span>
+              </button>
 
               <div class="widget-section-label">Statistika &amp; Data</div>
               <button class="widget-picker-card" data-spawn-widget="pie" type="button">
@@ -1901,7 +1916,8 @@ async function bootstrap(): Promise<void> {
     | "solid3d"
     | "units"
     | "vector2d"
-    | "plane2d";
+    | "plane2d"
+    | "radix";
   interface BoardStatWidget {
     id: string;
     kind: StatWidgetKind;
@@ -1931,7 +1947,7 @@ async function bootstrap(): Promise<void> {
   let connectBannerEl: HTMLElement | null = null;
 
   const defaultWidgetColorTag = (kind: StatWidgetKind): string => {
-    if (kind === "plane2d") return "emerald";
+    if (kind === "plane2d" || kind === "radix") return "emerald";
     if (kind === "units") return "amber";
     if (kind === "solid3d" || kind === "vector2d") return "cyan";
     return "violet";
@@ -1995,6 +2011,10 @@ async function bootstrap(): Promise<void> {
     MathraAndroidClipboard?: {
       readText: () => string;
       writeText: (text: string) => boolean;
+    };
+    MathraAndroidStorage?: {
+      savePngBase64: (fileName: string, base64Data: string) => string;
+      saveMathraText: (fileName: string, content: string) => string;
     };
   };
 
@@ -2138,24 +2158,40 @@ async function bootstrap(): Promise<void> {
         .slice(0, 36) || "visual";
       const fileName = `mathra-${slug}.png`;
 
+      const dataUrl = c.toDataURL("image/png");
+
+      // 1. Android native MediaStore Pictures/Mathra (appears directly in Gallery!)
+      const androidStorage = (window as unknown as AndroidClipboardGlobal).MathraAndroidStorage;
+      if (androidStorage && typeof androidStorage.savePngBase64 === "function") {
+        const res = androidStorage.savePngBase64(fileName, dataUrl);
+        if (res.startsWith("OK:")) {
+          const savedPath = res.slice(3);
+          showToast(`PNG tersimpan di ${savedPath}`);
+          return;
+        }
+        if (res.startsWith("ERR:")) {
+          showToast(`Gagal simpan PNG: ${res.slice(4)}`);
+          return;
+        }
+      }
+
+      // 2. Desktop Linux / Tauri native filesystem save (~/Gambar/Mathra or ~/Pictures/Mathra)
+      if (isTauriRuntime()) {
+        try {
+          const savedPath = await savePngFile(fileName, dataUrl);
+          if (savedPath) {
+            showToast(`PNG tersimpan di ${savedPath}`);
+            return;
+          }
+        } catch (err) {
+          showToast(`Gagal simpan PNG: ${String(err)}`);
+          return;
+        }
+      }
+
+      // 3. Browser fallback (only when running in standalone web browser)
       const pngBlob = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, "image/png"));
       if (pngBlob) {
-        // On Android / mobile browsers, prefer native Web Share Sheet (saves/shares directly without silent `<a download>` no-op)
-        const nav = navigator as Navigator & {
-          canShare?: (data: { files?: File[] }) => boolean;
-          share?: (data: { files?: File[]; title?: string }) => Promise<void>;
-        };
-        const file = new File([pngBlob], fileName, { type: "image/png" });
-        const isMobileUa = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-        if (isMobileUa && typeof nav.share === "function" && (!nav.canShare || nav.canShare({ files: [file] }))) {
-          try {
-            await nav.share({ files: [file], title: rawTitle });
-            showToast("Gambar PNG dibagikan");
-            return;
-          } catch {
-            // User canceled share or WebView blocked share -> fall through to Blob download
-          }
-        }
         const blobUrl = URL.createObjectURL(pngBlob);
         const a = document.createElement("a");
         a.href = blobUrl;
@@ -2164,18 +2200,17 @@ async function bootstrap(): Promise<void> {
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
-        showToast(`Gambar disimpan (${fileName})`);
+        showToast(`Gambar diunduh (${fileName})`);
         return;
       }
 
-      const dataUrl = c.toDataURL("image/png");
       const a = document.createElement("a");
       a.href = dataUrl;
       a.download = fileName;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      showToast(`Gambar disimpan (${fileName})`);
+      showToast(`Gambar diunduh (${fileName})`);
     } catch {
       showToast("Gagal mengekspor gambar PNG");
     }
@@ -4925,6 +4960,58 @@ async function bootstrap(): Promise<void> {
                     `${i + 1}. ${st.description}: ${st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`}`,
                 ),
               ].join("\n");
+            } else if (out.kind === "human_visual") {
+              playerSteps = out.steps.length;
+              const stageHtml = renderHumanVisualStage(out.visual, renderKatexHtml);
+              const rows = out.steps
+                .map(
+                  (st, idx) => `
+                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
+                    ${stepActionBadgeHtml(st.kind)}
+                    <span class="step-desc">${escapeHtml(st.description)}</span>
+                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
+                  </div>`,
+                )
+                .join("");
+              bodyHtml = wrapWithStepPlayer(
+                playerSteps,
+                `${stageHtml}<div class="steps-list">${rows}</div>`,
+                false,
+              );
+              summaryText = ev?.ok && ev.display ? ev.display : out.summary_latex;
+              fullStepsText = [
+                `${out.method_title} (${block.expression})`,
+                ...out.steps.map(
+                  (st, i) =>
+                    `${i + 1}. ${st.description}: ${st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`}`,
+                ),
+              ].join("\n");
+            } else if (out.kind === "radix_visual") {
+              playerSteps = out.steps.length;
+              const stageHtml = renderRadixVisualStage(out.visual);
+              const rows = out.steps
+                .map(
+                  (st, idx) => `
+                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
+                    ${stepActionBadgeHtml(st.kind)}
+                    <span class="step-desc">${escapeHtml(st.description)}</span>
+                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
+                  </div>`,
+                )
+                .join("");
+              bodyHtml = wrapWithStepPlayer(
+                playerSteps,
+                `${stageHtml}<div class="steps-list">${rows}</div>`,
+                false,
+              );
+              summaryText = ev?.ok && ev.display ? ev.display : out.summary_latex;
+              fullStepsText = [
+                `${out.method_title} (${block.expression})`,
+                ...out.steps.map(
+                  (st, i) =>
+                    `${i + 1}. ${st.description}: ${st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`}`,
+                ),
+              ].join("\n");
             } else if (out.kind === "algebra_visual") {
               playerSteps = out.steps.length;
               const stageHtml = renderAlgebraVisualStage(out.visual, renderKatexHtml);
@@ -5281,11 +5368,12 @@ async function bootstrap(): Promise<void> {
       return sub;
     };
 
-    const widgetSub = createBgBranch("Tambah widget", "9");
+    const widgetSub = createBgBranch("Tambah widget", "10");
     addSubItem(widgetSub, "Vektor & Geometri 2D", () => spawnStatWidget("vector2d", dropWorldX, dropWorldY));
     addSubItem(widgetSub, "Bangun Datar 2D & Pythagoras", () => spawnStatWidget("plane2d", dropWorldX, dropWorldY));
     addSubItem(widgetSub, "Bangun Ruang 3D", () => spawnStatWidget("solid3d", dropWorldX, dropWorldY));
     addSubItem(widgetSub, "Konverter & Hitung Satuan", () => spawnStatWidget("units", dropWorldX, dropWorldY));
+    addSubItem(widgetSub, "Lab Biner, Hexa & Bitwise", () => spawnStatWidget("radix", dropWorldX, dropWorldY));
     addSubItem(widgetSub, "Diagram Lingkaran & Batang", () => spawnStatWidget("pie", dropWorldX, dropWorldY));
     addSubItem(widgetSub, "Ringkasan Data & Box Plot", () => spawnStatWidget("summary", dropWorldX, dropWorldY));
     addSubItem(widgetSub, "Distribusi Normal (z-score)", () => spawnStatWidget("normal", dropWorldX, dropWorldY));
@@ -7014,20 +7102,189 @@ async function bootstrap(): Promise<void> {
     canvas.scheduleViewportSync();
   });
 
-  document.getElementById("btn-export")?.addEventListener("click", async () => {
+  const openSaveLoadModal = async () => {
     const json = await exportMathraJson();
-    const pasted = window.prompt(
-      "Dokumen .mathra (salin untuk simpan, atau tempel JSON untuk muat):",
-      json,
-    );
-    if (pasted && pasted !== json) {
+    const activeSheetName =
+      workspaceSheets
+        .find((s) => s.id === activeSheetId)
+        ?.name.toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "papan";
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const defaultFileName = `mathra-${activeSheetName}-${dateStamp}.mathra`;
+
+    let savedFiles: string[] = [];
+    if (isTauriRuntime()) {
       try {
-        renderBoard(await importMathraJson(pasted));
-        canvas.scheduleViewportSync();
-      } catch (err) {
-        boardErrEl.textContent = String(err);
+        savedFiles = await listSavedMathraFiles();
+      } catch {
+        savedFiles = [];
       }
     }
+
+    const overlay = document.createElement("div");
+    overlay.className = "about-modal-backdrop";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.innerHTML = `
+      <div class="about-modal-card save-modal-card">
+        <div class="about-modal-head">
+          <div class="about-title-block">
+            <h2 class="about-title">Simpan &amp; Muat Dokumen (.mathra)</h2>
+            <p class="about-subtitle">Simpan papan ke penyimpanan perangkat atau muat kembali file .mathra</p>
+          </div>
+          <button type="button" class="about-close-btn" data-save-close aria-label="Tutup">×</button>
+        </div>
+
+        <div class="save-modal-body">
+          <div class="save-sec">
+            <label class="save-label" for="save-fn-inp">Nama File</label>
+            <div class="save-row">
+              <input id="save-fn-inp" class="save-input" type="text" value="${escapeHtml(defaultFileName)}" />
+              <button type="button" class="btn-primary" data-save-disk>Simpan File</button>
+            </div>
+            <div class="save-status" data-save-status>File disimpan ke <code>Unduhan/Mathra</code> (Linux) atau <code>Download/Mathra</code> (Android).</div>
+          </div>
+
+          <div class="save-sec">
+            <div class="save-label">Muat dari Perangkat</div>
+            <div class="save-row">
+              <label class="btn-subtle save-file-btn">
+                Pilih File .mathra / .json
+                <input type="file" accept=".mathra,.json,application/json,text/plain" data-load-file style="display:none" />
+              </label>
+              <button type="button" class="btn-subtle" data-copy-json>Salin Teks JSON</button>
+            </div>
+            ${
+              savedFiles.length > 0
+                ? `<div class="save-recent-list">
+                    <div class="save-label" style="margin-top:6px">File Tersimpan di Mathra/</div>
+                    ${savedFiles
+                      .slice(0, 8)
+                      .map(
+                        (f) =>
+                          `<button type="button" class="save-recent-item" data-load-saved="${escapeHtml(f)}">${escapeHtml(f)}</button>`,
+                      )
+                      .join("")}
+                  </div>`
+                : ""
+            }
+          </div>
+
+          <details class="save-json-details">
+            <summary>Tempel / lihat JSON mentah (opsional)</summary>
+            <textarea class="save-textarea" data-json-box spellcheck="false">${escapeHtml(json)}</textarea>
+            <div style="display:flex;justify-content:flex-end;margin-top:6px">
+              <button type="button" class="btn-subtle" data-import-text>Muat dari Teks JSON</button>
+            </div>
+          </details>
+        </div>
+      </div>
+    `;
+
+    const close = () => overlay.remove();
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) close();
+    });
+    overlay.querySelector("[data-save-close]")?.addEventListener("click", close);
+
+    const fnInput = overlay.querySelector<HTMLInputElement>("#save-fn-inp")!;
+    const statusEl = overlay.querySelector<HTMLElement>("[data-save-status]")!;
+    const jsonBox = overlay.querySelector<HTMLTextAreaElement>("[data-json-box]")!;
+
+    overlay.querySelector("[data-save-disk]")?.addEventListener("click", async () => {
+      const targetName = fnInput.value.trim() || defaultFileName;
+      // 1. Android native MediaStore Download/Mathra
+      const androidStorage = (window as unknown as AndroidClipboardGlobal).MathraAndroidStorage;
+      if (androidStorage && typeof androidStorage.saveMathraText === "function") {
+        const res = androidStorage.saveMathraText(targetName, json);
+        if (res.startsWith("OK:")) {
+          const p = res.slice(3);
+          statusEl.textContent = `Tersimpan di: ${p}`;
+          statusEl.classList.add("is-ok");
+          showToast(`Dokumen tersimpan di ${p}`);
+          return;
+        }
+        statusEl.textContent = `Gagal menyimpan: ${res.replace(/^ERR:/, "")}`;
+        return;
+      }
+
+      // 2. Linux / Desktop native Rust filesystem save
+      if (isTauriRuntime()) {
+        try {
+          const savedPath = await saveMathraFile(targetName, json);
+          statusEl.textContent = `Tersimpan di: ${savedPath}`;
+          statusEl.classList.add("is-ok");
+          showToast(`Dokumen tersimpan di ${savedPath}`);
+          return;
+        } catch (err) {
+          statusEl.textContent = `Gagal menyimpan: ${String(err)}`;
+          return;
+        }
+      }
+
+      // 3. Browser fallback
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = targetName.endsWith(".mathra") ? targetName : `${targetName}.mathra`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      statusEl.textContent = `Diunduh via browser: ${a.download}`;
+      statusEl.classList.add("is-ok");
+      showToast(`Dokumen diunduh (${a.download})`);
+    });
+
+    const applyLoadedJson = async (rawText: string, label: string) => {
+      try {
+        renderBoard(await importMathraJson(rawText));
+        canvas.scheduleViewportSync();
+        showToast(`Dokumen dimuat (${label})`);
+        close();
+      } catch (err) {
+        statusEl.textContent = `Gagal memuat file: ${String(err)}`;
+        statusEl.classList.remove("is-ok");
+      }
+    };
+
+    overlay.querySelector<HTMLInputElement>("[data-load-file]")?.addEventListener("change", async (e) => {
+      const f = (e.target as HTMLInputElement).files?.[0];
+      if (!f) return;
+      const text = await f.text();
+      await applyLoadedJson(text, f.name);
+    });
+
+    overlay.querySelectorAll<HTMLButtonElement>("[data-load-saved]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const name = btn.dataset.loadSaved ?? "";
+        if (!name) return;
+        try {
+          const text = await readSavedMathraFile(name);
+          await applyLoadedJson(text, name);
+        } catch (err) {
+          statusEl.textContent = `Gagal membaca ${name}: ${String(err)}`;
+        }
+      });
+    });
+
+    overlay.querySelector("[data-copy-json]")?.addEventListener("click", () => {
+      void copyTextToClipboard(json, "JSON .mathra disalin ke clipboard");
+    });
+
+    overlay.querySelector("[data-import-text]")?.addEventListener("click", async () => {
+      const raw = jsonBox.value.trim();
+      if (!raw) return;
+      await applyLoadedJson(raw, "Teks JSON");
+    });
+
+    document.body.appendChild(overlay);
+  };
+
+  document.getElementById("btn-export")?.addEventListener("click", () => {
+    void openSaveLoadModal();
   });
 
   // Formula Catalog + Custom Formulas (offline localStorage + copy/paste to Papan).
@@ -9240,6 +9497,7 @@ async function bootstrap(): Promise<void> {
 
   const mountPlane2DWidget = (bodyEl: HTMLElement, w: BoardStatWidget) => {
     let kind: Plane2DKind = "pythagoras";
+    let pythMode: PythagorasSolveMode = "c";
     let unit: SolidLengthUnit = "cm";
     let showSquares = true;
     let params: Record<string, number> = defaultPlane2DParams(kind);
@@ -9253,6 +9511,14 @@ async function bootstrap(): Promise<void> {
               `<button class="seg-btn${k === kind ? " is-on" : ""}" data-p2d-kind="${k}" type="button">${PLANE2D_SPECS[k].name}</button>`,
           )
           .join("")}
+      </div>
+
+      <div class="solid3d-mode-row" data-p2d-pyth-row>
+        <div class="seg-group" role="group" aria-label="Pilih sisi Pythagoras yang dicari">
+          <button class="seg-btn is-on" data-p2d-pmode="c" type="button">Cari Miring (c)</button>
+          <button class="seg-btn" data-p2d-pmode="a" type="button">Cari Alas (a)</button>
+          <button class="seg-btn" data-p2d-pmode="b" type="button">Cari Tinggi (b)</button>
+        </div>
       </div>
 
       <div class="solid3d-mode-row">
@@ -9296,16 +9562,18 @@ async function bootstrap(): Promise<void> {
     const metricsEl = bodyEl.querySelector<HTMLElement>("[data-p2d-metrics]")!;
     const slidersEl = bodyEl.querySelector<HTMLElement>("[data-p2d-sliders]")!;
     const titleNoteEl = bodyEl.querySelector<HTMLElement>("[data-p2d-title]")!;
+    const pythRowEl = bodyEl.querySelector<HTMLElement>("[data-p2d-pyth-row]")!;
     const sqBtn = bodyEl.querySelector<HTMLButtonElement>("[data-p2d-sq]")!;
     const dropPrimBtn = bodyEl.querySelector<HTMLButtonElement>("[data-p2d-drop-prim]")!;
 
     const renderVisualAndMetrics = () => {
-      const m = computePlane2DMetrics(kind, params, unit);
-      svgEl.innerHTML = renderPlane2DSvg(kind, params, unit, { showSquares });
+      const m = computePlane2DMetrics(kind, params, unit, { pythMode });
+      svgEl.innerHTML = renderPlane2DSvg(kind, params, unit, { showSquares, pythMode });
       titleNoteEl.textContent = `${PLANE2D_SPECS[kind].name} (${unit})`;
+      pythRowEl.style.display = kind === "pythagoras" ? "" : "none";
       sqBtn.style.display = kind === "pythagoras" ? "" : "none";
       dropPrimBtn.textContent = m.primaryCardLabel;
-      dropPrimBtn.style.display = m.primaryCardLabel === "→ Luas" ? "none" : "";
+      dropPrimBtn.style.display = m.primaryCardLabel === "→ Luas" || m.valid === false ? "none" : "";
 
       metricsEl.innerHTML = m.cards
         .map(
@@ -9328,7 +9596,8 @@ async function bootstrap(): Promise<void> {
 
     const renderSliders = () => {
       slidersEl.innerHTML = "";
-      for (const def of PLANE2D_SPECS[kind].params) {
+      const paramDefs = kind === "pythagoras" ? getPythagorasParamDefs(pythMode) : PLANE2D_SPECS[kind].params;
+      for (const def of paramDefs) {
         const val = params[def.key] ?? def.defaultVal;
         const initRange =
           def.isAngle || def.isRatio
@@ -9484,16 +9753,38 @@ async function bootstrap(): Promise<void> {
       });
     });
 
+    bodyEl.querySelectorAll<HTMLButtonElement>("[data-p2d-pmode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextMode = (btn.dataset.p2dPmode as PythagorasSolveMode) ?? "c";
+        if (nextMode === pythMode) return;
+        pythMode = nextMode;
+        params =
+          pythMode === "c"
+            ? { a: 3, b: 4 }
+            : pythMode === "a"
+              ? { c: 5, b: 4 }
+              : { c: 5, a: 3 };
+        bodyEl.querySelectorAll<HTMLButtonElement>("[data-p2d-pmode]").forEach((b) => {
+          b.classList.toggle("is-on", b.dataset.p2dPmode === pythMode);
+        });
+        renderSliders();
+        renderVisualAndMetrics();
+      });
+    });
+
     dropPrimBtn.addEventListener("click", () => {
-      const m = computePlane2DMetrics(kind, params, unit);
-      void dropScalarToBoard(kind === "pythagoras" ? "c" : "busur", m.primaryCardExpr, w);
+      const m = computePlane2DMetrics(kind, params, unit, { pythMode });
+      if (m.valid === false || !m.primaryCardExpr) return;
+      void dropScalarToBoard(kind === "pythagoras" ? pythMode : "busur", m.primaryCardExpr, w);
     });
     bodyEl.querySelector("[data-p2d-drop-area]")!.addEventListener("click", () => {
-      const m = computePlane2DMetrics(kind, params, unit);
+      const m = computePlane2DMetrics(kind, params, unit, { pythMode });
+      if (m.valid === false || !m.areaCardExpr) return;
       void dropScalarToBoard("L", m.areaCardExpr, w);
     });
     bodyEl.querySelector("[data-p2d-drop-perim]")!.addEventListener("click", () => {
-      const m = computePlane2DMetrics(kind, params, unit);
+      const m = computePlane2DMetrics(kind, params, unit, { pythMode });
+      if (m.valid === false || !m.perimeterCardExpr) return;
       void dropScalarToBoard("K", m.perimeterCardExpr, w);
     });
 
@@ -9660,6 +9951,180 @@ async function bootstrap(): Promise<void> {
     refresh();
   };
 
+  const mountRadixWidget = (bodyEl: HTMLElement, w: BoardStatWidget) => {
+    let mode: "single" | "bitwise" = "single";
+    let signed = false;
+    let regA = 0b00101010; // 42
+    let regB = 0b00001110; // 14
+    let op: "AND" | "OR" | "XOR" | "+" | "-" | "<<" | ">>" | "NOT" = "XOR";
+
+    const toByte = (n: number) => ((n % 256) + 256) % 256;
+    const toBin8 = (n: number) => toByte(n).toString(2).padStart(8, "0");
+    const fmtBin = (b: string) => `${b.slice(0, 4)} ${b.slice(4)}`;
+    const fmtHex = (n: number) => `0x${toByte(n).toString(16).toUpperCase().padStart(2, "0")}`;
+
+    const computeRes = () => {
+      if (mode === "single") {
+        const sVal = regA >= 128 ? regA - 256 : regA;
+        return {
+          val: regA,
+          displayDec: signed ? sVal : regA,
+          dropExpr: signed && sVal < 0 ? `twos(${sVal})` : `0b${toBin8(regA)}`,
+        };
+      }
+      let res = regA;
+      let expr = `0b${toBin8(regA)}`;
+      if (op === "NOT") {
+        res = (~regA) & 0xff;
+        expr = `NOT 0b${toBin8(regA)}`;
+      } else if (op === "AND") {
+        res = regA & regB;
+        expr = `0b${toBin8(regA)} AND 0b${toBin8(regB)}`;
+      } else if (op === "OR") {
+        res = regA | regB;
+        expr = `0b${toBin8(regA)} OR 0b${toBin8(regB)}`;
+      } else if (op === "XOR") {
+        res = regA ^ regB;
+        expr = `0b${toBin8(regA)} XOR 0b${toBin8(regB)}`;
+      } else if (op === "+") {
+        res = regA + regB;
+        expr = `${fmtHex(regA)} + ${fmtHex(regB)}`;
+      } else if (op === "-") {
+        res = regA - regB;
+        expr = `${fmtHex(regA)} - ${fmtHex(regB)}`;
+      } else if (op === "<<") {
+        const sh = regB & 7;
+        res = (regA << sh) & 0xff;
+        expr = `0b${toBin8(regA)} << ${sh}`;
+      } else if (op === ">>") {
+        const sh = regB & 7;
+        res = regA >>> sh;
+        expr = `0b${toBin8(regA)} >> ${sh}`;
+      }
+      const rByte = toByte(res);
+      const sVal = rByte >= 128 ? rByte - 256 : rByte;
+      return { val: rByte, displayDec: signed ? sVal : res, dropExpr: expr };
+    };
+
+    const render = () => {
+      const r = computeRes();
+      const weights = [128, 64, 32, 16, 8, 4, 2, 1];
+      const aBin = toBin8(regA);
+      const bBin = toBin8(regB);
+      const rBin = toBin8(r.val);
+
+      bodyEl.innerHTML = `
+        <div class="solid3d-mode-row">
+          <div class="seg-group">
+            <button class="seg-btn${mode === "single" ? " is-on" : ""}" data-rx-mode="single" type="button">1 Register</button>
+            <button class="seg-btn${mode === "bitwise" ? " is-on" : ""}" data-rx-mode="bitwise" type="button">Bitwise A op B</button>
+          </div>
+          <button class="seg-btn${signed ? " is-on" : ""}" data-rx-sign="1" type="button" title="Toggle Unsigned 0..255 atau Signed Two's Complement -128..127">${signed ? "Signed (−128..127)" : "Unsigned (0..255)"}</button>
+        </div>
+
+        <div class="radix-reg-head">
+          <span>Register A (${regA} · ${fmtHex(regA)})</span>
+          <button class="btn-subtle" data-rx-zero="A" type="button" style="min-height:22px;padding:2px 6px;font-size:10.5px">Reset A</button>
+        </div>
+        <div class="radix-bit-grid">
+          ${weights
+            .map(
+              (wt, i) => `
+              <button class="radix-bit-btn${aBin[i] === "1" ? " is-on" : ""}" data-rx-flip="A:${7 - i}" type="button">
+                <span class="w">${signed && i === 0 ? "−128" : wt}</span>
+                <span class="v">${aBin[i]}</span>
+              </button>`,
+            )
+            .join("")}
+        </div>
+
+        ${
+          mode === "bitwise"
+            ? `
+            <div class="radix-op-bar">
+              ${(["AND", "OR", "XOR", "+", "-", "<<", ">>", "NOT"] as const)
+                .map(
+                  (o) =>
+                    `<button class="seg-btn${op === o ? " is-on" : ""}" data-rx-op="${o}" type="button">${o}</button>`,
+                )
+                .join("")}
+            </div>
+            ${
+              op !== "NOT"
+                ? `
+                <div class="radix-reg-head">
+                  <span>Register B (${op === "<<" || op === ">>" ? `geser ${regB & 7} bit` : `${regB} · ${fmtHex(regB)}`})</span>
+                  <button class="btn-subtle" data-rx-zero="B" type="button" style="min-height:22px;padding:2px 6px;font-size:10.5px">Reset B</button>
+                </div>
+                <div class="radix-bit-grid">
+                  ${weights
+                    .map(
+                      (wt, i) => `
+                      <button class="radix-bit-btn${bBin[i] === "1" ? " is-on" : ""}" data-rx-flip="B:${7 - i}" type="button">
+                        <span class="w">${wt}</span>
+                        <span class="v">${bBin[i]}</span>
+                      </button>`,
+                    )
+                    .join("")}
+                </div>`
+                : ""
+            }`
+            : ""
+        }
+
+        <div class="radix-base-grid" style="margin-top:8px">
+          <div class="radix-base-pill"><span>DEC 10</span><strong>${r.displayDec}</strong></div>
+          <div class="radix-base-pill"><span>BIN 2</span><strong>${fmtBin(rBin)}</strong></div>
+          <div class="radix-base-pill"><span>OCT 8</span><strong>0o${r.val.toString(8)}</strong></div>
+          <div class="radix-base-pill"><span>HEX 16</span><strong>${fmtHex(r.val)}</strong></div>
+        </div>
+
+        <div class="widget-footer-actions">
+          <span class="formula-note">${escapeHtml(r.dropExpr)}</span>
+          <button class="btn-subtle" data-rx-drop="1" type="button" style="min-height:26px;padding:3px 10px;font-size:11px">+ Jatuhkan ke Papan</button>
+        </div>
+      `;
+
+      bodyEl.querySelectorAll<HTMLButtonElement>("[data-rx-mode]").forEach((b) => {
+        b.addEventListener("click", () => {
+          mode = (b.dataset.rxMode as "single" | "bitwise") ?? "single";
+          render();
+        });
+      });
+      bodyEl.querySelector<HTMLButtonElement>("[data-rx-sign]")?.addEventListener("click", () => {
+        signed = !signed;
+        render();
+      });
+      bodyEl.querySelectorAll<HTMLButtonElement>("[data-rx-zero]").forEach((b) => {
+        b.addEventListener("click", () => {
+          if (b.dataset.rxZero === "A") regA = 0;
+          else regB = 0;
+          render();
+        });
+      });
+      bodyEl.querySelectorAll<HTMLButtonElement>("[data-rx-flip]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const [reg, bitStr] = (b.dataset.rxFlip ?? "A:0").split(":");
+          const mask = 1 << Number(bitStr);
+          if (reg === "A") regA ^= mask;
+          else regB ^= mask;
+          render();
+        });
+      });
+      bodyEl.querySelectorAll<HTMLButtonElement>("[data-rx-op]").forEach((b) => {
+        b.addEventListener("click", () => {
+          op = (b.dataset.rxOp as typeof op) ?? "XOR";
+          render();
+        });
+      });
+      bodyEl.querySelector<HTMLButtonElement>("[data-rx-drop]")?.addEventListener("click", () => {
+        void dropScalarToBoard("", r.dropExpr, w);
+      });
+    };
+
+    render();
+  };
+
   const WIDGET_TITLES: Record<StatWidgetKind, string> = {
     pie: "Diagram Lingkaran & Batang",
     summary: "Ringkasan Data & Box Plot",
@@ -9670,6 +10135,7 @@ async function bootstrap(): Promise<void> {
     units: "Konverter & Hitung Satuan",
     vector2d: "Vektor & Geometri 2D",
     plane2d: "Bangun Datar 2D & Pythagoras",
+    radix: "Lab Biner, Hexa & Bitwise 8-Bit",
   };
 
   const spawnStatWidget = (
@@ -9722,7 +10188,11 @@ async function bootstrap(): Promise<void> {
     positionWorldCard(el, canvas.worldToScreenX(w.x), canvas.worldToScreenY(w.y), getCardZoom());
 
     const noEditDrawer =
-      kind === "solid3d" || kind === "units" || kind === "vector2d" || kind === "plane2d";
+      kind === "solid3d" ||
+      kind === "units" ||
+      kind === "vector2d" ||
+      kind === "plane2d" ||
+      kind === "radix";
     const kindBadge =
       kind === "solid3d"
         ? "3D"
@@ -9732,7 +10202,9 @@ async function bootstrap(): Promise<void> {
             ? "Vektor"
             : kind === "plane2d"
               ? "2D"
-              : "Statistik";
+              : kind === "radix"
+                ? "Biner"
+                : "Statistik";
     el.innerHTML = `
       <div class="step-float-head">
         <div style="display:flex;align-items:center;gap:6px;min-width:0">
@@ -9780,6 +10252,7 @@ async function bootstrap(): Promise<void> {
     else if (kind === "units") mountUnitsWidget(bodyEl, w);
     else if (kind === "vector2d") mountVector2DWidget(bodyEl, w);
     else if (kind === "plane2d") mountPlane2DWidget(bodyEl, w);
+    else if (kind === "radix") mountRadixWidget(bodyEl, w);
     else mountRegressionWidget(bodyEl, w);
 
     el.addEventListener("pointerdown", () => {

@@ -41,10 +41,12 @@ const boardLayout = await bundleModule("src/boardLayout.ts", "boardLayout.mjs");
 const boardTheme = await bundleModule("src/boardTheme.ts", "boardTheme.mjs");
 
 function assertCleanSvg(svg, label) {
-  assert.ok(typeof svg === "string" && svg.includes("<svg"), `${label}: missing <svg>`);
+  assert.ok(typeof svg === "string" && svg.includes("<svg") && svg.includes("</svg>"), `${label}: missing <svg>...</svg>`);
   assert.ok(!svg.includes("NaN"), `${label}: contains NaN`);
   assert.ok(!svg.includes("Infinity"), `${label}: contains Infinity`);
   assert.ok(!svg.includes("undefined"), `${label}: contains undefined`);
+  assert.ok(!/font-family=""/.test(svg), `${label}: broken nested double quotes in font-family (breaks PNG export)`);
+  assert.ok(!/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/.test(svg), `${label}: unescaped bare & breaks strict XML SVG parsing`);
 }
 
 // ============================================================================
@@ -1115,6 +1117,232 @@ test("methodCardAccent & branchCurve: inherits source color safely and computes 
   assert.equal(hCurve.x1, 230);
   assert.equal(hCurve.x2, 360);
   assert.ok(hCurve.midX > 230 && hCurve.midX < 360, "horizontal midpoint must lie between cards");
+});
+
+test("boardTheme: exhaustive 360-degree hue sweep (36 hues x Light/Dark) passes WCAG contrast", () => {
+  const hslToHexLocal = (h, s, l) => {
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) [r, g, b] = [c, x, 0];
+    else if (h < 120) [r, g, b] = [x, c, 0];
+    else if (h < 180) [r, g, b] = [0, c, x];
+    else if (h < 240) [r, g, b] = [0, x, c];
+    else if (h < 300) [r, g, b] = [x, 0, c];
+    else [r, g, b] = [c, 0, x];
+    const f = (v) => Math.round((v + m) * 255).toString(16).padStart(2, "0");
+    return `#${f(r)}${f(g)}${f(b)}`;
+  };
+
+  for (let hue = 0; hue < 360; hue += 10) {
+    const hex = hslToHexLocal(hue, 0.92, 0.52);
+    for (const mode of ["light", "dark"]) {
+      const inkHex = mode === "dark" ? "#f1f5f9" : "#0f172a";
+      const surfaceBg = mode === "dark" ? "#141936" : "#ffffff";
+
+      const pal = boardTheme.computeBoardPalette("custom", hex, mode, true);
+      const bgCr = boardTheme.wcagContrastRatio(pal.canvasBg, inkHex);
+      assert.ok(bgCr >= 10, `Hue ${hue}° (${mode}) canvas contrast ${bgCr.toFixed(2)} < 10`);
+
+      const card = boardTheme.computeCardColorStyle(hex, mode, true);
+      const cardCr = boardTheme.wcagContrastRatio(card.baseHex, inkHex);
+      assert.ok(cardCr >= 9, `Hue ${hue}° (${mode}) card contrast ${cardCr.toFixed(2)} < 9`);
+
+      const acc = boardTheme.computeMethodCardAccent(hex, mode);
+      const titleCr = boardTheme.wcagContrastRatio(acc.titleColor, surfaceBg);
+      assert.ok(titleCr >= 4.5, `Hue ${hue}° (${mode}) method title contrast ${titleCr.toFixed(2)} < 4.5`);
+    }
+  }
+});
+
+test("boardTheme: classifyCardShape exhaustive regression matrix (24 expressions)", () => {
+  const cases = [
+    [{ expression: "0" }, null, "atom"],
+    [{ expression: "360" }, null, "atom"],
+    [{ expression: "-42.75" }, null, "atom"],
+    [{ expression: "12 + 3 * 4" }, null, "op"],
+    [{ expression: "\\frac{3}{4} \\div \\frac{2}{5}" }, null, "op"],
+    [{ expression: "\\sum_{i=1}^{10} i" }, null, "op"],
+    [{ expression: "\\prod_{k=1}^{5} k" }, null, "op"],
+    [{ expression: "2x + 5 = 15" }, null, "equation"],
+    [{ expression: "x^2 - 5x + 6 = 0" }, null, "equation"],
+    [{ expression: "-2x < 6" }, null, "equation"],
+    [{ expression: "3x \\ge 9" }, null, "equation"],
+    [{ expression: "x \\leq 4" }, null, "equation"],
+    [{ expression: "x + y = 5 ; x - y = 1" }, null, "system"],
+    [{ expression: "x + y + z = 6 ; 2x - y = 3" }, { is_system: true }, "system"],
+    [{ expression: "x^3 - 3x^2 + 2" }, { status: "function_x" }, "function"],
+    [{ expression: "\\int 3x^2 dx" }, null, "function"],
+    [{ expression: "\\lim_{x \\to 0} \\frac{\\sin(x)}{x}" }, null, "function"],
+    [{ expression: "\\frac{d}{dx}(x^3)" }, null, "function"],
+    [{ expression: "y' = 2x + 1" }, null, "function"],
+    [{ expression: "\\begin{pmatrix}1 & 2 \\\\ 3 & 4\\end{pmatrix}" }, null, "matrix"],
+    [{ expression: "A" }, { is_matrix: true }, "matrix"],
+    [{ expression: "42", is_answer: true }, null, "answer"],
+    [{ expression: "2x + 5 = 15", is_answer: true }, null, "answer"],
+    [{ expression: "Soal No. 1 (Budi)", is_note: true }, null, "note"],
+  ];
+  for (const [blk, ev, expected] of cases) {
+    assert.equal(
+      boardTheme.classifyCardShape(blk, ev),
+      expected,
+      `classifyCardShape(${JSON.stringify(blk)}) expected ${expected}`,
+    );
+  }
+});
+
+test("plane2d: Pythagoras 3-mode (Cari c, Cari a, Cari b) roundtrip, invalid c<=leg guard, and clean XML SVG", () => {
+  // Cari Alas a: c=5, b=4 -> a=3
+  const ma = plane2d.computePlane2DMetrics("pythagoras", { c: 5, b: 4 }, "cm", { pythMode: "a" });
+  assert.equal(ma.valid, true);
+  assert.ok(ma.cards[0].latex.startsWith("3"), `expected a=3, got ${ma.cards[0].latex}`);
+  assert.ok(Math.abs(ma.area - 6) < 1e-9);
+  assert.ok(Math.abs(ma.perimeter - 12) < 1e-9);
+  assertCleanSvg(plane2d.renderPlane2DSvg("pythagoras", { c: 5, b: 4 }, "cm", { pythMode: "a" }), "pyth mode a");
+
+  // Cari Tinggi b: c=13, a=5 -> b=12; and irrational c=4, a=2 -> b=2√3
+  const mb = plane2d.computePlane2DMetrics("pythagoras", { c: 13, a: 5 }, "m", { pythMode: "b" });
+  assert.equal(mb.valid, true);
+  assert.ok(mb.cards[0].latex.startsWith("12"), `expected b=12, got ${mb.cards[0].latex}`);
+  const mbIrr = plane2d.computePlane2DMetrics("pythagoras", { c: 4, a: 2 }, "cm", { pythMode: "b" });
+  assert.ok(mbIrr.cards[0].latex.startsWith("2\\sqrt{3}"), `expected 2sqrt(3), got ${mbIrr.cards[0].latex}`);
+  assertCleanSvg(plane2d.renderPlane2DSvg("pythagoras", { c: 4, a: 2 }, "cm", { pythMode: "b" }), "pyth mode b");
+
+  // Invalid c <= b MUST return valid=false cleanly with zero NaN!
+  const invA = plane2d.computePlane2DMetrics("pythagoras", { c: 4, b: 5 }, "cm", { pythMode: "a" });
+  assert.equal(invA.valid, false);
+  assert.equal(invA.area, 0);
+  assertCleanSvg(plane2d.renderPlane2DSvg("pythagoras", { c: 4, b: 5 }, "cm", { pythMode: "a" }), "pyth invalid a");
+
+  // Roundtrip across 20 (a, b) pairs: compute c -> solve back a & b
+  for (let a = 1; a <= 5; a++) {
+    for (let b = 1; b <= 4; b++) {
+      const c = Math.hypot(a, b);
+      const backA = plane2d.computePlane2DMetrics("pythagoras", { c, b }, "cm", { pythMode: "a" });
+      const backB = plane2d.computePlane2DMetrics("pythagoras", { c, a }, "cm", { pythMode: "b" });
+      assert.ok(Math.abs(backA.area - 0.5 * a * b) < 1e-6);
+      assert.ok(Math.abs(backB.area - 0.5 * a * b) < 1e-6);
+    }
+  }
+});
+
+test("svgRenderers: renderRadixVisualStage renders 4 bases, division rows, bit table, and nibbles safely", () => {
+  const html = svgRenderers.renderRadixVisualStage({
+    kind: "convert",
+    bit_width: 8,
+    dec_str: "42",
+    bin_grouped: "0010 1010",
+    oct_str: "0o52",
+    hex_str: "0x2A",
+    division_rows: [
+      { dividend: "42", divisor: 2, quotient: "21", remainder: 0, remainder_digit: "0" },
+      { dividend: "21", divisor: 2, quotient: "10", remainder: 1, remainder_digit: "1" },
+    ],
+    power_weights: [
+      { weight: 128, bit: 0 },
+      { weight: 64, bit: 0 },
+      { weight: 32, bit: 1 },
+      { weight: 16, bit: 0 },
+      { weight: 8, bit: 1 },
+      { weight: 4, bit: 0 },
+      { weight: 2, bit: 1 },
+      { weight: 1, bit: 0 },
+    ],
+    nibbles: [
+      { bits: "0010", hex_digit: "2" },
+      { bits: "1010", hex_digit: "A" },
+    ],
+    bit_rows: [
+      { label: "A (42)", bits: "00101010", is_carry: false, is_result: false },
+      { label: "Hasil", bits: "00111000", is_carry: false, is_result: true },
+    ],
+    summary_note: "32 + 8 + 2 = 42",
+  });
+  assert.ok(html.includes("0x2A") && html.includes("0o52") && html.includes("0010 1010"));
+  assert.ok(html.includes("Tabel Pembagian Bersusun") && html.includes("Pengelompokan 4-Bit"));
+  assert.ok(!html.includes("NaN") && !html.includes("undefined"));
+});
+
+test("svgRenderers: renderHumanVisualStage renders all 5 human visualizers with strict XML SVG safety", () => {
+  // 1. Horner
+  const hHtml = svgRenderers.renderHumanVisualStage({
+    kind: "horner",
+    var: "x",
+    k_str: "2",
+    dividend_latex: "x^3 - 4x^2 + x + 6",
+    divisor_latex: "x - 2",
+    coeffs: ["1", "-4", "1", "6"],
+    products: ["—", "2", "-4", "-6"],
+    results: ["1", "-2", "-3", "0"],
+    quotient_latex: "x^2 - 2x - 3",
+    remainder_str: "0",
+  });
+  assert.ok(hHtml.includes("k = 2") && hHtml.includes("Sisa R = 0"));
+
+  // 2. Pascal Pyramid SVG
+  const pHtml = svgRenderers.renderHumanVisualStage({
+    kind: "pascal",
+    n: 3,
+    u_latex: "x",
+    v_latex: "2",
+    is_minus: false,
+    rows: [["1"], ["1", "1"], ["1", "2", "1"], ["1", "3", "3", "1"]],
+    terms: [
+      { coeff: "1", u_pow: 3, v_pow: 0, term_latex: "x^3" },
+      { coeff: "3", u_pow: 2, v_pow: 1, term_latex: "6x^2" },
+    ],
+    expanded_latex: "x^3 + 6x^2 + 12x + 8",
+  });
+  assertCleanSvg(pHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "pascal pyramid");
+
+  // 3. Abs Distance Number-Line SVG
+  const aHtml = svgRenderers.renderHumanVisualStage({
+    kind: "abs_distance",
+    var: "x",
+    op: "<",
+    center_str: "3",
+    center_f64: 3,
+    radius_str: "5",
+    radius_f64: 5,
+    left_str: "-2",
+    left_f64: -2,
+    right_str: "8",
+    right_f64: 8,
+    region_mode: "inside",
+    closed: false,
+    solution_latex: "-2 < x < 8",
+    solution_display: "-2 < x < 8",
+  });
+  assertCleanSvg(aHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "abs distance");
+
+  // 4. Gauss Pairing Rainbow SVG
+  const gHtml = svgRenderers.renderHumanVisualStage({
+    kind: "sequence_gauss",
+    seq_kind: "arithmetic",
+    first_str: "3",
+    step_str: "4",
+    n: 10,
+    terms: ["3", "7", "11", "...", "35", "39"],
+    un_str: "39",
+    sn_str: "210",
+    pair_sum_str: "42",
+    gauss_pairs: [["3", "39"], ["7", "35"]],
+    inf_sum_str: null,
+  });
+  assertCleanSvg(gHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "gauss pairing");
+
+  // 5. Truth Table
+  const tHtml = svgRenderers.renderHumanVisualStage({
+    kind: "truth_table",
+    vars: ["p", "q"],
+    headers: ["p", "q", "p ∧ q"],
+    rows: [[true, true, true], [true, false, false], [false, true, false], [false, false, false]],
+    classification: "Kontingensi",
+    true_count: 1,
+    total_rows: 4,
+  });
+  assert.ok(tHtml.includes("Kontingensi") && tHtml.includes("B (1)") && tHtml.includes("S (0)"));
 });
 
 test.after(() => {

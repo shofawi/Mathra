@@ -6,6 +6,23 @@
 import type { SolidLengthUnit } from "./solid3d";
 
 export type Plane2DKind = "pythagoras" | "circle" | "trapezoid" | "parallelogram" | "kite";
+export type PythagorasSolveMode = "c" | "a" | "b";
+
+export function getPythagorasParamDefs(mode: PythagorasSolveMode): Plane2DParamDef[] {
+  if (mode === "a") {
+    return [
+      { key: "c", label: "Sisi miring c", min: 1.5, max: 24, step: 0.5, defaultVal: 5 },
+      { key: "b", label: "Tinggi b", min: 0.5, max: 20, step: 0.5, defaultVal: 4 },
+    ];
+  }
+  if (mode === "b") {
+    return [
+      { key: "c", label: "Sisi miring c", min: 1.5, max: 24, step: 0.5, defaultVal: 5 },
+      { key: "a", label: "Alas a", min: 0.5, max: 20, step: 0.5, defaultVal: 3 },
+    ];
+  }
+  return PLANE2D_SPECS.pythagoras.params;
+}
 
 export interface Plane2DParamDef {
   key: string;
@@ -119,6 +136,26 @@ function formatExactHypotenuse(a: number, b: number): { latex: string; plain: st
   return { latex: fmtNum(numeric, 3), plain: `sqrt(${fmtNum(a)}^2 + ${fmtNum(b)}^2)`, numeric };
 }
 
+function formatExactDiffSqrt(c: number, leg: number): { latex: string; plain: string; numeric: number } {
+  const diff = c * c - leg * leg;
+  if (diff <= 0) return { latex: "0", plain: "0", numeric: 0 };
+  const numeric = Math.sqrt(diff);
+  if (Number.isInteger(c) && Number.isInteger(leg)) {
+    const sq = Math.round(diff);
+    const s = simplifyIntSqrtLatex(sq);
+    return { latex: s.latex, plain: s.plain, numeric };
+  }
+  if (Number.isInteger(c * 2) && Number.isInteger(leg * 2)) {
+    const sq4 = Math.round(4 * diff);
+    const root = Math.round(Math.sqrt(sq4));
+    if (root * root === sq4) {
+      const val = root / 2;
+      return { latex: fmtNum(val, 2), plain: fmtNum(val, 2), numeric };
+    }
+  }
+  return { latex: fmtNum(numeric, 3), plain: `sqrt(${fmtNum(c)}^2 - ${fmtNum(leg)}^2)`, numeric };
+}
+
 export interface Plane2DMetricCard {
   label: string;
   latex: string;
@@ -126,6 +163,8 @@ export interface Plane2DMetricCard {
 }
 
 export interface Plane2DMetrics {
+  valid?: boolean;
+  error?: string;
   area: number;
   perimeter: number;
   primaryCardExpr: string;
@@ -140,11 +179,95 @@ export function computePlane2DMetrics(
   kind: Plane2DKind,
   params: Record<string, number>,
   unit: SolidLengthUnit = "cm",
+  opts: { pythMode?: PythagorasSolveMode } = {},
 ): Plane2DMetrics {
   const u = `\\text{${unit}}`;
   const u2 = `\\text{${unit}}^2`;
 
   if (kind === "pythagoras") {
+    const pythMode: PythagorasSolveMode = opts.pythMode ?? "c";
+
+    if (pythMode === "a" || pythMode === "b") {
+      const c = Math.max(0.01, params.c ?? 5);
+      const known = Math.max(0.01, pythMode === "a" ? (params.b ?? 4) : (params.a ?? 3));
+      const knownName = pythMode === "a" ? "b" : "a";
+      const targetName = pythMode;
+      const targetTitle = pythMode === "a" ? "Sisi alas (a)" : "Sisi tinggi (b)";
+
+      if (c <= known + 1e-9) {
+        return {
+          valid: false,
+          error: `Sisi miring c (${fmtNum(c)}) harus lebih panjang dari sisi ${knownName} (${fmtNum(known)}).`,
+          area: 0,
+          perimeter: 0,
+          primaryCardExpr: "",
+          primaryCardLabel: `→ Sisi ${targetName}`,
+          areaCardExpr: "",
+          perimeterCardExpr: "",
+          cards: [
+            { label: targetTitle, latex: "\\text{Tidak valid}", sub: `Syarat: c > ${knownName}` },
+            { label: "Luas (L)", latex: "—", sub: `Perbesar c atau kecilkan ${knownName}` },
+            { label: "Keliling", latex: "—", sub: "Segitiga tidak terbentuk" },
+          ],
+          stepsLatex: [
+            {
+              desc: "Syarat segitiga siku-siku",
+              latex: `c > ${knownName}\\;\\text{(saat ini } ${fmtNum(c)} \\le ${fmtNum(known)}\\text{)}`,
+            },
+          ],
+        };
+      }
+
+      const leg = formatExactDiffSqrt(c, known);
+      const a = pythMode === "a" ? leg.numeric : known;
+      const b = pythMode === "b" ? leg.numeric : known;
+      const area = 0.5 * a * b;
+      const perimeter = a + b + c;
+      const alpha = (Math.atan2(b, a) * 180) / Math.PI;
+      const beta = 90 - alpha;
+
+      return {
+        valid: true,
+        area,
+        perimeter,
+        primaryCardExpr: `sqrt(${fmtNum(c)}^2 - ${fmtNum(known)}^2)`,
+        primaryCardLabel: `→ Sisi ${targetName}`,
+        areaCardExpr: `1/2 * ${fmtNum(a, 3)} * ${fmtNum(b, 3)}`,
+        perimeterCardExpr: `${fmtNum(a, 3)} + ${fmtNum(b, 3)} + ${fmtNum(c)}`,
+        cards: [
+          {
+            label: targetTitle,
+            latex: `${leg.latex}\\,${u}`,
+            sub: leg.latex.includes("sqrt") ? `≈ ${fmtNum(leg.numeric, 3)} ${unit}` : `Triple eksak`,
+          },
+          {
+            label: "Luas (L)",
+            latex: `${fmtNum(area, 2)}\\,${u2}`,
+            sub: `½ × ${fmtNum(a, 2)} × ${fmtNum(b, 2)}`,
+          },
+          {
+            label: "Keliling & Sudut",
+            latex: `${fmtNum(perimeter, 2)}\\,${u}`,
+            sub: `α=${fmtNum(alpha, 1)}°, β=${fmtNum(beta, 1)}°`,
+          },
+        ],
+        stepsLatex: [
+          {
+            desc: `Balik rumus Pythagoras untuk mencari sisi ${targetName}`,
+            latex: `${targetName}^2 = c^2 - ${knownName}^2 = ${fmtNum(c)}^2 - ${fmtNum(known)}^2 = ${fmtNum(c * c)} - ${fmtNum(known * known)} = ${fmtNum(c * c - known * known)}`,
+          },
+          {
+            desc: `Akar kuadrat sisi ${targetName}`,
+            latex: `${targetName} = \\sqrt{${fmtNum(c * c - known * known)}} = ${leg.latex}\\,${u} \\approx ${fmtNum(leg.numeric, 3)}\\,${u}`,
+          },
+          {
+            desc: "Luas & Keliling segitiga siku-siku",
+            latex: `L = \\frac{1}{2}(${fmtNum(a, 2)})(${fmtNum(b, 2)}) = ${fmtNum(area, 2)}\\,${u2}, \\quad K = ${fmtNum(perimeter, 2)}\\,${u}`,
+          },
+        ],
+      };
+    }
+
     const a = Math.max(0.01, params.a ?? 3);
     const b = Math.max(0.01, params.b ?? 4);
     const hyp = formatExactHypotenuse(a, b);
@@ -155,6 +278,7 @@ export function computePlane2DMetrics(
     const beta = 90 - alpha;
 
     return {
+      valid: true,
       area,
       perimeter,
       primaryCardExpr: `sqrt(${fmtNum(a)}^2 + ${fmtNum(b)}^2)`,
@@ -395,16 +519,35 @@ export function renderPlane2DSvg(
   kind: Plane2DKind,
   params: Record<string, number>,
   unit: SolidLengthUnit,
-  opts: { showSquares?: boolean } = {},
+  opts: { showSquares?: boolean; pythMode?: PythagorasSolveMode } = {},
 ): string {
   const W = 360;
   const H = 250;
 
   if (kind === "pythagoras") {
-    const a = Math.max(0.5, params.a ?? 3);
-    const b = Math.max(0.5, params.b ?? 4);
+    const pythMode: PythagorasSolveMode = opts.pythMode ?? "c";
+    let a = Math.max(0.5, params.a ?? 3);
+    let b = Math.max(0.5, params.b ?? 4);
+    let cNum = Math.hypot(a, b);
+    if (pythMode === "a") {
+      const cIn = Math.max(0.5, params.c ?? 5);
+      b = Math.max(0.5, params.b ?? 4);
+      if (cIn <= b + 1e-9) {
+        return `<svg xmlns="http://www.w3.org/2000/svg" class="plane2d-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><rect x="2" y="2" width="${W - 4}" height="${H - 4}" rx="10" fill="var(--paper)" stroke="var(--line)"/><text x="${W / 2}" y="${H / 2 - 6}" text-anchor="middle" font-size="13" font-weight="700" fill="#d97706">Sisi miring c harus lebih panjang dari b</text><text x="${W / 2}" y="${H / 2 + 16}" text-anchor="middle" font-size="11.5" font-family="var(--font-mono)" fill="var(--ink-muted)">c = ${escSvg(fmtNum(cIn))} ≤ b = ${escSvg(fmtNum(b))}</text></svg>`;
+      }
+      cNum = cIn;
+      a = Math.sqrt(cIn * cIn - b * b);
+    } else if (pythMode === "b") {
+      const cIn = Math.max(0.5, params.c ?? 5);
+      a = Math.max(0.5, params.a ?? 3);
+      if (cIn <= a + 1e-9) {
+        return `<svg xmlns="http://www.w3.org/2000/svg" class="plane2d-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><rect x="2" y="2" width="${W - 4}" height="${H - 4}" rx="10" fill="var(--paper)" stroke="var(--line)"/><text x="${W / 2}" y="${H / 2 - 6}" text-anchor="middle" font-size="13" font-weight="700" fill="#d97706">Sisi miring c harus lebih panjang dari a</text><text x="${W / 2}" y="${H / 2 + 16}" text-anchor="middle" font-size="11.5" font-family="var(--font-mono)" fill="var(--ink-muted)">c = ${escSvg(fmtNum(cIn))} ≤ a = ${escSvg(fmtNum(a))}</text></svg>`;
+      }
+      cNum = cIn;
+      b = Math.sqrt(cIn * cIn - a * a);
+    }
     const showSquares = opts.showSquares ?? true;
-    const hyp = formatExactHypotenuse(a, b);
+    const hyp = { numeric: cNum };
 
     // Triangle vertices in math coordinates (y-up):
     // Right angle at O(0, 0), A(a, 0), B(0, b)
