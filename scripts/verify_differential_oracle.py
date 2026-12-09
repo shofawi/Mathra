@@ -324,12 +324,44 @@ def main() -> int:
             assert Fraction(p["area"]) == exp_ar
         checks += 1
 
+    # 15. Senior High SMA & College Bridge (Linear Prog, Function Inverse, Complex, Binomial & Bayes)
+    for sh in data["senior_high"]:
+        sk, p = sh["kind"], sh["payload"]
+        if sk == "proglin":
+            cx, cy, r1, r2 = p["cx"], p["cy"], p["r1"], p["r2"]
+            # Candidate corners of {x>=0, y>=0, x+y<=r1, 2x+y<=r2}
+            cands = [(Fraction(0), Fraction(0)), (Fraction(0), Fraction(min(r1, r2))), (Fraction(min(r1, Fraction(r2, 2))), Fraction(0))]
+            xi = Fraction(r2 - r1)
+            yi = Fraction(2 * r1 - r2)
+            if xi >= 0 and yi >= 0:
+                cands.append((xi, yi))
+            exp_z = max(cx * x + cy * y for x, y in cands)
+            assert Fraction(p["opt_z"]) == exp_z, f"LP mismatch: {p} vs {exp_z}"
+        elif sk == "invers":
+            assert abs(p["back"] - p["x"]) < 1e-8, f"Inverse roundtrip mismatch: {p}"
+        elif sk == "complex":
+            z1 = complex(p["a"], p["b"])
+            z2 = complex(p["c"], p["d"])
+            op = p["op"]
+            exp = z1 + z2 if op == "+" else z1 - z2 if op == "-" else z1 * z2 if op == "*" else z1 / z2
+            assert abs(p["re"] - exp.real) < 1e-8 and abs(p["im"] - exp.imag) < 1e-8
+            assert abs(p["mod"] - abs(exp)) < 1e-8
+        elif sk == "binomial":
+            n, k, pv = p["n"], p["k"], Fraction(p["p_num"], 10)
+            exp = float(math.comb(n, k) * (pv ** k) * ((1 - pv) ** (n - k)))
+            assert abs(p["pmf"] - exp) < 1e-9, f"Binomial mismatch: {p} vs {exp}"
+        elif sk == "bayes":
+            pa, pba, pbna = Fraction(p["pa"], 100), Fraction(p["pba"], 100), Fraction(p["pbna"], 100)
+            exp = float((pa * pba) / (pa * pba + (1 - pa) * pbna))
+            assert abs(p["post"] - exp) < 1e-9, f"Bayes mismatch: {p} vs {exp}"
+        checks += 1
+
     print(
-        f"[Oracle Verification] PASS: {checks} independent cross-checks across 14 domains "
+        f"[Oracle Verification] PASS: {checks} independent cross-checks across 15 domains "
         f"(11 Fraction units, 60 NumPy vectors, 30 Student-t Simpson, 25 Normal CDF, 30 Matrix det, "
         f"50 Exact Rationals, 50 Number Theory, 40 Equations, 30 SPLDV/SPLTV, 25 Calculus, 80 Radix/Bitwise, "
         f"{len(data['human'])} Human Methods, {len(data['elementary'])} Elementary SD, "
-        f"{len(data['junior_high'])} Junior High SMP)."
+        f"{len(data['junior_high'])} Junior High SMP, {len(data['senior_high'])} Senior High SMA/Kuliah)."
     )
     return 0
 

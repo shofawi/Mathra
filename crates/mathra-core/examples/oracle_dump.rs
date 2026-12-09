@@ -7,8 +7,9 @@ use dashu::integer::IBig;
 use mathra_core::{
     EquationOutcome, ExactValue, HumanVisualTrace, LinearSolution, Point2D, SystemSolution, Vec2D,
     analyze_segment, differentiate_expr, eval_abs_relation_str, eval_circle_similarity_str,
-    eval_clock_angle_str, eval_geo_transform_str, eval_horner_str, eval_pascal_binomial_str,
-    eval_pie_chart_str, eval_radix_expr_str, eval_ratio_scale_str, eval_sequence_gauss_str,
+    eval_clock_angle_str, eval_complex_str, eval_func_comp_inv_str, eval_geo_transform_str,
+    eval_horner_str, eval_linear_prog_str, eval_pascal_binomial_str, eval_pie_chart_str,
+    eval_prob_bayes_binom_str, eval_radix_expr_str, eval_ratio_scale_str, eval_sequence_gauss_str,
     eval_str, eval_truth_table_str, eval_unit_expr_with_target, eval_venn_str, exact_factorial,
     exact_ncr, exact_npr, extended_gcd_i128, generate_lattice_mul_trace,
     integrate_gauss_kronrod_f64, one_sample_t_test, parse_expr, prime_factorize_u64,
@@ -160,6 +161,7 @@ struct OracleDump {
     human: Vec<HumanSpecimen>,
     elementary: Vec<HumanSpecimen>,
     junior_high: Vec<HumanSpecimen>,
+    senior_high: Vec<HumanSpecimen>,
 }
 
 struct Rng(u64);
@@ -749,6 +751,74 @@ fn main() {
         }
     }
 
+    // 15. 80 Senior High SMA & College Bridge specimens (15 LP, 15 Comp/Inv, 25 Complex, 25 Binom/Bayes)
+    let mut senior_high = Vec::new();
+    for _ in 0..15 {
+        let cx = rng.i64(1, 9);
+        let cy = rng.i64(1, 9);
+        let r1 = rng.i64(4, 10);
+        let r2 = rng.i64(6, 14);
+        let (_, _, _, _, _, lp, _) =
+            eval_linear_prog_str(&format!("proglin(max: {cx}*x + {cy}*y, x + y <= {r1}, 2*x + y <= {r2})")).unwrap();
+        senior_high.push(HumanSpecimen {
+            kind: "proglin".into(),
+            payload: serde_json::json!({ "cx": cx, "cy": cy, "r1": r1, "r2": r2, "opt_z": lp.opt_z_str }),
+        });
+    }
+    for _ in 0..15 {
+        let a = loop { let v = rng.i64(-5, 5); if v != 0 { break v; } };
+        let b = rng.i64(-8, 8);
+        let (_, _, _, disp, _, _, _) = eval_func_comp_inv_str(&format!("invers({a}*x + ({b}))")).unwrap();
+        let rhs = disp.split_once('=').unwrap().1.trim();
+        let inv_ast = parse_expr(rhs).unwrap();
+        let empty_f = BTreeMap::new();
+        let y_val = (a as f64) * 3.0 + (b as f64);
+        let back = inv_ast.eval_f64("x", y_val, &empty_f);
+        senior_high.push(HumanSpecimen {
+            kind: "invers".into(),
+            payload: serde_json::json!({ "a": a, "b": b, "x": 3.0, "back": back }),
+        });
+    }
+    for i in 0..25 {
+        let a = rng.i64(-6, 6);
+        let b = rng.i64(-6, 6);
+        let c = loop { let v = rng.i64(-5, 5); if v != 0 { break v; } };
+        let d = rng.i64(-5, 5);
+        let op = ["+", "-", "*", "/"][(i as usize) % 4];
+        let (_, _, _, _, _, tr, _) =
+            eval_complex_str(&format!("kompleks(({a} + ({b})*i) {op} ({c} + ({d})*i))")).unwrap();
+        senior_high.push(HumanSpecimen {
+            kind: "complex".into(),
+            payload: serde_json::json!({
+                "a": a, "b": b, "c": c, "d": d, "op": op,
+                "re": tr.re_f64, "im": tr.im_f64, "mod": tr.modulus_f64,
+            }),
+        });
+    }
+    for i in 0..25 {
+        if i < 15 {
+            let n = rng.i64(3, 12) as u32;
+            let k = rng.i64(0, n as i64) as u32;
+            let p_num = rng.i64(1, 9);
+            let (_, _, _, _, _, tr, _) =
+                eval_prob_bayes_binom_str(&format!("binomial({n}, {k}, {p_num}/10)")).unwrap();
+            senior_high.push(HumanSpecimen {
+                kind: "binomial".into(),
+                payload: serde_json::json!({ "n": n, "k": k, "p_num": p_num, "pmf": tr.bars[k as usize].prob_f64 }),
+            });
+        } else {
+            let pa = rng.i64(1, 50);
+            let pba = rng.i64(50, 99);
+            let pbna = rng.i64(1, 40);
+            let (_, _, _, _, _, tr, _) =
+                eval_prob_bayes_binom_str(&format!("bayes({pa}/100, {pba}/100, {pbna}/100)")).unwrap();
+            senior_high.push(HumanSpecimen {
+                kind: "bayes".into(),
+                payload: serde_json::json!({ "pa": pa, "pba": pba, "pbna": pbna, "post": tr.bayes_probs[7] }),
+            });
+        }
+    }
+
     let dump = OracleDump {
         units,
         vectors,
@@ -764,6 +834,7 @@ fn main() {
         human,
         elementary,
         junior_high,
+        senior_high,
     };
     println!("{}", serde_json::to_string(&dump).unwrap());
 }

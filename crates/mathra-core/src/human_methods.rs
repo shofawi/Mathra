@@ -26,6 +26,12 @@ use crate::junior_high::{
     is_circle_similarity_expr_str, is_geo_transform_expr_str, is_junior_high_direct_expr_str,
     is_venn_expr_str,
 };
+use crate::senior_high::{
+    ComplexArgandVisualTrace, FuncCompInvVisualTrace, LinearProgVisualTrace,
+    ProbBayesBinomVisualTrace, eval_complex_str, eval_func_comp_inv_str, eval_linear_prog_str,
+    eval_prob_bayes_binom_str, is_complex_expr_str, is_func_comp_inv_expr_str,
+    is_linear_prog_expr_str, is_prob_bayes_binom_expr_str, is_senior_high_direct_expr_str,
+};
 use crate::steps::{LinearStep, LinearStepKind};
 
 // ============================================================================
@@ -124,6 +130,10 @@ pub enum HumanVisualTrace {
     VennDiagram(VennVisualTrace),
     GeoTransform(GeoTransformVisualTrace),
     CircleSimilarity(CircleSimilarityVisualTrace),
+    LinearProg(LinearProgVisualTrace),
+    FuncCompInv(FuncCompInvVisualTrace),
+    ComplexArgand(ComplexArgandVisualTrace),
+    ProbBayesBinom(ProbBayesBinomVisualTrace),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1626,6 +1636,7 @@ pub fn is_human_direct_expr_str(input: &str) -> bool {
         || is_truth_table_str(input)
         || is_elementary_direct_expr_str(input)
         || is_junior_high_direct_expr_str(input)
+        || is_senior_high_direct_expr_str(input)
 }
 
 pub fn eval_human_direct_expr_str(input: &str) -> Result<HumanMethodEval, MathError> {
@@ -1719,6 +1730,54 @@ pub fn eval_human_direct_expr_str(input: &str) -> Result<HumanMethodEval, MathEr
             display,
             summary_latex,
             visual: HumanVisualTrace::CircleSimilarity(visual),
+            steps,
+        })
+    } else if is_linear_prog_expr_str(input) {
+        let (method_id, method_title, expr_latex, display, summary_latex, visual, steps) =
+            eval_linear_prog_str(input)?;
+        Ok(HumanMethodEval {
+            method_id,
+            method_title,
+            expr_latex,
+            display,
+            summary_latex,
+            visual: HumanVisualTrace::LinearProg(visual),
+            steps,
+        })
+    } else if is_func_comp_inv_expr_str(input) {
+        let (method_id, method_title, expr_latex, display, summary_latex, visual, steps) =
+            eval_func_comp_inv_str(input)?;
+        Ok(HumanMethodEval {
+            method_id,
+            method_title,
+            expr_latex,
+            display,
+            summary_latex,
+            visual: HumanVisualTrace::FuncCompInv(visual),
+            steps,
+        })
+    } else if is_complex_expr_str(input) {
+        let (method_id, method_title, expr_latex, display, summary_latex, visual, steps) =
+            eval_complex_str(input)?;
+        Ok(HumanMethodEval {
+            method_id,
+            method_title,
+            expr_latex,
+            display,
+            summary_latex,
+            visual: HumanVisualTrace::ComplexArgand(visual),
+            steps,
+        })
+    } else if is_prob_bayes_binom_expr_str(input) {
+        let (method_id, method_title, expr_latex, display, summary_latex, visual, steps) =
+            eval_prob_bayes_binom_str(input)?;
+        Ok(HumanMethodEval {
+            method_id,
+            method_title,
+            expr_latex,
+            display,
+            summary_latex,
+            visual: HumanVisualTrace::ProbBayesBinom(visual),
             steps,
         })
     } else {

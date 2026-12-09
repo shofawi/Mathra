@@ -12,8 +12,9 @@ use std::collections::BTreeMap;
 use dashu::integer::IBig;
 use mathra_core::{
     ExactValue, HumanVisualTrace, MethodStepsOutput, antiderivative_expr, differentiate_expr,
-    eval_circle_similarity_str, eval_clock_angle_str, eval_geo_transform_str, eval_horner_str,
-    eval_pascal_binomial_str, eval_pie_chart_str, eval_radix_expr_str, eval_ratio_scale_str,
+    eval_circle_similarity_str, eval_clock_angle_str, eval_complex_str, eval_func_comp_inv_str,
+    eval_geo_transform_str, eval_horner_str, eval_linear_prog_str, eval_pascal_binomial_str,
+    eval_pie_chart_str, eval_prob_bayes_binom_str, eval_radix_expr_str, eval_ratio_scale_str,
     eval_sequence_gauss_str, eval_venn_str, generate_column_multiplication,
     generate_lattice_mul_trace, generate_porogapit, generate_steps_by_method, parse_expr,
 };
@@ -504,5 +505,97 @@ fn metamorphic_smp_venn_transforms_and_circle_similarity() {
         let b2_s = s1.primary_value.clone();
         let (_, _, _, _, _, s2, _) = eval_circle_similarity_str(&format!("sebangun({a2}, {a1}, {b2_s}, ?)")).unwrap();
         assert_eq!(s2.primary_value, b1.to_string());
+    }
+}
+
+#[test]
+fn metamorphic_sma_proglin_func_complex_and_probability() {
+    let mut rng = SplitMix64(0x5AA_2026);
+    let empty_f64 = BTreeMap::new();
+
+    // 1. Linear Programming optimality witness over random feasible convex combinations
+    for _ in 0..20 {
+        let cx = rng.i64(1, 10);
+        let cy = rng.i64(1, 10);
+        let r1 = rng.i64(4, 12);
+        let r2 = rng.i64(5, 16);
+        let q = format!("proglin(max: {cx}*x + {cy}*y, x + y <= {r1}, 2*x + y <= {r2})");
+        let (_, _, _, _, _, lp, _) = eval_linear_prog_str(&q).unwrap();
+        assert!(lp.corners.len() >= 3);
+        let opt_z = lp.corners.iter().find(|c| c.is_optimal).unwrap().z_f64;
+        for c in &lp.corners {
+            assert!(c.x_f64 >= -1e-9 && c.y_f64 >= -1e-9);
+            assert!(c.x_f64 + c.y_f64 <= r1 as f64 + 1e-9);
+            assert!(2.0 * c.x_f64 + c.y_f64 <= r2 as f64 + 1e-9);
+            assert!(opt_z + 1e-9 >= c.z_f64);
+        }
+        // Any convex combination of feasible corners cannot exceed opt_z
+        for _ in 0..20 {
+            let i = (rng.next() as usize) % lp.corners.len();
+            let j = (rng.next() as usize) % lp.corners.len();
+            let t = ((rng.next() % 100) as f64) / 100.0;
+            let mx = t * lp.corners[i].x_f64 + (1.0 - t) * lp.corners[j].x_f64;
+            let my = t * lp.corners[i].y_f64 + (1.0 - t) * lp.corners[j].y_f64;
+            let mz = (cx as f64) * mx + (cy as f64) * my;
+            assert!(opt_z + 1e-8 >= mz);
+        }
+    }
+
+    // 2. Function Composition & Inverse round-trips: f^-1(f(x)) == x
+    for (f_src, x_test) in [
+        ("2*x + 5", 3.5),
+        ("-3*x + 7", -2.0),
+        ("(2*x + 1)/(x - 3)", 5.0),
+        ("(3*x - 4)/(2*x + 1)", 2.0),
+    ] {
+        let (_, _, _, display, _, _, _) = eval_func_comp_inv_str(&format!("invers({f_src})")).unwrap();
+        let inv_rhs = display.split_once('=').unwrap().1.trim();
+        let f_ast = parse_expr(f_src).unwrap();
+        let inv_ast = parse_expr(inv_rhs).unwrap();
+        let y = f_ast.eval_f64("x", x_test, &empty_f64);
+        let back = inv_ast.eval_f64("x", y, &empty_f64);
+        assert!((back - x_test).abs() < 1e-8, "f^-1(f({x_test})) != {x_test} for {f_src}: got {back}");
+    }
+    let (_, _, _, comp_disp, _, _, _) = eval_func_comp_inv_str("komposisi(2*x + 3, x^2 - 1)").unwrap();
+    let comp_ast = parse_expr(comp_disp.split_once('=').unwrap().1.trim()).unwrap();
+    for x in [-3.0, -1.0, 0.0, 2.5, 4.0] {
+        let expected = 2.0 * (x * x - 1.0) + 3.0;
+        let got = comp_ast.eval_f64("x", x, &empty_f64);
+        assert!((got - expected).abs() < 1e-8);
+    }
+
+    // 3. Complex field inverse (z1 / z2 * z2 == z1), polar reconstruction, and De Moivre modulus
+    for _ in 0..40 {
+        let a = rng.i64(-8, 8);
+        let b = rng.i64(-8, 8);
+        let c = loop { let v = rng.i64(-6, 6); if v != 0 { break v; } };
+        let d = rng.i64(-6, 6);
+        let (_, _, _, _, _, z, _) =
+            eval_complex_str(&format!("kompleks((({a} + ({b})*i) / ({c} + ({d})*i)) * ({c} + ({d})*i))"))
+                .unwrap();
+        assert_eq!(z.re_str, a.to_string());
+        assert_eq!(z.im_str, b.to_string());
+        // Polar reconstruction check: (r*cos(theta), r*sin(theta)) == (re, im)
+        let rad = z.arg_deg_f64.to_radians();
+        assert!((z.modulus_f64 * rad.cos() - z.re_f64).abs() < 1e-7);
+        assert!((z.modulus_f64 * rad.sin() - z.im_f64).abs() < 1e-7);
+    }
+
+    // 4. Binomial probability sum == 1.0 and Bayes posterior identity P(A|B)*P(B) == P(A)*P(B|A)
+    for n in [4u32, 7, 10, 14] {
+        let (_, _, _, _, _, btr, _) = eval_prob_bayes_binom_str(&format!("binomial({n}, 2, 0.35)")).unwrap();
+        let sum_p: f64 = btr.bars.iter().map(|b| b.prob_f64).sum();
+        assert!((sum_p - 1.0).abs() < 1e-9, "Binomial sum != 1 for n={n}: {sum_p}");
+    }
+    for _ in 0..25 {
+        let pa = (rng.i64(1, 90) as f64) / 100.0;
+        let pba = (rng.i64(10, 99) as f64) / 100.0;
+        let pbna = (rng.i64(1, 50) as f64) / 100.0;
+        let (_, _, _, _, _, btr, _) =
+            eval_prob_bayes_binom_str(&format!("bayes({pa:.2}, {pba:.2}, {pbna:.2})")).unwrap();
+        let pb = btr.bayes_probs[6];
+        let post = btr.bayes_probs[7];
+        assert!(post >= 0.0 && post <= 1.0 + 1e-9);
+        assert!((post * pb - pa * pba).abs() < 1e-9);
     }
 }

@@ -45,6 +45,11 @@ use crate::number_theory::{
 };
 use crate::ode_num::{generate_newton_raphson_steps, generate_ode_rk4_steps, is_ode_str};
 use crate::radix::{RadixVisualTrace, eval_radix_expr_str, is_radix_expr_str};
+use crate::senior_high::{
+    eval_complex_str, eval_func_comp_inv_str, eval_linear_prog_str, eval_prob_bayes_binom_str,
+    is_complex_expr_str, is_func_comp_inv_expr_str, is_linear_prog_expr_str,
+    is_prob_bayes_binom_expr_str,
+};
 use crate::steps::{
     ColumnMulTrace, LinearSolution, LinearStep, LinearStepKind, PorogapitTrace,
     generate_column_multiplication, generate_porogapit,
@@ -413,6 +418,34 @@ pub enum MethodStepsOutput {
 pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -> Vec<MethodInfo> {
     if has_unfilled_placeholder(expression) {
         return Vec::new();
+    }
+    if is_linear_prog_expr_str(expression) {
+        return vec![MethodInfo {
+            id: "sma_linear_prog".into(),
+            title: "Program Linear 2 Variabel (Arsiran & Titik Pojok)".into(),
+            subtitle: "Gambar daerah layak DHP dan uji seluruh titik pojok secara eksak".into(),
+        }];
+    }
+    if is_func_comp_inv_expr_str(expression) {
+        return vec![MethodInfo {
+            id: "sma_func_comp_inv".into(),
+            title: "Fungsi Komposisi & Fungsi Invers (SMA)".into(),
+            subtitle: "Substitusi (f ∘ g)(x), pembanding (g ∘ f)(x), dan cerminan invers y = x".into(),
+        }];
+    }
+    if is_complex_expr_str(expression) {
+        return vec![MethodInfo {
+            id: "sma_complex_argand".into(),
+            title: "Bilangan Kompleks & Bidang Argand (SMA/Kuliah)".into(),
+            subtitle: "Bentuk Kartesius, konjugat, modulus, argumen, polar, dan Euler".into(),
+        }];
+    }
+    if is_prob_bayes_binom_expr_str(expression) {
+        return vec![MethodInfo {
+            id: "sma_prob_bayes_binom".into(),
+            title: "Peluang Binomial & Pohon Teorema Bayes".into(),
+            subtitle: "Grafik batang distribusi Binomial atau pohon peluang bersyarat eksak".into(),
+        }];
     }
     if is_venn_expr_str(expression) {
         return vec![MethodInfo {
@@ -1096,6 +1129,46 @@ pub fn generate_steps_by_method(
                 summary_latex: res.summary_latex,
                 visual: res.visual,
                 steps: res.steps,
+            })
+        }
+        "sma_linear_prog" => {
+            let (_, method_title, _, _, summary_latex, visual, steps) =
+                eval_linear_prog_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title,
+                summary_latex,
+                visual: HumanVisualTrace::LinearProg(visual),
+                steps,
+            })
+        }
+        "sma_func_comp_inv" => {
+            let (_, method_title, _, _, summary_latex, visual, steps) =
+                eval_func_comp_inv_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title,
+                summary_latex,
+                visual: HumanVisualTrace::FuncCompInv(visual),
+                steps,
+            })
+        }
+        "sma_complex_argand" => {
+            let (_, method_title, _, _, summary_latex, visual, steps) =
+                eval_complex_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title,
+                summary_latex,
+                visual: HumanVisualTrace::ComplexArgand(visual),
+                steps,
+            })
+        }
+        "sma_prob_bayes_binom" => {
+            let (_, method_title, _, _, summary_latex, visual, steps) =
+                eval_prob_bayes_binom_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title,
+                summary_latex,
+                visual: HumanVisualTrace::ProbBayesBinom(visual),
+                steps,
             })
         }
         "smp_venn" => {
