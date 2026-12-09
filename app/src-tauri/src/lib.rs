@@ -8,16 +8,18 @@ use mathra_core::{
     AngleUnit, BinaryOp, BoardHistory, BoardState, CardTransform, ColumnMulTrace, EquationOutcome,
     ExactValue, GridTicks, HistogramBin, LineEquation, LinearEquationTrace, LinearStep, MathBlock,
     MathError, MethodInfo, MethodStepsOutput, NormalProbResult, Point2D, PorogapitTrace,
-    RegressionResult, SamplingConfig, Slope, StatsSummary, SubtermInfo, TTestResult, Vec2D,
-    Viewport, analyze_segment, attach_unit_to_expr, available_methods, build_histogram,
-    compute_grid_ticks, compute_normal_probability, eval_calculus_str, eval_unit_expr_str,
-    eval_unit_expr_with_target, expr_str_to_interactive_latex, expr_str_to_latex, extract_integer_binary_pair,
-    find_intersections, find_roots, generate_column_multiplication, generate_porogapit,
-    generate_steps_by_method, has_unfilled_placeholder, is_calculus_str, is_equation_str,
-    is_inequality_str, is_ode_str, is_system_str, is_unit_expr_str, list_editable_atoms,
-    list_subterms, one_sample_t_test, parse_expr, polynomial_regression, sample_curves_batch_f32,
-    solve_equation_str, solve_inequality_str, solve_linear_equation, solve_ode_rk4,
-    solve_system_str, split_expr_str, summarize, with_angle_unit,
+    RadixEvalResult, RegressionResult, SamplingConfig, Slope, StatsSummary, SubtermInfo,
+    TTestResult, Vec2D, Viewport, analyze_segment, attach_unit_to_expr, available_methods,
+    build_histogram, compute_grid_ticks, compute_normal_probability, eval_calculus_str,
+    eval_human_direct_expr_str, eval_radix_expr_str, eval_unit_expr_str,
+    eval_unit_expr_with_target, expr_str_to_interactive_latex, expr_str_to_latex,
+    extract_integer_binary_pair, find_intersections, find_roots, generate_column_multiplication,
+    generate_porogapit, generate_steps_by_method, has_unfilled_placeholder, is_calculus_str,
+    is_equation_str, is_human_direct_expr_str, is_inequality_str, is_ode_str, is_radix_expr_str,
+    is_system_str, is_unit_expr_str, list_editable_atoms, list_subterms, one_sample_t_test,
+    parse_expr, polynomial_regression, sample_curves_batch_f32, solve_equation_str,
+    solve_inequality_str, solve_linear_equation, solve_ode_rk4, solve_system_str, split_expr_str,
+    summarize, with_angle_unit,
 };
 use serde::Serialize;
 use tauri::{State, ipc::Response};
@@ -175,6 +177,72 @@ fn build_snapshot_inner(history: &BoardHistory) -> BoardSnapshot {
                         error: Some(MathError::IncompleteExpression.to_string()),
                         subterms,
                         atoms,
+                    }
+                } else if is_human_direct_expr_str(&block.expression) {
+                    match eval_human_direct_expr_str(&block.expression) {
+                        Ok(res) => EvalDto {
+                            ok: true,
+                            exact: true,
+                            status: "ready_exact".into(),
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex: res.expr_latex,
+                            interactive_latex: String::new(),
+                            display: res.display,
+                            latex: res.summary_latex,
+                            approx_f64: None,
+                            error: None,
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
+                        Err(e) => EvalDto {
+                            ok: false,
+                            exact: false,
+                            status: "error".into(),
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex,
+                            interactive_latex: String::new(),
+                            display: String::new(),
+                            latex: String::new(),
+                            approx_f64: None,
+                            error: Some(e.to_string()),
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
+                    }
+                } else if is_radix_expr_str(&block.expression) {
+                    match eval_radix_expr_str(&block.expression) {
+                        Ok(res) => EvalDto {
+                            ok: true,
+                            exact: true,
+                            status: "ready_exact".into(),
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex: res.expr_latex,
+                            interactive_latex: String::new(),
+                            display: res.display,
+                            latex: res.latex,
+                            approx_f64: Some(res.value as f64),
+                            error: None,
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
+                        Err(e) => EvalDto {
+                            ok: false,
+                            exact: false,
+                            status: "error".into(),
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex,
+                            interactive_latex: String::new(),
+                            display: String::new(),
+                            latex: String::new(),
+                            approx_f64: None,
+                            error: Some(e.to_string()),
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
                     }
                 } else if is_unit_expr_str(&block.expression, &env) {
                     let pretty_expr = block.expression.replace('*', r" \cdot ");
@@ -1520,6 +1588,195 @@ fn write_system_clipboard(text: String) -> Result<(), String> {
     Err("clipboard_unavailable".into())
 }
 
+fn sanitize_export_filename(raw: &str, default_ext: &str) -> String {
+    let base = raw
+        .trim()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("mathra-export");
+    let mut cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    while cleaned.contains("..") {
+        cleaned = cleaned.replace("..", ".");
+    }
+    cleaned = cleaned.trim_matches(['.', '-']).to_string();
+    if cleaned.is_empty() {
+        cleaned = format!("mathra-export.{default_ext}");
+    }
+    if !cleaned
+        .to_ascii_lowercase()
+        .ends_with(&format!(".{default_ext}"))
+    {
+        cleaned.push('.');
+        cleaned.push_str(default_ext);
+    }
+    cleaned
+}
+
+fn decode_base64_std(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity((input.len() * 3) / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for b in input.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\r' | b'\n' | b' ' | b'\t' => continue,
+            _ => return Err(format!("Karakter base64 tidak valid: {b}")),
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    if out.is_empty() {
+        return Err("Data gambar kosong.".into());
+    }
+    Ok(out)
+}
+
+fn resolve_xdg_user_dir(xdg_key: &str, fallbacks: &[&str]) -> std::path::PathBuf {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+
+    let xdg_file = home.join(".config").join("user-dirs.dirs");
+    if let Ok(content) = std::fs::read_to_string(&xdg_file) {
+        let prefix = format!("{xdg_key}=");
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix(&prefix) {
+                let unquoted = rest.trim().trim_matches('"');
+                let resolved = if let Some(rel) = unquoted.strip_prefix("$HOME/") {
+                    home.join(rel)
+                } else {
+                    std::path::PathBuf::from(unquoted)
+                };
+                if resolved.exists() {
+                    return resolved;
+                }
+            }
+        }
+    }
+
+    for name in fallbacks {
+        let cand = home.join(name);
+        if cand.exists() {
+            return cand;
+        }
+    }
+    home.join(fallbacks[0])
+}
+
+fn unique_path_in_dir(dir: &std::path::Path, file_name: &str) -> std::path::PathBuf {
+    let first = dir.join(file_name);
+    if !first.exists() {
+        return first;
+    }
+    let stem = first
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("mathra");
+    let ext = first.extension().and_then(|s| s.to_str()).unwrap_or("");
+    for i in 2..=999 {
+        let cand = if ext.is_empty() {
+            dir.join(format!("{stem}-{i}"))
+        } else {
+            dir.join(format!("{stem}-{i}.{ext}"))
+        };
+        if !cand.exists() {
+            return cand;
+        }
+    }
+    first
+}
+
+#[tauri::command]
+fn save_png_file(file_name: String, base64_data: String) -> Result<String, String> {
+    let safe_name = sanitize_export_filename(&file_name, "png");
+    let raw_b64 = base64_data
+        .split_once(",")
+        .map(|(_, b)| b)
+        .unwrap_or(&base64_data);
+    let bytes = decode_base64_std(raw_b64)?;
+    let base_dir = resolve_xdg_user_dir("XDG_PICTURES_DIR", &["Pictures", "Gambar", "Downloads", "Unduhan"]);
+    let target_dir = base_dir.join("Mathra");
+    std::fs::create_dir_all(&target_dir)
+        .map_err(|e| format!("Gagal membuat folder {}: {e}", target_dir.display()))?;
+    let target_path = unique_path_in_dir(&target_dir, &safe_name);
+    std::fs::write(&target_path, &bytes)
+        .map_err(|e| format!("Gagal menyimpan PNG ke {}: {e}", target_path.display()))?;
+    Ok(target_path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn save_mathra_file(file_name: String, json_content: String) -> Result<String, String> {
+    let safe_name = sanitize_export_filename(&file_name, "mathra");
+    let base_dir = resolve_xdg_user_dir("XDG_DOWNLOAD_DIR", &["Downloads", "Unduhan", "Documents", "Dokumen"]);
+    let target_dir = base_dir.join("Mathra");
+    std::fs::create_dir_all(&target_dir)
+        .map_err(|e| format!("Gagal membuat folder {}: {e}", target_dir.display()))?;
+    let target_path = unique_path_in_dir(&target_dir, &safe_name);
+    std::fs::write(&target_path, json_content.as_bytes())
+        .map_err(|e| format!("Gagal menyimpan .mathra ke {}: {e}", target_path.display()))?;
+    Ok(target_path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn list_saved_mathra_files() -> Result<Vec<String>, String> {
+    let base_dir = resolve_xdg_user_dir("XDG_DOWNLOAD_DIR", &["Downloads", "Unduhan", "Documents", "Dokumen"]);
+    let target_dir = base_dir.join("Mathra");
+    if !target_dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut entries: Vec<(std::time::SystemTime, String)> = Vec::new();
+    let rd = std::fs::read_dir(&target_dir).map_err(|e| e.to_string())?;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_file()
+            && let Some(ext) = p.extension().and_then(|s| s.to_str())
+            && (ext.eq_ignore_ascii_case("mathra") || ext.eq_ignore_ascii_case("json"))
+            && let Some(name) = p.file_name().and_then(|s| s.to_str())
+        {
+            let mtime = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            entries.push((mtime, name.to_string()));
+        }
+    }
+    entries.sort_by(|a, b| b.0.cmp(&a.0));
+    Ok(entries.into_iter().take(20).map(|(_, name)| name).collect())
+}
+
+#[tauri::command]
+fn read_saved_mathra_file(file_name: String) -> Result<String, String> {
+    let safe_name = sanitize_export_filename(&file_name, "mathra");
+    let base_dir = resolve_xdg_user_dir("XDG_DOWNLOAD_DIR", &["Downloads", "Unduhan", "Documents", "Dokumen"]);
+    let target_path = base_dir.join("Mathra").join(&safe_name);
+    std::fs::read_to_string(&target_path)
+        .map_err(|e| format!("Gagal membaca file {}: {e}", target_path.display()))
+}
+
+#[tauri::command]
+fn eval_radix_expr(expression: String) -> Result<RadixEvalResult, String> {
+    eval_radix_expr_str(&expression).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1539,6 +1796,11 @@ pub fn run() {
             replace_block_atom,
             attach_block_unit,
             evaluate_unit_visual,
+            eval_radix_expr,
+            save_png_file,
+            save_mathra_file,
+            list_saved_mathra_files,
+            read_saved_mathra_file,
             apply_matrix_op,
             split_board_block,
             generate_answer_block,
@@ -1570,6 +1832,52 @@ pub fn run() {
 #[cfg(test)]
 mod ipc_contract_tests {
     use super::*;
+
+    #[test]
+    fn ipc_native_file_save_sanitization_and_base64_contract() {
+        assert_eq!(
+            sanitize_export_filename("../../etc/passwd", "png"),
+            "passwd.png"
+        );
+        assert_eq!(
+            sanitize_export_filename("Soal Budi #1", "mathra"),
+            "Soal-Budi--1.mathra"
+        );
+        // Valid 1x1 transparent PNG base64
+        let tiny_png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+        let decoded = decode_base64_std(tiny_png_b64).expect("decode png b64");
+        assert_eq!(&decoded[0..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
+        assert!(decode_base64_std("@@@invalid@@@").is_err());
+    }
+
+    #[test]
+    fn ipc_human_five_methods_contract() {
+        let empty = BTreeMap::new();
+        assert!(generate_steps_by_method("(x^3 - 4*x^2 + x + 6)/(x - 2)", "human_horner", &empty).is_ok());
+        assert!(generate_steps_by_method("(x + 2)^4", "human_pascal", &empty).is_ok());
+        assert!(generate_steps_by_method("|x - 3| = 5", "human_abs_distance", &empty).is_ok());
+        assert!(generate_steps_by_method("aritmetika(3, 4, 10)", "human_gauss", &empty).is_ok());
+        assert!(generate_steps_by_method("NOT(p AND q) <-> (NOT p OR NOT q)", "human_truth_table", &empty).is_ok());
+    }
+
+    #[test]
+    fn ipc_radix_binary_hex_bitwise_contract() {
+        let r = eval_radix_expr("0x2A + 0x0E".into()).expect("radix add");
+        assert_eq!(r.value, 56);
+        assert_eq!(r.hex_str, "0x38");
+        assert_eq!(r.bin_str, "00111000");
+
+        let x = eval_radix_expr("0b11001010 XOR 0b00111100".into()).expect("xor");
+        assert_eq!(x.value, 246);
+        assert_eq!(x.hex_str, "0xF6");
+
+        let neg = eval_radix_expr("twos(-18)".into()).expect("twos");
+        assert_eq!(neg.value, -18);
+        assert_eq!(neg.hex_str, "0xEE");
+
+        assert!(eval_radix_expr("0b102".into()).is_err());
+        assert!(eval_radix_expr("17 mod 0".into()).is_err());
+    }
 
     #[test]
     fn ipc_analyze_points_and_vectors_contract() {
