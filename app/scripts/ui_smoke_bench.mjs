@@ -773,8 +773,15 @@ spAll.click();
 assert.equal(spCounter.textContent, "Semua (3)", "Clicking Semua should reveal all steps");
 doc.querySelector("[data-step-close]")?.click();
 
-// Check Catalog drawer -> "Lanjutan" tab -> Taruh formula triggers Tauri upsert!
+// Check Catalog drawer -> SD..Kuliah level filter + "Lanjutan" tab -> Taruh formula triggers Tauri upsert!
 doc.getElementById("btn-drawer-catalog").click();
+const sdLevelBtn = doc.querySelector('.catalog-level-pill[data-level="sd"]');
+assert.ok(sdLevelBtn, "Catalog must include SD level filter pill");
+sdLevelBtn.click();
+const sdCards = doc.querySelectorAll('.formula-item[data-formula-level="sd"]');
+assert.ok(sdCards.length >= 10, `Expected >=10 SD formulas when SD level filter is active, got ${sdCards.length}`);
+const allLevelBtn = doc.querySelector('.catalog-level-pill[data-level="all"]');
+allLevelBtn?.click();
 const lanjutanTab = doc.querySelector('.catalog-tab[data-cat="lanjutan"]');
 assert.ok(lanjutanTab, "Catalog must include Lanjutan category button");
 lanjutanTab.click();

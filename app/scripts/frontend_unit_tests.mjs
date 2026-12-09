@@ -39,6 +39,7 @@ const svgRenderers = await bundleModule("src/svgRenderers.ts", "svgRenderers.mjs
 const explainer = await bundleModule("src/explainer.ts", "explainer.mjs");
 const boardLayout = await bundleModule("src/boardLayout.ts", "boardLayout.mjs");
 const boardTheme = await bundleModule("src/boardTheme.ts", "boardTheme.mjs");
+const formulasMod = await bundleModule("src/formulas.ts", "formulas.mjs");
 
 function assertCleanSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.includes("<svg") && svg.includes("</svg>"), `${label}: missing <svg>...</svg>`);
@@ -1649,12 +1650,16 @@ test("theme-contrast-gate: every CSS var in SVG renderers is defined in BOTH Lig
   const lightVars = extractVars(rootMatch[1]);
   const darkVars = extractVars(darkMatch[1]);
 
-  // 1. Every var(--...) (including fallback syntax) used in svgRenderers.ts, explainer.ts, and plane2d.ts must exist in both themes
+  // 1. Every var(--...) (including fallback syntax) used in all SVG renderers must exist in both themes
   assert.ok(
     /svg\s+text\s*\{[^}]*fill\s*:\s*var\(--ink-text\)/.test(css),
     "styles.css must define global svg text { fill: var(--ink-text); } fallback for Dark Mode safety",
   );
-  const svgFiles = ["src/svgRenderers.ts", "src/explainer.ts", "src/plane2d.ts"];
+  const svgSubFiles = fs
+    .readdirSync(path.join(appDir, "src/svg"))
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => `src/svg/${f}`);
+  const svgFiles = ["src/svgRenderers.ts", ...svgSubFiles, "src/explainer.ts", "src/plane2d.ts"];
   const inheritedAllowed = new Set(["--font-mono", "--font-sans"]);
   for (const rel of svgFiles) {
     const src = fs.readFileSync(path.join(appDir, rel), "utf8");
@@ -1705,6 +1710,52 @@ test("theme-contrast-gate: every CSS var in SVG renderers is defined in BOTH Lig
         );
       }
     }
+  }
+});
+
+test("formula-catalog-levels: all 70 built-in formulas have valid SD..Kuliah levels and deterministic sorting", () => {
+  const all = formulasMod.BUILTIN_FORMULAS;
+  assert.equal(all.length, 70);
+  const counts = formulasMod.countFormulasByLevel(all);
+  assert.equal(counts.all, 70);
+  assert.ok(counts.sd >= 10 && counts.smp >= 10 && counts.sma >= 10 && counts.kuliah >= 10, `Unbalanced level counts: ${JSON.stringify(counts)}`);
+  assert.equal(counts.sd + counts.smp + counts.sma + counts.kuliah, 70);
+
+  for (const lvl of ["sd", "smp", "sma", "kuliah"]) {
+    const filtered = formulasMod.filterAndSortFormulas(all, {
+      level: lvl,
+      category: "all",
+      query: "",
+      sortMode: "level_asc",
+    });
+    assert.equal(filtered.length, counts[lvl]);
+    assert.ok(filtered.every((item) => item.level === lvl));
+  }
+
+  const asc = formulasMod.filterAndSortFormulas(all, {
+    level: "all",
+    category: "all",
+    query: "",
+    sortMode: "level_asc",
+  });
+  for (let i = 1; i < asc.length; i++) {
+    assert.ok(
+      formulasMod.EDUCATION_LEVEL_RANK[asc[i - 1].level] <= formulasMod.EDUCATION_LEVEL_RANK[asc[i].level],
+      "level_asc must sort monotonically from SD to Kuliah",
+    );
+  }
+
+  const desc = formulasMod.filterAndSortFormulas(all, {
+    level: "all",
+    category: "all",
+    query: "",
+    sortMode: "level_desc",
+  });
+  for (let i = 1; i < desc.length; i++) {
+    assert.ok(
+      formulasMod.EDUCATION_LEVEL_RANK[desc[i - 1].level] >= formulasMod.EDUCATION_LEVEL_RANK[desc[i].level],
+      "level_desc must sort monotonically from Kuliah to SD",
+    );
   }
 });
 
