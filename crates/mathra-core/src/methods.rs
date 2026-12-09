@@ -22,6 +22,11 @@ use crate::expr::{
     extract_series_expand, has_unfilled_placeholder, parse_expr, sanitize_latex_decorations,
     split_top_level_equation, try_eval_exact_special_call,
 };
+use crate::human_methods::{
+    HumanVisualTrace, eval_abs_relation_str, eval_horner_str, eval_pascal_binomial_str,
+    eval_sequence_gauss_str, eval_truth_table_str, is_abs_relation_str, is_explicit_horner_str,
+    is_horner_query, is_pascal_binomial_query, is_sequence_query_str, is_truth_table_str,
+};
 use crate::inequality::{InequalityVisualTrace, generate_inequality_steps, is_inequality_str};
 use crate::linalg::{
     generate_eigen_steps, generate_gram_schmidt_steps, generate_lu_steps, generate_svd_steps,
@@ -30,6 +35,7 @@ use crate::number_theory::{
     generate_egcd_steps, generate_prime_factor_steps, prime_factorize_u64,
 };
 use crate::ode_num::{generate_newton_raphson_steps, generate_ode_rk4_steps, is_ode_str};
+use crate::radix::{RadixVisualTrace, eval_radix_expr_str, is_radix_expr_str};
 use crate::steps::{
     ColumnMulTrace, LinearSolution, LinearStep, LinearStepKind, PorogapitTrace,
     generate_column_multiplication, generate_porogapit,
@@ -378,6 +384,18 @@ pub enum MethodStepsOutput {
         visual: AlgebraVisualTrace,
         steps: Vec<LinearStep>,
     },
+    RadixVisual {
+        method_title: String,
+        summary_latex: String,
+        visual: RadixVisualTrace,
+        steps: Vec<LinearStep>,
+    },
+    HumanVisual {
+        method_title: String,
+        summary_latex: String,
+        visual: HumanVisualTrace,
+        steps: Vec<LinearStep>,
+    },
 }
 
 /// Inspects an expression/equation and returns all mathematically valid solving methods
@@ -386,6 +404,41 @@ pub enum MethodStepsOutput {
 pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -> Vec<MethodInfo> {
     if has_unfilled_placeholder(expression) {
         return Vec::new();
+    }
+    if is_truth_table_str(expression) {
+        return vec![MethodInfo {
+            id: "human_truth_table".into(),
+            title: "Tabel Kebenaran & Logika Proposisi".into(),
+            subtitle: "Evaluasi semua kombinasi Benar/Salah & cek Tautologi/De Morgan".into(),
+        }];
+    }
+    if is_abs_relation_str(expression) {
+        return vec![MethodInfo {
+            id: "human_abs_distance".into(),
+            title: "Busur Jarak Garis Bilangan (Nilai Mutlak)".into(),
+            subtitle: "Pusat jangkar c lalu melangkah ±d ke kiri & kanan".into(),
+        }];
+    }
+    if is_sequence_query_str(expression) {
+        return vec![MethodInfo {
+            id: "human_gauss".into(),
+            title: "Pasangan Gauss & Tangga Lompatan (Barisan/Deret)".into(),
+            subtitle: "Cari Uₙ, Sₙ, dan busur pasangan ujung kiri-kanan".into(),
+        }];
+    }
+    if is_explicit_horner_str(expression) {
+        return vec![MethodInfo {
+            id: "human_horner".into(),
+            title: "Tabel Horner (Pembagian Polinomial)".into(),
+            subtitle: "Turun · Kali · Tambah dalam 1 tabel ringkas + Sisa".into(),
+        }];
+    }
+    if is_radix_expr_str(expression) {
+        return vec![MethodInfo {
+            id: "radix_steps".into(),
+            title: "Konversi Basis & Tabel Bit (Biner/Hex/Oktal)".into(),
+            subtitle: "Tabel bagi-2 bersusun, pita pangkat dua, nibble hex & kolom bitwise".into(),
+        }];
     }
     let cleaned = sanitize_latex_decorations(expression);
     let mut methods = Vec::new();
@@ -862,6 +915,23 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
                         subtitle: "Evaluasi bertahap dari kurung/pangkat hingga akhir".into(),
                     });
                 }
+                let is_standalone_int = matches!(ast, Expr::Literal(_))
+                    || matches!(
+                        &ast,
+                        Expr::Unary { expr: inner, .. } if matches!(inner.as_ref(), Expr::Literal(_))
+                    );
+                if is_standalone_int
+                    && let ExactValue::Rational(r) = &val
+                    && r.denominator().is_one()
+                    && let Ok(int_val) = i64::try_from(r.numerator())
+                    && (-32_768..=65_535).contains(&int_val)
+                {
+                    methods.push(MethodInfo {
+                        id: "radix_convert".into(),
+                        title: "Konversi ke Biner, Oktal & Heksadesimal".into(),
+                        subtitle: "Tabel bagi-2 bersusun, pita bobot 2ⁿ, dan 4-bit nibble Hex".into(),
+                    });
+                }
             }
         } else {
             // Pure function of `x` (e.g. `x^3 - 3x^2 + 2`, `sin(2x)`): offer Calculus methods!
@@ -871,6 +941,20 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
                 .filter(|v| !env.contains_key(v) && v != "pi" && v != "e")
                 .collect();
             if unbound.len() == 1 && unbound[0] == "x" {
+                if is_horner_query(&cleaned) {
+                    methods.push(MethodInfo {
+                        id: "human_horner".into(),
+                        title: "Metode Horner (Pembagian Polinomial)".into(),
+                        subtitle: "Turun · Kali · Tambah dalam tabel ringkas + Sisa".into(),
+                    });
+                }
+                if is_pascal_binomial_query(&cleaned) {
+                    methods.push(MethodInfo {
+                        id: "human_pascal".into(),
+                        title: "Piramida Segitiga Pascal (Ekspansi Binomial)".into(),
+                        subtitle: "Koefisien dari baris ke-n Segitiga Pascal".into(),
+                    });
+                }
                 methods.push(MethodInfo {
                     id: "calc_diff1".into(),
                     title: "Turunan pertama f'(x)".into(),
@@ -893,6 +977,12 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
                         subtitle: "Cari antiturunan F(x) + C".into(),
                     });
                 }
+            } else if is_pascal_binomial_query(&cleaned) {
+                methods.push(MethodInfo {
+                    id: "human_pascal".into(),
+                    title: "Piramida Segitiga Pascal (Ekspansi Binomial)".into(),
+                    subtitle: "Koefisien dari baris ke-n Segitiga Pascal".into(),
+                });
             }
         }
     }
@@ -909,6 +999,87 @@ pub fn generate_steps_by_method(
     let cleaned = sanitize_latex_decorations(expression);
 
     match method_id {
+        "human_horner" => {
+            let res = eval_horner_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title: res.method_title,
+                summary_latex: res.summary_latex,
+                visual: res.visual,
+                steps: res.steps,
+            })
+        }
+        "human_pascal" => {
+            let res = eval_pascal_binomial_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title: res.method_title,
+                summary_latex: res.summary_latex,
+                visual: res.visual,
+                steps: res.steps,
+            })
+        }
+        "human_abs_distance" => {
+            let res = eval_abs_relation_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title: res.method_title,
+                summary_latex: res.summary_latex,
+                visual: res.visual,
+                steps: res.steps,
+            })
+        }
+        "human_gauss" => {
+            let res = eval_sequence_gauss_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title: res.method_title,
+                summary_latex: res.summary_latex,
+                visual: res.visual,
+                steps: res.steps,
+            })
+        }
+        "human_truth_table" => {
+            let res = eval_truth_table_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title: res.method_title,
+                summary_latex: res.summary_latex,
+                visual: res.visual,
+                steps: res.steps,
+            })
+        }
+        "radix_steps" => {
+            let res = eval_radix_expr_str(expression)?;
+            Ok(MethodStepsOutput::RadixVisual {
+                method_title: format!("{} ({}-Bit)", res.badge, res.bit_width),
+                summary_latex: res.latex,
+                visual: res.visual,
+                steps: res.steps,
+            })
+        }
+        "radix_convert" => {
+            let ast = parse_expr(&cleaned)?;
+            let val = ast.eval(env)?;
+            let int_val = match &val {
+                ExactValue::Rational(r) if r.denominator().is_one() => {
+                    i64::try_from(r.numerator()).ok()
+                }
+                _ => None,
+            }
+            .ok_or_else(|| {
+                MathError::InvalidStepInput(
+                    "Konversi biner/hex memerlukan hasil bilangan bulat.".to_string(),
+                )
+            })?;
+            let expr_q = if int_val < 0 {
+                format!("twos({int_val})")
+            } else {
+                format!("{int_val} to bin")
+            };
+            let res = eval_radix_expr_str(&expr_q)?;
+            Ok(MethodStepsOutput::RadixVisual {
+                method_title: format!("Konversi Basis ({int_val}₁₀ → Biner / Oktal / Hex)"),
+                summary_latex: res.latex,
+                visual: res.visual,
+                steps: res.steps,
+            })
+        }
         "linear_transpose" => {
             let EquationOutcome::Linear { trace } = solve_equation_str(&cleaned, env)? else {
                 return Err(MathError::InvalidStepInput(

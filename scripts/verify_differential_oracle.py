@@ -142,10 +142,128 @@ def main() -> int:
         assert abs(m["det"] - exp_det) < 1e-8, f"det mismatch: got={m['det']} exp={exp_det}"
         checks += 1
 
+    # 6. Exact Rational Arithmetic & Fractions vs Python fractions.Fraction
+    for r in data["rationals"]:
+        f1 = Fraction(r["n1"], r["d1"])
+        f2 = Fraction(r["n2"], r["d2"])
+        f3 = Fraction(r["n3"], r["d3"])
+        exp_am = f1 + f2 * f3
+        exp_dv = f1 / f3
+        got_am = Fraction(r["add_mul_str"].replace(" ", ""))
+        got_dv = Fraction(r["div_str"].replace(" ", ""))
+        assert got_am == exp_am, f"Rational add/mul mismatch: {got_am} vs {exp_am}"
+        assert got_dv == exp_dv, f"Rational div mismatch: {got_dv} vs {exp_dv}"
+        checks += 1
+
+    # 7. Number Theory (GCD, Prime Factorization, Factorial, nCr, nPr) vs Python math
+    for nt in data["number_theory"]:
+        assert nt["gcd"] == math.gcd(nt["a"], nt["b"]), f"gcd mismatch: {nt}"
+        prod = 1
+        for p, e in nt["factors"]:
+            assert p >= 2 and all(p % d != 0 for d in range(2, int(p**0.5) + 1)), f"non-prime {p}"
+            prod *= p**e
+        assert prod == nt["factor_n"], f"factor product mismatch: {nt}"
+        assert int(nt["fact_n"]) == math.factorial(nt["n"]), f"factorial mismatch: {nt}"
+        assert int(nt["ncr"]) == math.comb(nt["n"], nt["k"]), f"nCr mismatch: {nt}"
+        assert int(nt["npr"]) == math.perm(nt["n"], nt["k"]), f"nPr mismatch: {nt}"
+        checks += 1
+
+    # 8. Equations (Linear & Quadratic) residual verification
+    for eq in data["equations"]:
+        if eq["kind"] == "linear":
+            a, b, c = eq["coeffs"]
+            exp_x = (c - b) / a
+            assert len(eq["roots_f64"]) == 1 and abs(eq["roots_f64"][0] - exp_x) < 1e-10
+        else:
+            a, b, c = eq["coeffs"]
+            assert len(eq["roots_f64"]) >= 1
+            for rx in eq["roots_f64"]:
+                residual = a * rx * rx + b * rx + c
+                assert abs(residual) < 1e-8, f"Quadratic residual {residual} for {eq}"
+        checks += 1
+
+    # 9. Linear Systems (2x2 SPLDV & 3x3 SPLTV) vs NumPy np.linalg.solve
+    for sys_item in data["systems"]:
+        A = np.array(sys_item["a_rows"], dtype=float)
+        b_vec = np.array(sys_item["rhs"], dtype=float)
+        exp_sol = np.linalg.solve(A, b_vec)
+        got_sol = np.array(sys_item["sol"], dtype=float)
+        assert np.allclose(got_sol, exp_sol, atol=1e-9), f"System mismatch: got={got_sol} exp={exp_sol}"
+        checks += 1
+
+    # 10. Calculus (Symbolic Derivative & Definite Integral) vs exact polynomial math
+    for cal in data["calculus"]:
+        c3, c2, c1, c0 = cal["c3"], cal["c2"], cal["c1"], cal["c0"]
+        x = cal["x_eval"]
+        exp_d = 3 * c3 * x * x + 2 * c2 * x + c1
+        assert abs(cal["deriv_at_x"] - exp_d) < 1e-9, f"Derivative mismatch: {cal} vs {exp_d}"
+        F = lambda t: (c3 / 4.0) * t**4 + (c2 / 3.0) * t**3 + (c1 / 2.0) * t**2 + c0 * t
+        exp_int = F(cal["hi"]) - F(cal["lo"])
+        assert abs(cal["integral_val"] - exp_int) < 1e-8, f"Integral mismatch: {cal} vs {exp_int}"
+        checks += 1
+
+    # 11. Radix (Binary, Octal, Hex, Bitwise, Two's Complement, Modulo) vs native Python
+    for rx in data["radix"]:
+        k, a, b, op = rx["kind"], rx["a"], rx["b"], rx["op"]
+        if k == "convert":
+            assert rx["value"] == a
+            assert int(rx["bin_str"], 2) == a
+            assert int(rx["oct_str"], 8) == a
+            assert int(rx["hex_str"], 16) == a
+        elif k == "bitwise":
+            if op == "AND":
+                exp = a & b
+            elif op == "OR":
+                exp = a | b
+            elif op == "XOR":
+                exp = a ^ b
+            elif op == "<<":
+                exp = (a << b) & 0xFF
+            elif op == ">>":
+                exp = a >> b
+            else:
+                exp = a + b
+            assert rx["value"] == exp, f"Bitwise mismatch for {a} {op} {b}: got={rx['value']} exp={exp}"
+            assert int(rx["hex_str"], 16) == (exp & ((1 << (len(rx["bin_str"]))) - 1))
+        elif k == "twos":
+            assert rx["value"] == a
+            exp_u8 = a & 0xFF
+            assert int(rx["bin_str"], 2) == exp_u8
+            assert int(rx["hex_str"], 16) == exp_u8
+        elif k == "modulo":
+            assert rx["value"] == (a % b), f"Modulo mismatch for {a} mod {b}: got={rx['value']} exp={a % b}"
+        checks += 1
+
+    # 12. Human-Friendly Methods (Horner, Pascal, Abs Distance, Gauss Sequence, Truth Table)
+    for hm in data["human"]:
+        hk, p = hm["kind"], hm["payload"]
+        if hk == "horner":
+            c3, c2, c1, c0 = p["coeffs"]
+            k = p["k"]
+            exp_rem = c3 * k**3 + c2 * k**2 + c1 * k + c0
+            assert int(p["rem"]) == exp_rem, f"Horner mismatch: {p} vs {exp_rem}"
+        elif hk == "pascal":
+            n = p["n"]
+            exp_row = [str(math.comb(n, j)) for j in range(n + 1)]
+            assert p["row"] == exp_row, f"Pascal mismatch row {n}: {p['row']} vs {exp_row}"
+        elif hk == "abs":
+            a, b, r = p["a"], p["b"], p["r"]
+            assert abs(abs(a * p["left"] + b) - r) < 1e-8, f"Abs left mismatch: {p}"
+            assert abs(abs(a * p["right"] + b) - r) < 1e-8, f"Abs right mismatch: {p}"
+        elif hk == "gauss":
+            a, b, n = p["a"], p["b"], p["n"]
+            exp_un = a + (n - 1) * b
+            exp_sn = sum(a + i * b for i in range(n))
+            assert int(p["un"]) == exp_un and int(p["sn"]) == exp_sn, f"Gauss mismatch: {p}"
+        elif hk == "truth":
+            assert p["true_count"] == p["expected_true"], f"Truth table mismatch: {p}"
+        checks += 1
+
     print(
-        f"[Oracle Verification] PASS: {checks} independent cross-checks "
-        f"(11 exact Fraction units, 60 NumPy vectors/segments, 30 Student-t Simpson p-values/CI95, "
-        f"25 math.erf Normal CDFs, 30 NumPy matrix determinants)."
+        f"[Oracle Verification] PASS: {checks} independent cross-checks across 12 domains "
+        f"(11 Fraction units, 60 NumPy vectors, 30 Student-t Simpson, 25 Normal CDF, 30 Matrix det, "
+        f"50 Exact Rationals, 50 Number Theory, 40 Equations, 30 SPLDV/SPLTV, 25 Calculus, 80 Radix/Bitwise, "
+        f"{len(data['human'])} Human Methods)."
     )
     return 0
 

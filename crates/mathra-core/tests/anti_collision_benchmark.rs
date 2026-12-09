@@ -364,6 +364,8 @@ fn test_full_catalog_coexistence_on_single_board() {
                 MethodStepsOutput::InequalityVisual { steps, .. } => assert!(!steps.is_empty()),
                 MethodStepsOutput::MatrixVisual { steps, .. } => assert!(!steps.is_empty()),
                 MethodStepsOutput::AlgebraVisual { steps, .. } => assert!(!steps.is_empty()),
+                MethodStepsOutput::RadixVisual { steps, .. } => assert!(!steps.is_empty()),
+                MethodStepsOutput::HumanVisual { steps, .. } => assert!(!steps.is_empty()),
             }
             total_methods_executed += 1;
         }

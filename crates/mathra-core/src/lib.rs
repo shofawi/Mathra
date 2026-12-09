@@ -5,12 +5,14 @@ pub mod error;
 pub mod exact;
 pub mod expr;
 pub mod geometry;
+pub mod human_methods;
 pub mod inequality;
 pub mod linalg;
 pub mod methods;
 pub mod number_theory;
 pub mod ode_num;
 pub mod plotter;
+pub mod radix;
 pub mod stats;
 pub mod steps;
 pub mod system;
@@ -51,9 +53,20 @@ pub use ode_num::{
     parse_ode_query, solve_ode_rk4,
 };
 pub use geometry::{LineEquation, Point2D, SegmentAnalysis, Slope, Vec2D, analyze_segment};
+pub use human_methods::{
+    AbsVisualTrace, HornerVisualTrace, HumanMethodEval, HumanVisualTrace, PascalTermItem,
+    PascalVisualTrace, SequenceVisualTrace, TruthTableVisualTrace, eval_abs_relation_str,
+    eval_horner_str, eval_human_direct_expr_str, eval_pascal_binomial_str, eval_sequence_gauss_str,
+    eval_truth_table_str, is_abs_relation_str, is_explicit_horner_str, is_horner_query,
+    is_human_direct_expr_str, is_pascal_binomial_query, is_sequence_query_str, is_truth_table_str,
+};
 pub use plotter::{
     BatchedCurvesF32, GridTicks, SamplingConfig, Viewport, compute_grid_ticks, find_intersections,
     find_roots, heckbert_nice_num, sample_curve_f64, sample_curves_batch_f32,
+};
+pub use radix::{
+    RadixBitRow, RadixBitWeight, RadixDivRow, RadixEvalResult, RadixNibble, RadixVisualTrace,
+    eval_radix_expr_str, is_radix_expr_str,
 };
 pub use stats::{
     HistogramBin, NormalProbResult, QuartileMethod, RegressionResult, StatsSummary, WelfordStats,

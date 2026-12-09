@@ -11,8 +11,10 @@ use crate::expr::{
     merge_expr_strs, parse_expr, replace_node_at_path, sanitize_latex_decorations, split_expr_str,
     split_top_level_equation, with_angle_unit,
 };
+use crate::human_methods::{eval_human_direct_expr_str, is_human_direct_expr_str};
 use crate::inequality::{is_inequality_str, solve_inequality_str};
 use crate::ode_num::{is_ode_str, solve_ode_rk4};
+use crate::radix::{eval_radix_expr_str, is_radix_expr_str};
 use crate::steps::LinearSolution;
 use crate::system::{
     SystemSolution, is_system_str, solve_system_str, split_system_equations,
@@ -438,7 +440,13 @@ impl BoardState {
             }
         }
 
-        let (ans_expr, ans_label) = if is_calculus_str(&source.expression) {
+        let (ans_expr, ans_label) = if is_human_direct_expr_str(&source.expression) {
+            let res = eval_human_direct_expr_str(&source.expression)?;
+            (res.display, None)
+        } else if is_radix_expr_str(&source.expression) {
+            let res = eval_radix_expr_str(&source.expression)?;
+            (res.dec_str, None)
+        } else if is_calculus_str(&source.expression) {
             let res = eval_calculus_str(&source.expression, &env)?;
             (res.plain_expr, None)
         } else if is_ode_str(&source.expression) {
@@ -555,6 +563,14 @@ impl BoardState {
                 parsed.push(Err(MathError::InvalidStepInput("note".to_string())));
                 continue;
             }
+            if is_human_direct_expr_str(&block.expression) {
+                parsed.push(Err(MathError::InvalidStepInput("human_direct".to_string())));
+                continue;
+            }
+            if is_radix_expr_str(&block.expression) {
+                parsed.push(Err(MathError::InvalidStepInput("radix".to_string())));
+                continue;
+            }
             if is_equation_str(&block.expression) {
                 // Collect dependencies from both sides of the equation for DAG ordering.
                 let mut deps = BTreeSet::new();
@@ -637,7 +653,9 @@ impl BoardState {
             if block.is_note {
                 continue;
             }
-            let eval_res = if is_equation_str(&block.expression) {
+            let eval_res = if is_radix_expr_str(&block.expression) {
+                eval_radix_expr_str(&block.expression).map(|r| ExactValue::from_int(r.value))
+            } else if is_equation_str(&block.expression) {
                 match solve_equation_str(&block.expression, &env) {
                     Ok(EquationOutcome::Linear { trace }) => match trace.solution {
                         LinearSolution::Unique(v) => Ok(v),
