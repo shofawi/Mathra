@@ -5292,13 +5292,20 @@ export function renderHumanVisualStage(
   if (visual.kind === "lattice_mul") {
     const cols = visual.top_digits.length;
     const rows = visual.right_digits.length;
-    const cell = 52;
-    const padL = 46;
-    const padT = 38;
-    const padR = 44;
-    const padB = 46;
+    const cell = 56;
+    const padL = 56;
+    const padT = 42;
+    const padR = 48;
+    const padB = 56;
     const W = padL + cols * cell + padR;
     const H = padT + rows * cell + padB;
+
+    const laneColors = [
+      "rgba(14,165,233,0.10)",
+      "rgba(139,92,246,0.10)",
+      "rgba(16,185,129,0.10)",
+      "rgba(245,158,11,0.10)",
+    ];
 
     let cellsSvg = "";
     // Top digits
@@ -5311,19 +5318,33 @@ export function renderHumanVisualStage(
       const ry = padT + r * cell + cell / 2 + 6;
       cellsSvg += `<text x="${padL + cols * cell + 18}" y="${ry}" text-anchor="middle" font-size="16" font-weight="800" font-family="var(--font-mono)" fill="#8b5cf6">${visual.right_digits[r]}</text>`;
     }
-    // Grid boxes & diagonals
+    // Grid boxes with tinted diagonal lanes
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const x = padL + c * cell;
         const y = padT + r * cell;
         const item = visual.grid[r][c];
+        const baseDiag = (cols - 1 - c) + (rows - 1 - r);
+        const onesFill = laneColors[baseDiag % laneColors.length];
+        const tensFill = laneColors[(baseDiag + 1) % laneColors.length];
         cellsSvg += `
-          <rect x="${x}" y="${y}" width="${cell}" height="${cell}" fill="var(--paper)" stroke="var(--line-strong)" stroke-width="1.5"/>
-          <line x1="${x}" y1="${y + cell}" x2="${x + cell}" y2="${y}" stroke="var(--line-strong)" stroke-width="1.2" stroke-dasharray="3 2"/>
-          <text x="${x + 14}" y="${y + 20}" text-anchor="middle" font-size="14" font-weight="700" font-family="var(--font-mono)" fill="var(--muted)">${item.tens}</text>
-          <text x="${x + cell - 14}" y="${y + cell - 10}" text-anchor="middle" font-size="14" font-weight="800" font-family="var(--font-mono)" fill="var(--ink)">${item.ones}</text>
+          <polygon points="${x},${y} ${x + cell},${y} ${x},${y + cell}" fill="${tensFill}"/>
+          <polygon points="${x + cell},${y} ${x + cell},${y + cell} ${x},${y + cell}" fill="${onesFill}"/>
+          <rect x="${x}" y="${y}" width="${cell}" height="${cell}" fill="none" stroke="var(--line-strong)" stroke-width="1.5"/>
+          <line x1="${x}" y1="${y + cell}" x2="${x + cell}" y2="${y}" stroke="var(--line-strong)" stroke-width="1.3"/>
+          <text x="${x + 15}" y="${y + 21}" text-anchor="middle" font-size="14" font-weight="700" font-family="var(--font-mono)" fill="var(--muted)">${item.tens}</text>
+          <text x="${x + cell - 15}" y="${y + cell - 11}" text-anchor="middle" font-size="14" font-weight="800" font-family="var(--font-mono)" fill="var(--ink)">${item.ones}</text>
         `;
       }
+    }
+    for (let r = 0; r < rows; r++) {
+      const y = padT + r * cell + cell;
+      cellsSvg += `<line x1="${padL}" y1="${y}" x2="${padL - 16}" y2="${y + 16}" stroke="var(--line-strong)" stroke-width="1.1" stroke-dasharray="3 2"/>`;
+    }
+    for (let c = 1; c < cols; c++) {
+      const x = padL + c * cell;
+      const y = padT + rows * cell;
+      cellsSvg += `<line x1="${x}" y1="${y}" x2="${x - 14}" y2="${y + 14}" stroke="var(--line-strong)" stroke-width="1.1" stroke-dasharray="3 2"/>`;
     }
     // Diagonal output digits along bottom (k = 0..cols-1) and left side (k = cols..cols+rows-1)
     let outSvg = "";
@@ -5349,6 +5370,15 @@ export function renderHumanVisualStage(
       }
     }
 
+    const gx = padL - 40;
+    const gy1 = padT + 14;
+    const gy2 = padT + rows * cell + 42;
+    const gx2 = padL + cols * cell - 10;
+    outSvg += `
+      <path d="M ${gx} ${gy1} L ${gx} ${gy2} L ${gx2} ${gy2}" fill="none" stroke="#10b981" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.75"/>
+      <polygon points="${gx2 + 6},${gy2} ${gx2 - 2},${gy2 - 4} ${gx2 - 2},${gy2 + 4}" fill="#10b981" opacity="0.85"/>
+    `;
+
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" class="human-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
       <rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="12" fill="var(--surface)" stroke="var(--line)"/>
       ${cellsSvg}
@@ -5358,10 +5388,13 @@ export function renderHumanVisualStage(
     return `
       <div class="human-visual-stage">
         <div class="horner-banner">
-          <span>Metode Kisi (Lattice)${visual.negative ? " · Tanda negatif" : ""}</span>
+          <span>Metode Kisi (Lattice)${visual.negative ? " · hasil negatif" : ""}</span>
           <span>Hasil: <strong>${esc(visual.final_product)}</strong></span>
         </div>
         <div class="human-svg-wrap">${svg}</div>
+        <div class="formula-note" style="text-align:center;margin-top:4px">
+          Kiri atas kotak = puluhan, kanan bawah = satuan. Jumlahkan warna lorong yang sama dari kanan bawah, lalu baca angka hijau mengikuti panah.
+        </div>
       </div>
     `;
   }

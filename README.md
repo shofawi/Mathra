@@ -5,13 +5,13 @@
 <h1 align="center">Mathra</h1>
 
 <p align="center">
-  Papan matematika interaktif yang berjalan cepat, sepenuhnya offline, gratis, dan tanpa iklan untuk Android dan Linux Desktop.
+  Papan matematika interaktif yang berjalan cepat, offline, gratis, dan tanpa iklan untuk Windows, Linux, dan Android.
 </p>
 
 <p align="center">
   <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.1.0%20Neon-0284c7?style=flat-square" alt="Versi" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-GPL--3.0-10b981?style=flat-square" alt="Lisensi GPL-3.0" /></a>
-  <img src="https://img.shields.io/badge/Platform-Android%20%7C%20Linux-8b5cf6?style=flat-square" alt="Platform" />
+  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Offline-100%25%20Lokal-f59e0b?style=flat-square" alt="Offline" />
 </p>
 
@@ -44,16 +44,26 @@ Unduh file siap pakai terbaru melalui halaman [GitHub Releases](https://github.c
 2. Buka file APK di ponsel Android kamu dan izinkan pemasangan dari sumber tidak dikenal jika diminta.
 3. Jalankan Mathra. Seluruh fitur langsung berjalan offline tanpa login atau koneksi internet.
 
+### Windows (x64)
+1. Unduh installer `.exe` (NSIS), `.msi`, atau versi portable `Mathra-windows-x64-portable.exe` dari halaman Releases.
+2. Jalankan installer atau file portable tersebut. Karena proyek open-source ini belum memakai sertifikat Code Signing berbayar, Windows SmartScreen mungkin menampilkan peringatan saat pertama dibuka. Klik **More info** lalu **Run anyway**.
+3. Untuk memeriksa keutuhan file, cocokkan hash dengan `SHA256SUMS.txt` lewat PowerShell:
+
+```powershell
+Get-FileHash Mathra-windows-x64-portable.exe -Algorithm SHA256
+```
+
 ### Linux Desktop (x86_64)
-1. Unduh binary `mathra-app` dari halaman Releases.
-2. Beri izin eksekusi dan pasang ke direktori lokal:
+1. Unduh paket `.deb`, `.AppImage`, atau arsip binary `Mathra-linux-x64-standalone.tar.gz` dari halaman Releases.
+2. Jika memakai binary standalone, ekstrak lalu pasang ke direktori lokal:
 
 ```bash
+tar -xzf Mathra-linux-x64-standalone.tar.gz
 chmod +x mathra-app
 install -Dm755 mathra-app ~/.local/bin/mathra
 ```
 
-3. Jalankan lewat terminal dengan perintah `mathra` atau klik ganda file binary-nya. Pastikan paket sistem WebKitGTK (`webkit2gtk-4.1` dan `gtk3`) sudah terpasang di distro Linux kamu.
+3. Jalankan lewat terminal dengan perintah `mathra` atau klik ganda file-nya. Pastikan paket WebKitGTK (`webkit2gtk-4.1` dan `gtk3`) sudah terpasang di distro Linux kamu. Untuk cek integritas file: `sha256sum -c SHA256SUMS.txt`.
 
 ## Panduan cara pakai
 
@@ -93,6 +103,7 @@ install -Dm755 mathra-app ~/.local/bin/mathra
 
 | Pintasan | Fungsi |
 | :--- | :--- |
+| `F11` | Masuk atau keluar mode layar penuh (Windows & Linux) |
 | `Shift + R` | Merapikan susunan seluruh kartu, metode, dan widget tanpa tumpang tindih |
 | `Shift + 1` | Memaskan seluruh isi papan ke layar (`Pas-kan`) |
 | `Shift + 0` | Mengembalikan zoom papan ke `100%` |
@@ -103,10 +114,11 @@ install -Dm755 mathra-app ~/.local/bin/mathra
 
 ## Ringkasan fitur matematika
 
-- Aritmetika presisi eksak: bilangan bulat besar, pecahan eksak, penyederhanaan akar kuadrat, rasionalisasi penyebut, perkalian bersusun per digit, penjumlahan dan pengurangan bersusun (simpan/pinjam), porogapit, pohon faktor prima, tabel sengkedan FPB dan KPK, persentase/diskon visual, sifat eksponen dan logaritma, faktorial dan kombinatorika (`nCr`, `nPr`), serta deret sigma dan produk.
-- Aljabar dan sistem persamaan: persamaan linear (neraca dan pindah ruas), persamaan kuadrat (pemfaktoran, melengkapkan kuadrat, rumus ABC), pertidaksamaan beserta garis bilangan, SPLDV dan SPLTV (eliminasi, substitusi, campuran, Cramer, Gauss-Jordan).
-- Geometri, vektor, dan satuan: bangun ruang 3D interaktif (kubus, balok, tabung, kerucut, bola, limas, prisma), bangun datar 2D dan Pythagoras, ruas garis dan vektor 2D, tangga satuan SI (panjang, massa, luas, volume/liter), dan operasi satuan campuran dengan penjaga dimensi.
-- Kalkulus, matriks, dan statistika: turunan simbolik, titik stasioner, limit, integral tentu dan tak tentu (substitusi, parsial, jumlah Riemann, Gauss-Kronrod), metode Newton-Raphson, persamaan diferensial biasa (RK4), determinan Sarrus dan operasi matriks, statistika deskriptif, distribusi normal, uji-t, dan regresi polinomial.
+- Aritmetika dan SD lengkap: bilangan bulat besar, pecahan eksak, penyederhanaan akar kuadrat, rasionalisasi penyebut, perkalian bersusun dan metode kisi (lattice), penjumlahan dan pengurangan bersusun, porogapit, pohon faktor prima, tabel sengkedan FPB dan KPK, persentase visual, perbandingan senilai dan berbalik nilai, skala peta, sudut jam analog, diagram lingkaran 360°, sifat eksponen dan logaritma, faktorial dan kombinatorika (`nCr`, `nPr`), serta deret sigma dan produk.
+- Sistem bilangan dan logika: konversi biner, oktal, desimal, dan heksadesimal, lab 8-bit interaktif, operasi bitwise (`AND`, `OR`, `XOR`, `NOT`, shift), Two's Complement, modulo Euclidean, serta tabel kebenaran logika proposisi.
+- Aljabar, polinomial, dan sistem persamaan: persamaan linear (neraca dan pindah ruas), persamaan kuadrat (pemfaktoran, melengkapkan kuadrat, rumus ABC), pertidaksamaan dan nilai mutlak garis bilangan, pembagian polinomial metode Horner, ekspansi binomial Segitiga Pascal, barisan dan deret pasangan Gauss, serta SPLDV dan SPLTV (eliminasi, substitusi, campuran, Cramer, Gauss-Jordan).
+- Geometri, vektor, dan satuan: bangun ruang 3D interaktif (kubus, balok, tabung, kerucut, bola, limas, prisma), bangun datar 2D dan Pythagoras 3-mode (miring, alas, tinggi), ruas garis dan vektor 2D, tangga satuan SI (panjang, massa, luas, volume/liter), dan operasi satuan campuran dengan penjaga dimensi.
+- Kalkulus, matriks, dan statistika: turunan simbolik, titik stasioner, limit, integral tentu dan tak tentu (substitusi, parsial, jumlah Riemann, Gauss-Kronrod), metode Newton-Raphson, persamaan diferensial biasa (RK4), determinan Sarrus dan operasi matriks (invers, RREF, eigen, LU, SVD, Gram-Schmidt), statistika deskriptif, distribusi normal, uji-t, dan regresi polinomial.
 - Studio Grafik X-Y: kurva dengan sampling adaptif dan pemutusan asimtot otomatis (`1/x`, `tan(x)`), akar dan titik potong numerik, parameter slider dinamis, serta mode Trace dan proyeksi vektor.
 
 ## Tentang pembuat
@@ -142,27 +154,15 @@ npm run tauri dev
 ### Menjalankan seluruh pengujian
 
 ```bash
-# 1. Tes unit, property-based, dan benchmark mesin inti Rust
-cargo test -p mathra-core
-
-# 2. Tes kontrak IPC Tauri
-cargo test -p mathra-app --lib ipc_contract_tests
-
-# 3. Verifikasi diferensial terhadap oracle Python
-python3 scripts/verify_differential_oracle.py
-
-# 4. Tes unit frontend, build TypeScript/Vite, dan smoke benchmark 60fps
-npm --prefix app run test:unit
-npm --prefix app run build
-npm --prefix app run smoke
+# Jalankan seluruh 6 gerbang uji sekaligus (unit, PBT, step-consistency, metamorphic, IPC, 583 cek oracle, frontend, dan smoke benchmark)
+bash scripts/verify_all.sh
 ```
 
 ### Build rilis
 
 ```bash
 # Linux standalone binary
-npm --prefix app run build
-cargo build --release -p mathra-app --features tauri/custom-protocol
+npm --prefix app run tauri -- build --no-bundle -- --offline
 
 # Android ARM64 APK (membutuhkan JDK 21, Android SDK, NDK, dan target aarch64-linux-android)
 cd app

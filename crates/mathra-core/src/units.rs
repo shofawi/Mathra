@@ -208,7 +208,7 @@ fn tokenize_unit_expr(
         return None;
     }
 
-    // Pre-normalize common MathLive decorations without stripping `\text{...}`!
+    // Pre-normalize common MathLive decorations while keeping `\text{...}`.
     let normalized = raw
         .replace(r"\cdot", "*")
         .replace(r"\times", "*")
@@ -298,7 +298,7 @@ fn tokenize_unit_expr(
             _ => {}
         }
 
-        // Plain identifier (candidate unit) — STRICT 3-layer guard against `mm` = `m * m`!
+        // Plain identifier candidate: 3-layer guard so `mm` stays `m * m` when algebraic.
         if ch.is_ascii_alphabetic() {
             let start = i;
             while i < len {
@@ -319,13 +319,13 @@ fn tokenize_unit_expr(
             }
 
             // Layer 3: Plain keyboard unit MUST follow a number (or `)`), AND MUST be separated
-            // by whitespace so `2mm` or standalone `mm` stays algebra `2 * m * m` / `m * m`!
+            // by whitespace so `2mm` or standalone `mm` stays algebra `2 * m * m` / `m * m`.
             let follows_value = matches!(tokens.last(), Some(UTok::Num(_) | UTok::RParen));
             if !follows_value || !saw_space_since_last {
                 return None;
             }
 
-            // Layer 2: If any single letter of this word (or whole word) is defined on board, algebra wins!
+            // Layer 2: if any single letter or full word is defined on the board, algebra takes precedence.
             if env.contains_key(&word)
                 || word.chars().any(|c| c.is_ascii_alphabetic() && env.contains_key(&c.to_string()))
             {
@@ -667,7 +667,7 @@ fn pick_output_unit(q: &Quantity, used: &[&'static UnitSpec]) -> Option<&'static
     {
         return Some(p);
     }
-    // If all inputs share the same length unit (e.g. `100 cm * 60 cm * 70 cm`), pick matching area/vol unit!
+    // If all inputs share the same length unit (e.g. `100 cm * 60 cm * 70 cm`), pick the matching area or volume unit.
     if q.dim == DimVec::AREA {
         if used.iter().all(|u| u.key == "cm") {
             return find_spec("cm2");

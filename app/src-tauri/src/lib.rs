@@ -1530,62 +1530,133 @@ fn load_starter_examples(state: State<'_, AppState>) -> BoardSnapshot {
     build_snapshot(&history)
 }
 
-#[tauri::command]
-fn read_system_clipboard() -> Result<String, String> {
-    #[cfg(target_os = "linux")]
-    {
-        use std::process::Command;
-        let candidates: &[(&str, &[&str])] = &[
-            ("wl-paste", &["--no-newline"]),
-            ("xclip", &["-o", "-selection", "clipboard"]),
-            ("xsel", &["--clipboard", "--output"]),
-        ];
-        for (bin, args) in candidates {
-            if let Ok(out) = Command::new(bin).args(*args).output()
-                && out.status.success()
-            {
-                let text = String::from_utf8_lossy(&out.stdout).to_string();
-                if !text.trim().is_empty() {
-                    return Ok(text);
+#[cfg(target_os = "linux")]
+fn run_clipboard_cmd_with_timeout(
+    bin: &str,
+    args: &[&str],
+    input: Option<&[u8]>,
+    timeout_ms: u64,
+) -> Option<Vec<u8>> {
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let mut cmd = Command::new(bin);
+    cmd.args(args).stderr(Stdio::null());
+    if input.is_some() {
+        cmd.stdin(Stdio::piped()).stdout(Stdio::null());
+    } else {
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped());
+    }
+
+    let mut child = cmd.spawn().ok()?;
+    if let Some(bytes) = input {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(bytes);
+        }
+    }
+
+    let stdout_handle = child.stdout.take().map(|mut out| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = out.read_to_end(&mut buf);
+            buf
+        })
+    });
+
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() {
+                    return None;
                 }
+                if input.is_some() {
+                    return Some(Vec::new());
+                }
+                return Some(
+                    stdout_handle
+                        .and_then(|h| h.join().ok())
+                        .unwrap_or_default(),
+                );
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    // For wl-copy/xclip write mode, holding clipboard in background is normal.
+                    if input.is_some() {
+                        return Some(Vec::new());
+                    }
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
             }
         }
     }
-    Err("clipboard_unavailable".into())
 }
 
 #[tauri::command]
-fn write_system_clipboard(text: String) -> Result<(), String> {
+async fn read_system_clipboard() -> Result<String, String> {
     #[cfg(target_os = "linux")]
     {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-        let candidates: &[(&str, &[&str])] = &[
-            ("wl-copy", &[]),
-            ("xclip", &["-selection", "clipboard"]),
-            ("xsel", &["--clipboard", "--input"]),
-        ];
-        for (bin, args) in candidates {
-            if let Ok(mut child) = Command::new(bin)
-                .args(*args)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-            {
-                if let Some(mut stdin) = child.stdin.take() {
-                    let _ = stdin.write_all(text.as_bytes());
+        let res = tauri::async_runtime::spawn_blocking(|| {
+            let candidates: &[(&str, &[&str])] = &[
+                ("wl-paste", &["--no-newline"]),
+                ("xclip", &["-o", "-selection", "clipboard"]),
+                ("xsel", &["--clipboard", "--output"]),
+            ];
+            for (bin, args) in candidates {
+                if let Some(bytes) = run_clipboard_cmd_with_timeout(bin, args, None, 700) {
+                    let text = String::from_utf8_lossy(&bytes).to_string();
+                    if !text.trim().is_empty() {
+                        return Ok(text);
+                    }
                 }
-                if let Ok(status) = child.wait()
-                    && status.success()
-                {
+            }
+            Err("clipboard_unavailable".to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        return res;
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err("clipboard_unavailable".into())
+    }
+}
+
+#[tauri::command]
+async fn write_system_clipboard(text: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let res = tauri::async_runtime::spawn_blocking(move || {
+            let candidates: &[(&str, &[&str])] = &[
+                ("wl-copy", &[]),
+                ("xclip", &["-selection", "clipboard"]),
+                ("xsel", &["--clipboard", "--input"]),
+            ];
+            for (bin, args) in candidates {
+                if run_clipboard_cmd_with_timeout(bin, args, Some(text.as_bytes()), 500).is_some() {
                     return Ok(());
                 }
             }
-        }
+            Err("clipboard_unavailable".to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        return res;
     }
-    let _ = text;
-    Err("clipboard_unavailable".into())
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = text;
+        Err("clipboard_unavailable".into())
+    }
 }
 
 fn sanitize_export_filename(raw: &str, default_ext: &str) -> String {

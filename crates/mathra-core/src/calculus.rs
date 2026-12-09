@@ -3050,7 +3050,7 @@ fn eval_calculus_str_rad(
             let gk_check = integrate_gauss_kronrod_f64(&ast, &var, a_f64, b_f64, &f64_env);
 
             // Try exact symbolic substitution F(b_ast) - F(a_ast) FIRST so bounds like `\pi` or `e`
-            // hit our exact trig/log identities (`-cos(\pi) = 1`, `ln(e) = 1`) instead of decimals!
+            // Use exact trig/log identities (`-cos(\pi) = 1`, `ln(e) = 1`) instead of decimal approximations.
             if let Some(anti) = antiderivative_expr(&ast, &var) {
                 let fa_expr = substitute_expr(&anti, &var, &a_ast);
                 let fb_expr = substitute_expr(&anti, &var, &b_ast);
@@ -3871,7 +3871,7 @@ pub fn generate_indefinite_integral_steps(
                 format_integrand_latex(&dv_expr)
             );
             if tabular_rows.len() >= 3 {
-                // Degree >= 2 polynomial: Tabular DI method!
+                // Polynomial of degree >= 2: tabular integration by parts.
                 steps.push(LinearStep {
                     kind: LinearStepKind::CombineLikeTerms,
                     description:
@@ -3957,7 +3957,7 @@ pub fn generate_indefinite_integral_steps(
                 });
             }
 
-            // Single-step integration by parts: u·v - ∫ v du!
+            // Single-step integration by parts: u*v - integral(v du).
             steps.push(LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: "Pilih u untuk diturunkan dan dv untuk diintegralkan".into(),
@@ -4631,7 +4631,7 @@ fn eval_limit_with_steps(
     let f64_env: BTreeMap<String, f64> = env.iter().map(|(k, v)| (k.clone(), v.to_f64())).collect();
     let t = target_val.to_f64();
 
-    // 1. Direct substitution — verified against two-sided limit continuity (catches jump discontinuities like `floor(x)` at 0).
+    // 1. Direct substitution, checked against two-sided continuity (catches jump discontinuities like `floor(x)` at 0).
     let mut sub_env = env.clone();
     sub_env.insert(var.to_string(), target_val.clone());
     if let Ok(direct) = ast.eval(&sub_env) {
@@ -4656,7 +4656,7 @@ fn eval_limit_with_steps(
         ));
     }
 
-    // 2. Indeterminate 0/0 -> L'Hôpital's rule up to order 3!
+    // 2. Indeterminate 0/0: apply L'Hopital's rule up to order 3.
     if let Expr::Binary {
         op: BinaryOp::Div,
         left,

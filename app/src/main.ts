@@ -1271,74 +1271,81 @@ function appTemplate(): string {
               <button id="btn-close-stats" class="card-menu-btn" type="button">×</button>
             </div>
             <div class="formula-note">Taruh kartu interaktif langsung di papan. Seret dari judul atas atau perbesar penuh.</div>
-            <div style="display:flex;flex-direction:column;gap:7px">
-              <div class="widget-section-label">Geometri &amp; Pengukuran</div>
-              <button class="widget-picker-card" data-spawn-widget="vector2d" type="button">
+            <div class="widget-cat-tabs" id="widget-cat-tabs" role="tablist">
+              <button class="widget-cat-tab is-active" data-wtab="all" type="button">Semua (10)</button>
+              <button class="widget-cat-tab" data-wtab="geometri" type="button">Geometri (3)</button>
+              <button class="widget-cat-tab" data-wtab="bilangan" type="button">Satuan &amp; Bit (2)</button>
+              <button class="widget-cat-tab" data-wtab="statistika" type="button">Statistika (5)</button>
+            </div>
+            <div id="widget-picker-list" style="display:flex;flex-direction:column;gap:7px">
+              <div class="widget-section-label" data-wsec="geometri">Geometri</div>
+              <button class="widget-picker-card" data-wcat="geometri" data-spawn-widget="vector2d" type="button">
                 <div class="widget-picker-top">
                   <span class="widget-picker-title">Vektor &amp; geometri 2D</span>
                   <span class="widget-kind-tag">Resultan · Dot · Garis</span>
                 </div>
                 <span class="widget-picker-desc">Seret ujung vektor u, v atau titik A, B di bidang Kartesius untuk resultan, proyeksi, jarak akar eksak, dan gradien.</span>
               </button>
-              <button class="widget-picker-card" data-spawn-widget="plane2d" type="button">
+              <button class="widget-picker-card" data-wcat="geometri" data-spawn-widget="plane2d" type="button">
                 <div class="widget-picker-top">
                   <span class="widget-picker-title">Bangun datar 2D &amp; Pythagoras</span>
                   <span class="widget-kind-tag">5 Bangun · a²+b²=c²</span>
                 </div>
                 <span class="widget-picker-desc">Visual bukti kotak Pythagoras, juring lingkaran seret sudut, trapesium, jajar genjang, dan layang-layang.</span>
               </button>
-              <button class="widget-picker-card" data-spawn-widget="solid3d" type="button">
+              <button class="widget-picker-card" data-wcat="geometri" data-spawn-widget="solid3d" type="button">
                 <div class="widget-picker-top">
                   <span class="widget-picker-title">Bangun ruang 3D interaktif</span>
                   <span class="widget-kind-tag">7 Bangun · Liter</span>
                 </div>
-                <span class="widget-picker-desc">Putar kubus, balok, tabung, kerucut, bola, limas, dan prisma 360° dengan ukuran bebas &amp; satuan mm..km.</span>
+                <span class="widget-picker-desc">Putar kubus, balok, tabung, kerucut, bola, limas, dan prisma 360° dengan ukuran bebas dan satuan mm sampai km.</span>
               </button>
-              <button class="widget-picker-card" data-spawn-widget="units" type="button">
+              <div class="widget-section-label" data-wsec="bilangan">Satuan &amp; Sistem Bilangan</div>
+              <button class="widget-picker-card" data-wcat="bilangan" data-spawn-widget="units" type="button">
                 <div class="widget-picker-top">
                   <span class="widget-picker-title">Konverter &amp; hitung satuan</span>
                   <span class="widget-kind-tag">mm..km · L · m²</span>
                 </div>
                 <span class="widget-picker-desc">Ubah atau jumlahkan satuan panjang, luas, dan volume air dengan pengaman bentrok dimensi.</span>
               </button>
-              <button class="widget-picker-card" data-spawn-widget="radix" type="button">
+              <button class="widget-picker-card" data-wcat="bilangan" data-spawn-widget="radix" type="button">
                 <div class="widget-picker-top">
                   <span class="widget-picker-title">Lab Biner, Hexa &amp; Bitwise 8-Bit</span>
                   <span class="widget-kind-tag">BIN · OCT · HEX · XOR</span>
                 </div>
-                <span class="widget-picker-desc">Sakelar bit 0/1 interaktif, operasi AND/OR/XOR/Shift, Two's Complement, dan jatuh otomatis ke papan.</span>
+                <span class="widget-picker-desc">Sakelar bit 0/1 interaktif, operasi AND, OR, XOR, Shift, Two's Complement, dan kirim hasil langsung ke papan.</span>
               </button>
 
-              <div class="widget-section-label">Statistika &amp; Data</div>
-              <button class="widget-picker-card" data-spawn-widget="pie" type="button">
+              <div class="widget-section-label" data-wsec="statistika">Statistika &amp; Data</div>
+              <button class="widget-picker-card" data-wcat="statistika" data-spawn-widget="pie" type="button">
                 <div class="widget-picker-top">
                   <span class="widget-picker-title">Diagram lingkaran &amp; batang</span>
                   <span class="widget-kind-tag">% &amp; 360°</span>
                 </div>
                 <span class="widget-picker-desc">Lingkaran, donat, atau batang dengan hitungan persen dan sudut derajat.</span>
               </button>
-              <button class="widget-picker-card" data-spawn-widget="summary" type="button">
+              <button class="widget-picker-card" data-wcat="statistika" data-spawn-widget="summary" type="button">
                 <div class="widget-picker-top">
                   <span class="widget-picker-title">Ringkasan data, Box Plot &amp; Uji-t</span>
                   <span class="widget-kind-tag">Mean · SD</span>
                 </div>
                 <span class="widget-picker-desc">Mean, median, kuartil, langkah hitung KaTeX, Box Plot, histogram, dan uji-t.</span>
               </button>
-              <button class="widget-picker-card" data-spawn-widget="normal" type="button">
+              <button class="widget-picker-card" data-wcat="statistika" data-spawn-widget="normal" type="button">
                 <div class="widget-picker-top">
                   <span class="widget-picker-title">Distribusi normal (z-score)</span>
                   <span class="widget-kind-tag">Kurva N(μ,σ)</span>
                 </div>
                 <span class="widget-picker-desc">Kurva lonceng berarsir dengan peluang dan skor z untuk rentang atau ekor.</span>
               </button>
-              <button class="widget-picker-card" data-spawn-widget="ttest" type="button">
+              <button class="widget-picker-card" data-wcat="statistika" data-spawn-widget="ttest" type="button">
                 <div class="widget-picker-top">
                   <span class="widget-picker-title">Uji hipotesis t-Test (Student-t)</span>
                   <span class="widget-kind-tag">Kurva t · p-value</span>
                 </div>
                 <span class="widget-picker-desc">Kurva distribusi-t dengan daerah kritis α, nilai t-hitung, interval 95%, dan keputusan H₀.</span>
               </button>
-              <button class="widget-picker-card" data-spawn-widget="regression" type="button">
+              <button class="widget-picker-card" data-wcat="statistika" data-spawn-widget="regression" type="button">
                 <div class="widget-picker-top">
                   <span class="widget-picker-title">Regresi polinomial</span>
                   <span class="widget-kind-tag">Linear · Kubik</span>
@@ -2024,26 +2031,44 @@ async function bootstrap(): Promise<void> {
     };
   };
 
-  // Cross-app clipboard helper (Android ClipboardManager -> Linux xclip/wl-paste -> Web API -> fallback).
+  // Clipboard helper: tries Android native bridge, Linux wl-copy/xclip, then Web Clipboard API.
   let internalClipboard = "";
+  const isProseOrStepsText = (raw: string): boolean => {
+    const trimmed = raw.trim();
+    if (!trimmed) return false;
+    if (trimmed.includes("\n")) return true;
+    if (/^\d+\.\s+[A-Za-z]/.test(trimmed)) return true;
+    const words = trimmed.split(/\s+/).filter((w) => /^[A-Za-z]{3,}$/.test(w));
+    return words.length >= 6;
+  };
+
   const copyTextToClipboard = async (text: string, toastMsg: string) => {
     const clean = text.trim();
     if (!clean) return;
     internalClipboard = clean;
+    let wroteNative = false;
     try {
-      (window as unknown as AndroidClipboardGlobal).MathraAndroidClipboard?.writeText(clean);
+      const androidBridge = (window as unknown as AndroidClipboardGlobal).MathraAndroidClipboard;
+      if (androidBridge?.writeText(clean)) {
+        wroteNative = true;
+      }
     } catch {
-      // ignore if not Android WebView
+      // ignore outside Android WebView
     }
-    try {
-      await writeSystemClipboard(clean);
-    } catch {
-      // ignore if desktop helper unavailable
+    if (!wroteNative && isTauriRuntime()) {
+      try {
+        await writeSystemClipboard(clean);
+        wroteNative = true;
+      } catch {
+        // fall through to Web Clipboard API on Windows/macOS
+      }
     }
-    try {
-      await navigator.clipboard.writeText(clean);
-    } catch {
-      // Fallback: keep `internalClipboard` active for in-app "Tempel di sini".
+    if (!wroteNative) {
+      try {
+        await navigator.clipboard.writeText(clean);
+      } catch {
+        // Keep internalClipboard available for in-app paste.
+      }
     }
     showToast(toastMsg);
   };
@@ -2068,7 +2093,7 @@ async function bootstrap(): Promise<void> {
       const cyanDark = getVar("--vector-cyan-dark", "#0284c7");
       const surfaceHex = getVar("--surface", "#1e293b");
       const paperHex = getVar("--paper", "#0f172a");
-      // Replace double quotes with single quotes so XML attribute values (`font-family="var(--font-mono)"`) stay valid XML!
+      // Replace double quotes with single quotes so SVG font-family attributes stay valid XML.
       const fontMono = getVar("--font-mono", "ui-monospace, monospace").replace(/"/g, "'");
       const fontSans = getVar("--font-sans", "system-ui, sans-serif").replace(/"/g, "'");
 
@@ -2257,9 +2282,9 @@ async function bootstrap(): Promise<void> {
 
   const getCardZoom = () => (canvasRef ? clamp(canvasRef.getZoomFactor(), 0.35, 2.2) : 1);
 
-  // Hybrid Crisp Zoom:
-  // - `z <= 1`: GPU `translate3d(...) scale(z)` avoids WebKitGTK's broken `zoom < 1` partial-tile tear while downscaling crisply.
-  // - `z > 1`: native vector CSS `zoom` (without `will-change: transform`) keeps KaTeX glyphs razor-sharp up to 220%+ with zero bitmap blur.
+  // Hybrid zoom:
+  // - `z <= 1`: transform scale avoids WebKitGTK partial-tile clipping when zooming out.
+  // - `z > 1`: CSS zoom keeps KaTeX text clear up to 220% without bitmap blur.
   const positionWorldCard = (el: HTMLElement, sx: number, sy: number, z: number) => {
     const rx = Math.round(sx);
     const ry = Math.round(sy);
@@ -3200,7 +3225,7 @@ async function bootstrap(): Promise<void> {
     if (target?.closest(".ML__keyboard, .ML__popover, .ML__virtual-keyboard-toggle, math-field")) {
       return;
     }
-    // Keep `Ubah isi` / `Buat kartu di sini` open when tapping Keypad tabs or keys!
+    // Keep card editors open when tapping keypad tabs or keys.
     if (
       activeOverlay.classList.contains("quick-add-pop") &&
       target?.closest("#keypad-sidebar, #edge-reveal-tab")
@@ -3338,7 +3363,7 @@ async function bootstrap(): Promise<void> {
     card.appendChild(badge);
   };
 
-  // Inline card display-title editor (`block.title`, e.g. "No 1", "Soal Budi" — independent of math variable `label`).
+  // Inline card title editor (`block.title`, separate from math variable `label`).
   const openInlineCardTitleEditor = (block: MathBlock, anchorRect: DOMRect) => {
     closeOverlay();
     const pop = document.createElement("div");
@@ -3526,7 +3551,7 @@ async function bootstrap(): Promise<void> {
     openInlineNoteEditor(null, wx, wy);
   });
 
-  // Fixed inline full-card editor: append to DOM FIRST before reading/setting MathfieldElement!
+  // Append inline editor to DOM before setting MathfieldElement value.
   const openInlineCardEditor = (block: MathBlock, anchorRect: DOMRect) => {
     closeOverlay();
     const pop = document.createElement("div");
@@ -3578,7 +3603,7 @@ async function bootstrap(): Promise<void> {
     requestAnimationFrame(() => emf.focus());
   };
 
-  // Precision double-click editor for ONE specific number/atom inside a card!
+  // Inline double-click editor for a single number or atom inside a card.
   const openInlineAtomEditor = (
     block: MathBlock,
     path: string,
@@ -3845,7 +3870,7 @@ async function bootstrap(): Promise<void> {
     pop.querySelector("[data-cancel]")?.addEventListener("click", closeOverlay);
     pop.addEventListener("pointerdown", (pe) => pe.stopPropagation());
     document.body.appendChild(pop);
-    // Clamp using actual rendered dimensions so merge popover never clips off-screen!
+    // Clamp popover position using rendered dimensions so it stays inside the viewport.
     const pRect = pop.getBoundingClientRect();
     pop.style.left = `${Math.round(clamp(clientX - pRect.width * 0.5, 12, Math.max(12, window.innerWidth - pRect.width - 12)))}px`;
     pop.style.top = `${Math.round(clamp(clientY - 30, 58, Math.max(58, window.innerHeight - pRect.height - 12)))}px`;
@@ -3899,7 +3924,7 @@ async function bootstrap(): Promise<void> {
           if (tf) {
             spatialLayer.classList.add("dragging-transform");
           }
-          // Translucent pass-through while dragging instead of snapping the sidebar or editor shut!
+          // Fade overlay while dragging so drop targets remain visible.
           if (isAutoHide) {
             keypadSidebar.classList.add("is-drag-ghosting");
           }
@@ -3956,7 +3981,7 @@ async function bootstrap(): Promise<void> {
         const wasDrag = ghost !== null;
         if (ghost) ghost.remove();
 
-        // Tap (no drag): insert cleanly into active inline editor (`Ubah isi`) OR main composer input!
+        // Tap inserts into active inline editor or main composer input.
         if (!wasDrag) {
           const targetMf = activeInlineMathField ?? mf;
           if (targetMf) {
@@ -3998,7 +4023,7 @@ async function bootstrap(): Promise<void> {
           ue.clientY >= stageRect.top &&
           ue.clientY <= stageRect.bottom;
 
-        // -1. Explicit Unit chip dragged onto an existing card OR onto empty Papan!
+        // Unit chip dragged onto an existing card or empty board.
         if (unitKey) {
           if (hoverCard?.dataset.id) {
             try {
@@ -4033,7 +4058,7 @@ async function bootstrap(): Promise<void> {
           return;
         }
 
-        // 0. Matrix op (`det`, `inv`, `transpose`) dragged onto card or empty board!
+        // Matrix operator (`det`, `inv`, `transpose`) dropped on card or empty board.
         if (matop) {
           if (hoverCard?.dataset.id) {
             try {
@@ -4061,7 +4086,7 @@ async function bootstrap(): Promise<void> {
           return;
         }
 
-        // 1. Transform / function chip dropped on a specific SUB-TERM or whole card!
+        // Function chip dropped on a sub-term or whole card.
         if (tf) {
           if (hoverSub) {
             try {
@@ -4118,7 +4143,7 @@ async function bootstrap(): Promise<void> {
           return;
         }
 
-        // 2. Binary operator (`+`, `−`, `×`, `÷`, `^`) dragged onto card OR empty board!
+        // Binary operator (`+`, `-`, `*`, `/`, `^`) dropped on card or empty board.
         if (op) {
           if (hoverCard?.dataset.id) {
             openQuickOperandPrompt(hoverCard.dataset.id, op, sym, ue.clientX, ue.clientY);
@@ -4148,7 +4173,7 @@ async function bootstrap(): Promise<void> {
           return;
         }
 
-        // 3. Seed chip dragged onto board or card!
+        // Seed chip dropped on board or card.
         if (seed) {
           if (hoverCard?.dataset.id && !seed.includes("=") && !seed.includes("\\placeholder")) {
             const targetId = hoverCard.dataset.id;
@@ -4282,7 +4307,7 @@ async function bootstrap(): Promise<void> {
         sub.classList.toggle("flip-left", !fitsRight);
 
         // `.ctx-submenu` is positioned relative to `.ctx-branch` (whose top is `tRect.top`):
-        // align flush at `-4px`, shifting upward when near the bottom of the screen!
+        // Shift submenu upward when near the bottom edge of the screen.
         const subH = Math.min(sRect.height || sub.scrollHeight || 220, window.innerHeight - 76);
         const minTop = 58 - tRect.top;
         const maxTop = window.innerHeight - tRect.top - subH - 12;
@@ -5260,7 +5285,7 @@ async function bootstrap(): Promise<void> {
 
     menu.addEventListener("click", (ce) => ce.stopPropagation());
     if (isMobileSheet) {
-      // Auto-expand the primary "Cara hitung" branch on mobile so visual methods are 1 tap away!
+      // Auto-expand the primary method branch on narrow screens.
       if (allBranches.length > 0 && methods.length > 0 && !block.is_answer) {
         allBranches[0].classList.add("is-open");
       }
@@ -5272,7 +5297,7 @@ async function bootstrap(): Promise<void> {
       activeOverlay = backdrop;
     } else {
       document.body.appendChild(menu);
-      // Measure actual rendered height/width so the menu NEVER clips off the bottom or right edge!
+      // Clamp menu coordinates to viewport bounds.
       const mRect = menu.getBoundingClientRect();
       const safeX = clamp(clientX, 10, Math.max(10, window.innerWidth - mRect.width - 12));
       const safeY = clamp(clientY, 58, Math.max(58, window.innerHeight - mRect.height - 12));
@@ -5282,7 +5307,7 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  // Right-click on empty board background -> Quick Add card right at cursor!
+  // Right-click on empty board background opens the quick-add menu at cursor.
   stage.addEventListener("contextmenu", (e) => {
     const target = e.target as HTMLElement;
     if (
@@ -5378,7 +5403,31 @@ async function bootstrap(): Promise<void> {
     addItem("Tempel di sini", () => {
       void (async () => {
         const raw = await readTextFromClipboard();
-        const text = normalizePastedMathText(raw);
+        const trimmed = raw.trim();
+        if (!trimmed) {
+          openQuickPastePopover(dropWorldX, dropWorldY);
+          return;
+        }
+        if (isProseOrStepsText(trimmed)) {
+          const noteText = trimmed.length > 2000 ? `${trimmed.slice(0, 1997)}...` : trimmed;
+          const next = await upsertBoardBlock({
+            id: `note_${Date.now()}`,
+            x: dropWorldX,
+            y: dropWorldY,
+            label: null,
+            expression: noteText,
+            history_trail: [],
+            on_board: true,
+            is_answer: false,
+            is_note: true,
+            title: "Catatan langkah",
+          });
+          renderBoard(next);
+          canvas.scheduleViewportSync();
+          showToast("Langkah ditempel sebagai kartu catatan");
+          return;
+        }
+        const text = normalizePastedMathText(trimmed);
         if (!text) {
           openQuickPastePopover(dropWorldX, dropWorldY);
           return;
@@ -5403,7 +5452,7 @@ async function bootstrap(): Promise<void> {
       })();
     });
 
-    // Compact cascading submenus so the empty-board context menu stays crisp (5–6 rows!).
+    // Cascading submenus for empty-board context menu.
     menu.classList.add("ctx-cascading");
     const bgBranches: HTMLElement[] = [];
     const addSubItem = (sub: HTMLElement, label: string, fn: () => void) => {
@@ -5418,7 +5467,7 @@ async function bootstrap(): Promise<void> {
       });
       sub.appendChild(btn);
     };
-    const createBgBranch = (label: string, badge?: string) => {
+    const createBgBranch = (label: string, badge?: string, extraSubClass?: string) => {
       const branch = document.createElement("div");
       branch.className = "ctx-branch";
       const trigger = document.createElement("button");
@@ -5426,16 +5475,27 @@ async function bootstrap(): Promise<void> {
       trigger.className = "ctx-item ctx-branch-trigger";
       trigger.innerHTML = `<span class="ctx-branch-label">${escapeHtml(label)}${badge ? ` <em class="ctx-branch-count">${escapeHtml(badge)}</em>` : ""}</span><span class="ctx-branch-caret">▸</span>`;
       const sub = document.createElement("div");
-      sub.className = "ctx-submenu";
+      sub.className = extraSubClass ? `ctx-submenu ${extraSubClass}` : "ctx-submenu";
       const openBranch = () => {
         for (const other of bgBranches) {
           if (other !== branch) other.classList.remove("is-open");
         }
         branch.classList.add("is-open");
         if (window.innerWidth > 640) {
+          sub.style.top = "-4px";
           const mRect = menu.getBoundingClientRect();
-          const fitsRight = mRect.right + 230 <= window.innerWidth;
+          const subW = sub.offsetWidth || 260;
+          const fitsRight = mRect.right + subW + 14 <= window.innerWidth;
           sub.classList.toggle("flip-left", !fitsRight);
+          // Clamp vertical position so tall submenus never clip off the bottom of the screen.
+          const sRect = sub.getBoundingClientRect();
+          const bottomOverflow = sRect.bottom - (window.innerHeight - 12);
+          if (bottomOverflow > 0) {
+            const bRect = branch.getBoundingClientRect();
+            const minTop = 58 - bRect.top;
+            const shifted = Math.max(minTop, -4 - bottomOverflow);
+            sub.style.top = `${Math.round(shifted)}px`;
+          }
         }
       };
       branch.addEventListener("pointerenter", (pe) => {
@@ -5453,17 +5513,38 @@ async function bootstrap(): Promise<void> {
       return sub;
     };
 
-    const widgetSub = createBgBranch("Tambah widget", "10");
-    addSubItem(widgetSub, "Vektor & Geometri 2D", () => spawnStatWidget("vector2d", dropWorldX, dropWorldY));
-    addSubItem(widgetSub, "Bangun Datar 2D & Pythagoras", () => spawnStatWidget("plane2d", dropWorldX, dropWorldY));
-    addSubItem(widgetSub, "Bangun Ruang 3D", () => spawnStatWidget("solid3d", dropWorldX, dropWorldY));
-    addSubItem(widgetSub, "Konverter & Hitung Satuan", () => spawnStatWidget("units", dropWorldX, dropWorldY));
-    addSubItem(widgetSub, "Lab Biner, Hexa & Bitwise", () => spawnStatWidget("radix", dropWorldX, dropWorldY));
-    addSubItem(widgetSub, "Diagram Lingkaran & Batang", () => spawnStatWidget("pie", dropWorldX, dropWorldY));
-    addSubItem(widgetSub, "Ringkasan Data & Box Plot", () => spawnStatWidget("summary", dropWorldX, dropWorldY));
-    addSubItem(widgetSub, "Distribusi Normal (z-score)", () => spawnStatWidget("normal", dropWorldX, dropWorldY));
-    addSubItem(widgetSub, "Uji Hipotesis t-Test", () => spawnStatWidget("ttest", dropWorldX, dropWorldY));
-    addSubItem(widgetSub, "Regresi Polinomial", () => spawnStatWidget("regression", dropWorldX, dropWorldY));
+    const widgetSub = createBgBranch("Tambah widget", "10", "ctx-submenu-widgets");
+    const addWidgetGroup = (
+      title: string,
+      items: [string, StatWidgetKind][],
+    ) => {
+      const col = document.createElement("div");
+      col.className = "ctx-widget-group";
+      const hdr = document.createElement("div");
+      hdr.className = "ctx-widget-group-title";
+      hdr.textContent = title;
+      col.appendChild(hdr);
+      for (const [label, kind] of items) {
+        addSubItem(col, label, () => spawnStatWidget(kind, dropWorldX, dropWorldY));
+      }
+      widgetSub.appendChild(col);
+    };
+    addWidgetGroup("Geometri", [
+      ["Vektor & Geometri 2D", "vector2d"],
+      ["Bangun Datar 2D & Pythagoras", "plane2d"],
+      ["Bangun Ruang 3D", "solid3d"],
+    ]);
+    addWidgetGroup("Satuan & Sistem Bilangan", [
+      ["Konverter & Hitung Satuan", "units"],
+      ["Lab Biner, Hexa & Bitwise", "radix"],
+    ]);
+    addWidgetGroup("Statistika & Data", [
+      ["Diagram Lingkaran & Batang", "pie"],
+      ["Ringkasan Data & Box Plot", "summary"],
+      ["Distribusi Normal (z-score)", "normal"],
+      ["Uji Hipotesis t-Test", "ttest"],
+      ["Regresi Polinomial", "regression"],
+    ]);
 
     const boardSub = createBgBranch("Tampilan & papan");
     addSubItem(boardSub, boardBg === "grid" ? "Latar polos" : "Latar grid", () => btnBoardBg.click());
@@ -6064,7 +6145,7 @@ async function bootstrap(): Promise<void> {
     connectBannerEl = banner;
   };
 
-  // Capture clicks during universal connect mode so tapping ANY card, step card, or widget connects cleanly on desktop & mobile!
+  // Capture clicks during connect mode to link cards, step cards, or widgets.
   spatialLayer.addEventListener(
     "pointerdown",
     (pe) => {
@@ -6927,7 +7008,7 @@ async function bootstrap(): Promise<void> {
       }
 
       // Drag card in world space + Merge on overlap + Touch long-press.
-      // Defer setPointerCapture until actual drag (>5px) so dblclick on [data-path] always fires cleanly!
+      // Defer setPointerCapture until pointer moves >5px so dblclick still fires.
       let downX = 0;
       let downY = 0;
       let origSx = initSx;
@@ -7591,7 +7672,32 @@ async function bootstrap(): Promise<void> {
   document.getElementById("btn-paste-quick")?.addEventListener("click", () => {
     void (async () => {
       const raw = await readTextFromClipboard();
-      const cleaned = normalizePastedMathText(raw);
+      const trimmed = raw.trim();
+      if (trimmed && isProseOrStepsText(trimmed)) {
+        const noteText = trimmed.length > 2000 ? `${trimmed.slice(0, 1997)}...` : trimmed;
+        const stageEl = document.getElementById("canvas-stage");
+        const r = stageEl ? stageEl.getBoundingClientRect() : { width: 960, height: 640 };
+        const wx = Math.round(canvas.screenToWorldX(r.width * 0.5 - 110));
+        const wy = Math.round(canvas.screenToWorldY(r.height * 0.36));
+        const next = await upsertBoardBlock({
+          id: `note_${Date.now()}`,
+          x: wx,
+          y: wy,
+          label: null,
+          expression: noteText,
+          history_trail: [],
+          on_board: true,
+          is_answer: false,
+          is_note: true,
+          title: "Catatan langkah",
+        });
+        renderBoard(next);
+        canvas.scheduleViewportSync();
+        showToast("Langkah ditempel sebagai kartu catatan");
+        if (isAutoHide) setPeekOpen(false);
+        return;
+      }
+      const cleaned = normalizePastedMathText(trimmed);
       if (cleaned && cleaned.length <= 500) {
         if (mf) {
           mf.value = cleaned;
@@ -7605,7 +7711,7 @@ async function bootstrap(): Promise<void> {
     })();
   });
 
-  // Paste formula directly onto the board with Ctrl+V when not editing an input!
+  // Paste formula onto the board with Ctrl+V when no text field is focused.
   document.addEventListener("paste", (pe) => {
     const activeEl = document.activeElement as HTMLElement | null;
     if (
@@ -8493,7 +8599,7 @@ async function bootstrap(): Promise<void> {
       void dropScalarToBoard("p", `${lastPct.toFixed(2)}%`, w);
     });
 
-    // Direct pointer dragging on the Normal bell curve's x1 / x2 handle dots!
+    // Drag handler for Normal distribution x1/x2 markers.
     let dragNormHandle: "x1" | "x2" | null = null;
     const applyNormPointerX = (clientX: number) => {
       if (!dragNormHandle) return;
@@ -8685,7 +8791,7 @@ async function bootstrap(): Promise<void> {
         return;
       }
 
-      // Click on empty plot area adds a new data point!
+      // Clicking empty plot area adds a new data point.
       const mapped = clientToData(svg, bounds, pe.clientX, pe.clientY);
       if (mapped) {
         pe.stopPropagation();
@@ -8933,7 +9039,7 @@ async function bootstrap(): Promise<void> {
           renderMetricsAndPanes();
         });
 
-        // Two-way Smart Adaptive re-fit on release: expands when pushed right AND tightens when pulled down!
+        // Refit axes on release to match updated points.
         rng.addEventListener("change", () => {
           lockedMax = null;
           refitRange(params[def.key] ?? def.defaultVal);
@@ -9467,7 +9573,7 @@ async function bootstrap(): Promise<void> {
       syncExact();
     };
 
-    // Direct 60fps pointer dragging on SVG handles `u`/`v` or `A`/`B`!
+    // Pointer drag handler for SVG vector handles u/v or A/B.
     let dragHandle: "a" | "b" | null = null;
     let dragRange = 8;
     const updateFromPointer = (pe: PointerEvent) => {
@@ -9747,7 +9853,7 @@ async function bootstrap(): Promise<void> {
       }
     };
 
-    // Interactive circular angle knob drag for `Lingkaran`!
+    // Angle handle drag for circle sector widget.
     let draggingAngle = false;
     const updateCircleAngle = (pe: PointerEvent) => {
       if (!draggingAngle || kind !== "circle") return;
@@ -10458,6 +10564,23 @@ async function bootstrap(): Promise<void> {
     });
   });
 
+  const widgetCatTabs = document.getElementById("widget-cat-tabs");
+  const widgetPickerList = document.getElementById("widget-picker-list");
+  if (widgetCatTabs && widgetPickerList) {
+    widgetCatTabs.querySelectorAll<HTMLButtonElement>("[data-wtab]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const cat = tab.dataset.wtab ?? "all";
+        widgetCatTabs.querySelectorAll("[data-wtab]").forEach((t) => t.classList.toggle("is-active", t === tab));
+        widgetPickerList.querySelectorAll<HTMLElement>("[data-wcat]").forEach((card) => {
+          card.style.display = cat === "all" || card.dataset.wcat === cat ? "" : "none";
+        });
+        widgetPickerList.querySelectorAll<HTMLElement>("[data-wsec]").forEach((sec) => {
+          sec.style.display = cat === "all" || sec.dataset.wsec === cat ? "" : "none";
+        });
+      });
+    });
+  }
+
   // Multi-Sheet Local Workspaces (custom board names like "No 1", "Soal Budi", per-sheet color tint,
   // per-sheet blocks/widgets/curves/freehand strokes) with automatic migration from legacy `mathra-session-v1`.
   const SESSION_STORAGE_KEY = "mathra-session-v1";
@@ -10817,7 +10940,7 @@ async function bootstrap(): Promise<void> {
     });
   };
 
-  // Initial hydration: load Multi-Sheet workspaces, or migrate legacy `mathra-session-v1` seamlessly.
+  // Load saved multi-sheet workspaces or migrate legacy `mathra-session-v1`.
   let initialSnap =
     currentAngleUnit === "deg" ? await setAngleUnit("deg") : await getBoardSnapshot();
   try {

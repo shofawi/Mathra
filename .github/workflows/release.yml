@@ -236,9 +236,11 @@ jobs:
       - name: Install frontend dependencies
         run: npm --prefix app ci
 
-      - name: Initialize Android project and inject custom MainActivity
+      - name: Initialize Android project, apply Mathra launcher icons, and inject MainActivity
         run: |
           npm --prefix app run tauri -- android init --ci
+          cp -rf app/src-tauri/icons/android/* \
+            app/src-tauri/gen/android/app/src/main/res/
           cp app/src-tauri/android-templates/MainActivity.kt \
             app/src-tauri/gen/android/app/src/main/java/app/mathra/board/MainActivity.kt
 
