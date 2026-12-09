@@ -1345,6 +1345,81 @@ test("svgRenderers: renderHumanVisualStage renders all 5 human visualizers with 
   assert.ok(tHtml.includes("Kontingensi") && tHtml.includes("B (1)") && tHtml.includes("S (0)"));
 });
 
+test("svgRenderers: 4 elementary SD complete visualizers produce strict XML-safe SVG and HTML", () => {
+  // 1. Ratio & Scale (senilai, berbalik, skala)
+  for (const mode of ["senilai", "berbalik", "skala_jarak_sebenarnya"]) {
+    const rHtml = svgRenderers.renderHumanVisualStage({
+      kind: "ratio_scale",
+      mode,
+      label_a1: "A1",
+      label_b1: "B1",
+      label_a2: "A2",
+      label_b2: "B2",
+      val_a1: "3",
+      val_b1: "12000",
+      val_a2: "5",
+      val_b2: "20000",
+      result_value: "20000",
+      result_unit: "",
+      formula_latex: "x = 20000",
+      ratio_check_str: "12000/3 = 20000/5",
+    });
+    assertCleanSvg(rHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", `ratio_scale ${mode}`);
+  }
+
+  // 2. Clock Angle SVG
+  const cHtml = svgRenderers.renderHumanVisualStage({
+    kind: "clock_angle",
+    hour_24: 3,
+    hour_12: 3,
+    minute: 30,
+    time_label: "03:30",
+    hour_angle_str: "105",
+    hour_angle_f64: 105,
+    minute_angle_str: "180",
+    minute_angle_f64: 180,
+    raw_diff_str: "75",
+    smallest_angle_str: "75",
+    smallest_angle_f64: 75,
+    reflex_angle_str: "285",
+    reflex_angle_f64: 285,
+  });
+  assertCleanSvg(cHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "clock_angle 03:30");
+  assert.ok(cHtml.includes("75°") && cHtml.includes("285°"));
+
+  // 3. Lattice Multiplication SVG
+  const lHtml = svgRenderers.renderHumanVisualStage({
+    kind: "lattice_mul",
+    negative: false,
+    top_digits: [2, 3],
+    right_digits: [1, 4],
+    grid: [
+      [{ tens: 0, ones: 2 }, { tens: 0, ones: 3 }],
+      [{ tens: 0, ones: 8 }, { tens: 1, ones: 2 }],
+    ],
+    diag_raw_sums: [2, 12, 2, 0],
+    diag_carries_in: [0, 0, 1, 0],
+    diag_digits_out: [2, 2, 3, 0],
+    final_product: "322",
+  });
+  assertCleanSvg(lHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "lattice_mul 23x14");
+  assert.ok(lHtml.includes("322"));
+
+  // 4. Pie Chart SD SVG
+  const pHtml = svgRenderers.renderHumanVisualStage({
+    kind: "pie_chart",
+    total_str: "36",
+    total_f64: 36,
+    slices: [
+      { label: "Matematika", value_str: "12", value_f64: 12, fraction_str: "1/3", percent_str: "100/3%", percent_f64: 33.333, angle_deg_str: "120°", angle_deg_f64: 120, start_deg: 0, end_deg: 120 },
+      { label: "IPA", value_str: "9", value_f64: 9, fraction_str: "1/4", percent_str: "25%", percent_f64: 25, angle_deg_str: "90°", angle_deg_f64: 90, start_deg: 120, end_deg: 210 },
+      { label: "Bahasa", value_str: "15", value_f64: 15, fraction_str: "5/12", percent_str: "125/3%", percent_f64: 41.667, angle_deg_str: "150°", angle_deg_f64: 150, start_deg: 210, end_deg: 360 },
+    ],
+  });
+  assertCleanSvg(pHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "pie_chart SD");
+  assert.ok(pHtml.includes("360°") && pHtml.includes("Matematika") && pHtml.includes("120°"));
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

@@ -667,6 +667,66 @@ export type HumanVisualTrace =
       classification: string;
       true_count: number;
       total_rows: number;
+    }
+  | {
+      kind: "ratio_scale";
+      mode: "senilai" | "berbalik" | "skala_jarak_sebenarnya" | "skala_jarak_peta" | "skala_rasio" | string;
+      label_a1: string;
+      label_b1: string;
+      label_a2: string;
+      label_b2: string;
+      val_a1: string;
+      val_b1: string;
+      val_a2: string;
+      val_b2: string;
+      result_value: string;
+      result_unit: string;
+      formula_latex: string;
+      ratio_check_str: string;
+    }
+  | {
+      kind: "clock_angle";
+      hour_24: number;
+      hour_12: number;
+      minute: number;
+      time_label: string;
+      hour_angle_str: string;
+      hour_angle_f64: number;
+      minute_angle_str: string;
+      minute_angle_f64: number;
+      raw_diff_str: string;
+      smallest_angle_str: string;
+      smallest_angle_f64: number;
+      reflex_angle_str: string;
+      reflex_angle_f64: number;
+    }
+  | {
+      kind: "lattice_mul";
+      negative: boolean;
+      top_digits: number[];
+      right_digits: number[];
+      grid: { tens: number; ones: number }[][];
+      diag_raw_sums: number[];
+      diag_carries_in: number[];
+      diag_digits_out: number[];
+      final_product: string;
+    }
+  | {
+      kind: "pie_chart";
+      total_str: string;
+      total_f64: number;
+      slices: {
+        label: string;
+        value_str: string;
+        value_f64: number;
+        fraction_str: string;
+        percent_str: string;
+        percent_f64: number;
+        angle_deg_str: string;
+        angle_deg_f64: number;
+        start_deg: number;
+        end_deg: number;
+      }[];
     };
 
 export interface RadixVisualTrace {
@@ -1250,4 +1310,16 @@ export async function listSavedMathraFiles(): Promise<string[]> {
 
 export async function readSavedMathraFile(fileName: string): Promise<string> {
   return invoke<string>("read_saved_mathra_file", { fileName });
+}
+
+export async function getFullscreenState(): Promise<boolean> {
+  return invoke<boolean>("get_fullscreen_state");
+}
+
+export async function toggleFullscreen(): Promise<boolean> {
+  return invoke<boolean>("toggle_fullscreen");
+}
+
+export async function setFullscreenState(fullscreen: boolean): Promise<boolean> {
+  return invoke<boolean>("set_fullscreen_state", { fullscreen });
 }

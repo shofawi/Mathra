@@ -23,6 +23,7 @@ import {
   generateAnswerBlock,
   generateBlockSteps,
   getBoardSnapshot,
+  getFullscreenState,
   importMathraJson,
   inspectBlockActions,
   isTauriRuntime,
@@ -41,7 +42,9 @@ import {
   saveMathraFile,
   savePngFile,
   setAngleUnit,
+  setFullscreenState,
   splitBoardBlock,
+  toggleFullscreen,
   transformBoardBlock,
   undoBoard,
   upsertBoardBlock,
@@ -900,6 +903,8 @@ const ICON_LINK = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" s
 const ICON_PASTE = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>`;
 const ICON_PANEL_HIDE = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/></svg>`;
 const ICON_PANEL_PIN = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13 17 5-5-5-5"/><path d="m6 17 5-5-5-5"/></svg>`;
+const ICON_FULLSCREEN_ENTER = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
+const ICON_FULLSCREEN_EXIT = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>`;
 
 function appTemplate(): string {
   return `
@@ -920,6 +925,7 @@ function appTemplate(): string {
         <button id="btn-angle" class="icon-btn" data-tip="Mode sudut: Radian / Derajat" aria-label="Mode sudut">RAD</button>
         <span class="top-sep" aria-hidden="true"></span>
         <button id="btn-clean-ss" class="icon-btn is-icon-only" data-tip="Mode SS bersih (Shift+F)" aria-label="Mode SS bersih">${ICON_CAMERA}</button>
+        <button id="btn-fullscreen" class="icon-btn is-icon-only desktop-only-btn" data-tip="Layar penuh (F11)" aria-label="Layar penuh">${ICON_FULLSCREEN_ENTER}</button>
         <button id="btn-theme" class="icon-btn is-icon-only" data-tip="Ganti tema terang / gelap" aria-label="Ganti tema">${ICON_MOON}</button>
         <button id="btn-export" class="icon-btn is-icon-only" data-tip="Simpan / muat (.mathra)" aria-label="Simpan atau muat">${ICON_SAVE}</button>
         <button id="btn-settings" class="icon-btn is-icon-only" data-tip="Pengaturan" aria-label="Pengaturan">${ICON_GEAR}</button>
@@ -2585,12 +2591,91 @@ async function bootstrap(): Promise<void> {
     setCleanSsMode(false);
   });
 
-  // Board ergonomics shortcuts (Shift+1 Fit All, Shift+0 100%, Shift+R Auto-Tidy, Shift+F Clean SS, Esc Exit SS)
+  // Native Desktop Fullscreen Mode (Windows & Linux via Tauri IPC + browser fallback, F11 shortcut)
+  let appFullscreen = false;
+  const btnFullscreen = document.getElementById("btn-fullscreen") as HTMLButtonElement | null;
+  const syncFullscreenUi = (active: boolean) => {
+    appFullscreen = active;
+    if (!btnFullscreen) return;
+    btnFullscreen.classList.toggle("is-on", active);
+    btnFullscreen.innerHTML = active ? ICON_FULLSCREEN_EXIT : ICON_FULLSCREEN_ENTER;
+    btnFullscreen.setAttribute(
+      "data-tip",
+      active ? "Keluar layar penuh (F11)" : "Layar penuh (F11)",
+    );
+    btnFullscreen.setAttribute(
+      "aria-label",
+      active ? "Keluar layar penuh" : "Layar penuh",
+    );
+    requestAnimationFrame(() => {
+      canvas.resize(false);
+      graphCanvas.resize(false);
+      syncWorldAnchoredCards();
+    });
+  };
+
+  const applyAppFullscreen = async (next: boolean | "toggle") => {
+    try {
+      if (isTauriRuntime()) {
+        const res =
+          next === "toggle"
+            ? await toggleFullscreen()
+            : await setFullscreenState(next);
+        syncFullscreenUi(res);
+      } else {
+        const want = next === "toggle" ? !document.fullscreenElement : next;
+        if (want && !document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+          syncFullscreenUi(true);
+        } else if (!want && document.fullscreenElement) {
+          await document.exitFullscreen();
+          syncFullscreenUi(false);
+        }
+      }
+    } catch {
+      // ignore unsupported fullscreen requests (e.g. Android WebView)
+    }
+  };
+
+  if (btnFullscreen) {
+    if (isTauriRuntime()) {
+      void getFullscreenState()
+        .then((fs) => syncFullscreenUi(fs))
+        .catch(() => {});
+    }
+    btnFullscreen.addEventListener("click", (ce) => {
+      ce.stopPropagation();
+      void applyAppFullscreen("toggle");
+    });
+  }
+  document.addEventListener("fullscreenchange", () => {
+    if (!isTauriRuntime()) {
+      syncFullscreenUi(Boolean(document.fullscreenElement));
+    }
+  });
+
+  // Board ergonomics shortcuts (F11 Fullscreen, Shift+1 Fit All, Shift+0 100%, Shift+R Auto-Tidy, Shift+F Clean SS, Esc Exit)
   document.addEventListener("keydown", (ke) => {
+    if (ke.key === "F11") {
+      ke.preventDefault();
+      void applyAppFullscreen("toggle");
+      return;
+    }
     if (ke.key === "Escape" && cleanSsMode) {
       ke.preventDefault();
       setCleanSsMode(false);
       return;
+    }
+    if (ke.key === "Escape" && appFullscreen) {
+      const tag = (ke.target as HTMLElement | null)?.tagName?.toLowerCase() ?? "";
+      const hasOpenModal = Boolean(
+        document.querySelector(".settings-backdrop:not(.hidden), .about-backdrop:not(.hidden), .save-modal-backdrop"),
+      );
+      if (!hasOpenModal && tag !== "input" && tag !== "textarea" && tag !== "math-field") {
+        ke.preventDefault();
+        void applyAppFullscreen(false);
+        return;
+      }
     }
     if (!ke.shiftKey || ke.ctrlKey || ke.metaKey || ke.altKey) return;
     const tag = (ke.target as HTMLElement | null)?.tagName?.toLowerCase() ?? "";

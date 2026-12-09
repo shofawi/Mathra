@@ -8709,3 +8709,18 @@ html[data-theme="dark"] .save-status.is-ok {
   color: var(--ink);
   font: 500 11px/1.35 var(--font-mono);
 }
+
+.pie-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+@media (pointer: coarse) and (max-width: 900px) {
+  .desktop-only-btn {
+    display: none !important;
+  }
+}

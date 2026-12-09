@@ -1777,6 +1777,48 @@ fn eval_radix_expr(expression: String) -> Result<RadixEvalResult, String> {
     eval_radix_expr_str(&expression).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn get_fullscreen_state(window: tauri::Window) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        window.is_fullscreen().map_err(|e| e.to_string())
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = window;
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+fn set_fullscreen_state(window: tauri::Window, fullscreen: bool) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        window.set_fullscreen(fullscreen).map_err(|e| e.to_string())?;
+        window.is_fullscreen().map_err(|e| e.to_string())
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (window, fullscreen);
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+fn toggle_fullscreen(window: tauri::Window) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        let next = !window.is_fullscreen().unwrap_or(false);
+        window.set_fullscreen(next).map_err(|e| e.to_string())?;
+        window.is_fullscreen().map_err(|e| e.to_string())
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = window;
+        Ok(false)
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1801,6 +1843,9 @@ pub fn run() {
             save_mathra_file,
             list_saved_mathra_files,
             read_saved_mathra_file,
+            get_fullscreen_state,
+            set_fullscreen_state,
+            toggle_fullscreen,
             apply_matrix_op,
             split_board_block,
             generate_answer_block,
@@ -1848,6 +1893,17 @@ mod ipc_contract_tests {
         let decoded = decode_base64_std(tiny_png_b64).expect("decode png b64");
         assert_eq!(&decoded[0..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
         assert!(decode_base64_std("@@@invalid@@@").is_err());
+    }
+
+    #[test]
+    fn ipc_elementary_sd_complete_contract() {
+        let empty = BTreeMap::new();
+        assert!(generate_steps_by_method("senilai(3 -> 12000, 5 -> ?)", "elem_ratio_scale", &empty).is_ok());
+        assert!(generate_steps_by_method("berbalik(6 -> 10, 4 -> ?)", "elem_ratio_scale", &empty).is_ok());
+        assert!(generate_steps_by_method("skala(1:500000, 4cm)", "elem_ratio_scale", &empty).is_ok());
+        assert!(generate_steps_by_method("jam(03:30)", "elem_clock_angle", &empty).is_ok());
+        assert!(generate_steps_by_method("24 * 37", "mul_lattice", &empty).is_ok());
+        assert!(generate_steps_by_method("diagram(Matematika:12, IPA:8, Bahasa:10, Seni:6)", "elem_pie_chart", &empty).is_ok());
     }
 
     #[test]
