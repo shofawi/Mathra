@@ -1,0 +1,391 @@
+name: Build & Release (Windows, Linux, Android + SHA256)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish/update a GitHub Release with all binaries and SHA256SUMS.txt"
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: "Release tag name (used only when publish_release is checked, e.g. v0.1.1)"
+        required: false
+        default: "v0.1.1"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Core, IPC, Oracle & Frontend
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux Tauri test deps and Python NumPy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libgtk-3-dev \
+            python3-numpy
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Install frontend dependencies
+        run: npm --prefix app ci
+
+      - name: Run mathra-core unit, PBT, hardening & adversarial tests
+        run: cargo test -p mathra-core
+
+      - name: Run Tauri IPC contract tests
+        run: cargo test -p mathra-app --lib ipc_contract_tests
+
+      - name: Run 508-check Independent Python Differential Oracle
+        run: python3 scripts/verify_differential_oracle.py
+
+      - name: Run frontend unit, strict SVG XML & WCAG contrast tests
+        run: npm --prefix app run test:unit
+
+      - name: Build TypeScript & Vite production bundle
+        run: npm --prefix app run build
+
+  build-windows:
+    name: Build Windows (NSIS, MSI, Portable)
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Install frontend dependencies
+        run: npm --prefix app ci
+
+      - name: Build Windows Tauri bundles (NSIS + MSI + EXE)
+        run: npm --prefix app run tauri -- build
+
+      - name: Collect Windows artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          $nsis = Get-ChildItem -Path "target/release/bundle/nsis" -Filter "*.exe" -ErrorAction SilentlyContinue
+          foreach ($f in $nsis) {
+            Copy-Item $f.FullName -Destination "dist-release/$($f.Name)"
+          }
+          $msi = Get-ChildItem -Path "target/release/bundle/msi" -Filter "*.msi" -ErrorAction SilentlyContinue
+          foreach ($f in $msi) {
+            Copy-Item $f.FullName -Destination "dist-release/$($f.Name)"
+          }
+          if (Test-Path "target/release/mathra-app.exe") {
+            Copy-Item "target/release/mathra-app.exe" -Destination "dist-release/Mathra-windows-x64-portable.exe"
+          }
+          Get-ChildItem dist-release
+          if ((Get-ChildItem dist-release).Count -eq 0) {
+            throw "No Windows release artifacts were produced."
+          }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: dist-release/*
+          if-no-files-found: error
+
+  build-linux:
+    name: Build Linux (DEB, AppImage, Standalone)
+    needs: verify
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Tauri v2 Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Install frontend dependencies
+        run: npm --prefix app ci
+
+      - name: Build Linux Tauri bundles (DEB + AppImage)
+        env:
+          NO_STRIP: "true"
+        run: npm --prefix app run tauri -- build --bundles deb,appimage
+
+      - name: Collect Linux artifacts
+        run: |
+          mkdir -p dist-release
+          cp target/release/bundle/deb/*.deb dist-release/ 2>/dev/null || true
+          cp target/release/bundle/appimage/*.AppImage dist-release/ 2>/dev/null || true
+          if [ -f target/release/mathra-app ]; then
+            tar -C target/release -czf dist-release/Mathra-linux-x64-standalone.tar.gz mathra-app
+          fi
+          ls -lh dist-release
+          test "$(ls -1 dist-release | wc -l)" -gt 0
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: dist-release/*
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android (ARM64 Signed APK)
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Rust stable with Android ARM64 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Configure Android SDK & NDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          NDK_VER="27.2.12479018"
+          if [ ! -d "$SDK_ROOT/ndk/$NDK_VER" ]; then
+            "$SDKMANAGER" --install "ndk;$NDK_VER"
+          fi
+          echo "NDK_HOME=$SDK_ROOT/ndk/$NDK_VER" >> "$GITHUB_ENV"
+
+      - name: Install frontend dependencies
+        run: npm --prefix app ci
+
+      - name: Initialize Android project and inject custom MainActivity
+        run: |
+          npm --prefix app run tauri -- android init --ci
+          cp app/src-tauri/android-templates/MainActivity.kt \
+            app/src-tauri/gen/android/app/src/main/java/app/mathra/board/MainActivity.kt
+
+      - name: Build Android ARM64 release APK
+        run: npm --prefix app run tauri -- android build --apk --target aarch64
+
+      - name: Align, sign, and verify Android APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p dist-release
+          BUILD_TOOLS="$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)"
+          UNSIGNED_APK="$(find app/src-tauri/gen/android/app/build/outputs/apk -name '*release-unsigned.apk' | head -n 1)"
+          if [ -z "$UNSIGNED_APK" ]; then
+            echo "Unsigned APK not found!" >&2
+            exit 1
+          fi
+
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED_APK" /tmp/mathra-aligned.apk
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/release.keystore
+            OUT_APK="dist-release/Mathra-android-arm64-release.apk"
+            "$BUILD_TOOLS/apksigner" sign \
+              --v4-signing-enabled false \
+              --ks /tmp/release.keystore \
+              --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
+              --key-pass "env:ANDROID_KEY_PASSWORD" \
+              --out "$OUT_APK" \
+              /tmp/mathra-aligned.apk
+            rm -f /tmp/release.keystore
+          else
+            echo "Notice: ANDROID_KEYSTORE_BASE64 secret not set; signing with ephemeral CI keystore."
+            keytool -genkeypair -v \
+              -keystore /tmp/ci-debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Mathra CI,O=Mathra,C=ID"
+            OUT_APK="dist-release/Mathra-android-arm64-signed.apk"
+            "$BUILD_TOOLS/apksigner" sign \
+              --v4-signing-enabled false \
+              --ks /tmp/ci-debug.keystore \
+              --ks-pass pass:android \
+              --ks-key-alias androiddebugkey \
+              --key-pass pass:android \
+              --out "$OUT_APK" \
+              /tmp/mathra-aligned.apk
+            rm -f /tmp/ci-debug.keystore
+          fi
+
+          rm -f /tmp/mathra-aligned.apk dist-release/*.idsig
+          "$BUILD_TOOLS/apksigner" verify --verbose "$OUT_APK"
+          ls -lh dist-release
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-artifacts
+          path: dist-release/*
+          if-no-files-found: error
+
+  checksums-and-release:
+    name: Generate SHA256SUMS & Publish Release
+    needs: [build-windows, build-linux, build-android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate and verify SHA256SUMS.txt
+        run: |
+          cd release-assets
+          rm -f SHA256SUMS.txt
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\n' | sort | xargs -d '\n' sha256sum > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          ls -lh
+          {
+            echo "## Mathra Build Artifacts & SHA-256 Checksums"
+            echo ""
+            echo '```text'
+            cat SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload combined bundle with SHA256SUMS.txt
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mathra-all-platforms-with-sha256
+          path: release-assets/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+
+          if [ -z "$TAG" ]; then
+            echo "Release tag is empty." >&2
+            exit 1
+          fi
+
+          {
+            echo "## Mathra ${TAG}"
+            echo ""
+            echo "Build otomatis lintas platform (**Windows**, **Linux**, dan **Android ARM64**) dilengkapi verifikasi integritas \`SHA256SUMS.txt\`."
+            echo ""
+            echo "### Verifikasi Checksum"
+            echo "- **Linux/macOS:** \`sha256sum -c SHA256SUMS.txt\`"
+            echo "- **Windows (PowerShell):** \`Get-FileHash <nama-file> -Algorithm SHA256\`"
+            echo ""
+            echo "### SHA256SUMS.txt"
+            echo '```text'
+            cat release-assets/SHA256SUMS.txt
+            echo '```'
+            echo ""
+            echo "> **Catatan Windows:** Karena aplikasi open-source ini belum memakai sertifikat Code Signing berbayar, Windows SmartScreen mungkin menampilkan peringatan saat pertama dibuka. Klik **More info** lalu **Run anyway**."
+          } > /tmp/release-notes.md
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --notes-file /tmp/release-notes.md --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "Mathra ${TAG}" \
+              --notes-file /tmp/release-notes.md \
+              --repo "$GITHUB_REPOSITORY"
+          fi
