@@ -461,7 +461,7 @@ fn benchmark_all_methods_cross_equivalence_and_permutations() {
         let src = format!("{a} * {b}");
         let t0 = Instant::now();
         let methods = available_methods(&src, &empty);
-        assert_eq!(methods.len(), 2, "expected 2 mul methods on `{src}`");
+        assert_eq!(methods.len(), 3, "expected 3 mul methods on `{src}`");
         let expected_str = (a * b).to_string();
         for m in &methods {
             let out = generate_steps_by_method(&src, &m.id, &empty).unwrap();
@@ -470,7 +470,8 @@ fn benchmark_all_methods_cross_equivalence_and_permutations() {
                     assert_eq!(trace.final_product, expected_str);
                 }
                 MethodStepsOutput::StepsList { summary_latex, .. }
-                | MethodStepsOutput::AlgebraVisual { summary_latex, .. } => {
+                | MethodStepsOutput::AlgebraVisual { summary_latex, .. }
+                | MethodStepsOutput::HumanVisual { summary_latex, .. } => {
                     assert_eq!(summary_latex, expected_str);
                 }
                 _ => panic!("unexpected output for mul"),

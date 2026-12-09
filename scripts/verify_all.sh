@@ -13,7 +13,7 @@ if [[ "${1:-}" == "--fast" ]]; then
   FAST_MODE=1
 fi
 
-echo "=== [1/6] Rust mathra-core unit, PBT, hardening & adversarial tests ==="
+echo "=== [1/6] Rust mathra-core unit, PBT, step-consistency, metamorphic & adversarial tests ==="
 cargo test -p mathra-core --offline
 
 echo ""
@@ -21,7 +21,7 @@ echo "=== [2/6] Tauri IPC contract tests ==="
 cargo test -p mathra-app --lib ipc_contract_tests --offline
 
 echo ""
-echo "=== [3/6] Independent Python Differential Oracle (351 cross-checks, 10 domains) ==="
+echo "=== [3/6] Independent Python Differential Oracle (583 cross-checks, 13 domains) ==="
 python3 scripts/verify_differential_oracle.py
 
 echo ""

@@ -1,5 +1,6 @@
 pub mod board;
 pub mod calculus;
+pub mod elementary;
 pub mod equation;
 pub mod error;
 pub mod exact;
@@ -24,6 +25,13 @@ pub use calculus::{
     OdeStepPoint, RiemannBar, RiemannLevel, SlopeTick, StationaryMarker, antiderivative_expr,
     calculus_str_to_latex, differentiate_expr, eval_calculus_str, integrate_gauss_kronrod_f64,
     is_calculus_str, parse_calculus_query, simplify_expr,
+};
+pub use elementary::{
+    ClockAngleVisualTrace, LatticeCell, LatticeMulVisualTrace, PieChartVisualTrace, PieSliceItem,
+    RatioScaleVisualTrace, eval_clock_angle_str, eval_lattice_call_str, eval_pie_chart_str,
+    eval_ratio_scale_str, generate_lattice_mul_trace, is_clock_angle_expr_str,
+    is_elementary_direct_expr_str, is_lattice_call_expr_str, is_pie_chart_expr_str,
+    is_ratio_scale_expr_str,
 };
 pub use equation::{EquationOutcome, is_equation_str, solve_equation_str};
 pub use inequality::{

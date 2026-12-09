@@ -259,11 +259,45 @@ def main() -> int:
             assert p["true_count"] == p["expected_true"], f"Truth table mismatch: {p}"
         checks += 1
 
+    # 13. Elementary SD Complete (Ratio/Scale, Clock Angle, Lattice Mul, Pie Chart)
+    for el in data["elementary"]:
+        ek, p = el["kind"], el["payload"]
+        if ek == "senilai":
+            exp = Fraction(p["a2"] * p["b1"], p["a1"])
+            got = Fraction(p["res"])
+            assert got == exp, f"Senilai mismatch: got={got} exp={exp}"
+        elif ek == "berbalik":
+            exp = Fraction(p["a1"] * p["b1"], p["a2"])
+            got = Fraction(p["res"])
+            assert got == exp, f"Berbalik mismatch: got={got} exp={exp}"
+        elif ek == "skala":
+            js_cm = Fraction(p["jp_cm"] * p["scale"])
+            unit = p["unit"]
+            got_cm = Fraction(p["val"]) * (100_000 if unit == "km" else 100 if unit == "m" else 1)
+            assert got_cm == js_cm, f"Skala mismatch: got={got_cm}cm exp={js_cm}cm"
+        elif ek == "clock":
+            h12, m = p["h"] % 12, p["m"]
+            raw = abs(Fraction(60 * h12 - 11 * m, 2))
+            exp_small = min(raw, 360 - raw)
+            exp_ref = 360 - exp_small
+            assert Fraction(p["smallest"]) == exp_small, f"Clock mismatch {h12}:{m}: {p} vs {exp_small}"
+            assert Fraction(p["reflex"]) == exp_ref
+        elif ek == "lattice":
+            assert int(p["prod"]) == p["a"] * p["b"], f"Lattice mismatch: {p}"
+        elif ek == "pie":
+            tot = sum(p["vals"])
+            for v, ang, pct in zip(p["vals"], p["angles"], p["pcts"]):
+                assert abs(ang - (v / tot) * 360.0) < 1e-8
+                assert abs(pct - (v / tot) * 100.0) < 1e-8
+            assert abs(sum(p["angles"]) - 360.0) < 1e-7
+            assert abs(sum(p["pcts"]) - 100.0) < 1e-7
+        checks += 1
+
     print(
-        f"[Oracle Verification] PASS: {checks} independent cross-checks across 12 domains "
+        f"[Oracle Verification] PASS: {checks} independent cross-checks across 13 domains "
         f"(11 Fraction units, 60 NumPy vectors, 30 Student-t Simpson, 25 Normal CDF, 30 Matrix det, "
         f"50 Exact Rationals, 50 Number Theory, 40 Equations, 30 SPLDV/SPLTV, 25 Calculus, 80 Radix/Bitwise, "
-        f"{len(data['human'])} Human Methods)."
+        f"{len(data['human'])} Human Methods, {len(data['elementary'])} Elementary SD Complete)."
     )
     return 0
 

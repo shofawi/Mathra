@@ -11,6 +11,11 @@ use crate::calculus::{
     generate_derivative_steps, generate_indefinite_integral_steps, generate_limit_steps,
     generate_stationary_points_steps, parse_calculus_query,
 };
+use crate::elementary::{
+    eval_clock_angle_str, eval_lattice_call_str, eval_pie_chart_str, eval_ratio_scale_str,
+    generate_lattice_mul_trace, is_clock_angle_expr_str, is_lattice_call_expr_str,
+    is_pie_chart_expr_str, is_ratio_scale_expr_str,
+};
 use crate::equation::{EquationOutcome, is_equation_str, solve_equation_str};
 use crate::error::MathError;
 use crate::exact::ExactValue;
@@ -405,6 +410,34 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
     if has_unfilled_placeholder(expression) {
         return Vec::new();
     }
+    if is_ratio_scale_expr_str(expression) {
+        return vec![MethodInfo {
+            id: "elem_ratio_scale".into(),
+            title: "Perbandingan & Skala Peta (Visual SD)".into(),
+            subtitle: "Kali silang (senilai), kali sejajar (berbalik), & segitiga JP-S-JS".into(),
+        }];
+    }
+    if is_clock_angle_expr_str(expression) {
+        return vec![MethodInfo {
+            id: "elem_clock_angle".into(),
+            title: "Sudut Jam Analog (SVG Interaktif)".into(),
+            subtitle: "Jarum jam 30°/jam + 0.5°/menit, jarum menit 6°/menit, sudut terkecil & refleks".into(),
+        }];
+    }
+    if is_pie_chart_expr_str(expression) {
+        return vec![MethodInfo {
+            id: "elem_pie_chart".into(),
+            title: "Diagram Lingkaran SD (Persen & 360°)".into(),
+            subtitle: "Ubah tiap kategori menjadi pecahan, persentase 100%, & sudut pusat 360°".into(),
+        }];
+    }
+    if is_lattice_call_expr_str(expression) {
+        return vec![MethodInfo {
+            id: "mul_lattice".into(),
+            title: "Perkalian Kotak / Metode Kisi (Lattice SVG)".into(),
+            subtitle: "Belah kotak diagonal puluhan-satuan lalu jumlahkan per jalur miring".into(),
+        }];
+    }
     if is_truth_table_str(expression) {
         return vec![MethodInfo {
             id: "human_truth_table".into(),
@@ -628,12 +661,17 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
         });
     }
 
-    // 3. Integer multiplication (`a * b`) -> Bersusun SVG & Distributif Nilai Tempat.
+    // 3. Integer multiplication (`a * b`) -> Bersusun SVG, Metode Kisi (Lattice), & Distributif Nilai Tempat.
     if let Some((_, BinaryOp::Mul, _)) = extract_integer_binary_pair(&cleaned) {
         methods.push(MethodInfo {
             id: "mul_bersusun".into(),
             title: "Perkalian Bersusun (SVG)".into(),
             subtitle: "Langkah baris parsial nilai tempat standar".into(),
+        });
+        methods.push(MethodInfo {
+            id: "mul_lattice".into(),
+            title: "Perkalian Kotak / Metode Kisi (Lattice SVG)".into(),
+            subtitle: "Kotak diagonal puluhan-satuan, jumlahkan jalur miring".into(),
         });
         methods.push(MethodInfo {
             id: "mul_distributive".into(),
@@ -1034,6 +1072,64 @@ pub fn generate_steps_by_method(
                 visual: res.visual,
                 steps: res.steps,
             })
+        }
+        "elem_ratio_scale" => {
+            let (_, method_title, _, _, summary_latex, visual, steps) =
+                eval_ratio_scale_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title,
+                summary_latex,
+                visual: HumanVisualTrace::RatioScale(visual),
+                steps,
+            })
+        }
+        "elem_clock_angle" => {
+            let (_, method_title, _, _, summary_latex, visual, steps) =
+                eval_clock_angle_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title,
+                summary_latex,
+                visual: HumanVisualTrace::ClockAngle(visual),
+                steps,
+            })
+        }
+        "elem_pie_chart" => {
+            let (_, method_title, _, _, summary_latex, visual, steps) =
+                eval_pie_chart_str(expression)?;
+            Ok(MethodStepsOutput::HumanVisual {
+                method_title,
+                summary_latex,
+                visual: HumanVisualTrace::PieChart(visual),
+                steps,
+            })
+        }
+        "mul_lattice" => {
+            if is_lattice_call_expr_str(expression) {
+                let (_, method_title, _, _, summary_latex, visual, steps) =
+                    eval_lattice_call_str(expression)?;
+                Ok(MethodStepsOutput::HumanVisual {
+                    method_title,
+                    summary_latex,
+                    visual: HumanVisualTrace::LatticeMul(visual),
+                    steps,
+                })
+            } else {
+                let Some((a_s, BinaryOp::Mul, b_s)) = extract_integer_binary_pair(&cleaned) else {
+                    return Err(MathError::InvalidStepInput(
+                        "Metode Kisi (Lattice) memerlukan perkalian dua bilangan bulat".into(),
+                    ));
+                };
+                let a = IBig::from_str(&a_s).map_err(|_| MathError::InvalidNumber(a_s))?;
+                let b = IBig::from_str(&b_s).map_err(|_| MathError::InvalidNumber(b_s))?;
+                let (visual, steps) = generate_lattice_mul_trace(&a, &b)?;
+                let summary_latex = visual.final_product.clone();
+                Ok(MethodStepsOutput::HumanVisual {
+                    method_title: "Perkalian Kotak / Metode Kisi (Lattice)".into(),
+                    summary_latex,
+                    visual: HumanVisualTrace::LatticeMul(visual),
+                    steps,
+                })
+            }
         }
         "human_truth_table" => {
             let res = eval_truth_table_str(expression)?;
@@ -3636,9 +3732,18 @@ mod tests {
             } if gcd_str == "6"
         ));
 
-        // Multiplication: bersusun & distributive (Area Model 2x2!)
+        // Multiplication: bersusun, lattice (kisi), & distributive (Area Model 2x2!)
         let mul = available_methods("23 * 14", &env);
-        assert_eq!(mul.len(), 2);
+        assert_eq!(mul.len(), 3);
+        let lat = generate_steps_by_method("23 * 14", "mul_lattice", &env).unwrap();
+        assert!(matches!(
+            lat,
+            MethodStepsOutput::HumanVisual {
+                ref summary_latex,
+                visual: HumanVisualTrace::LatticeMul(ref lv),
+                ..
+            } if summary_latex == "322" && lv.final_product == "322"
+        ));
         let dist = generate_steps_by_method("23 * 14", "mul_distributive", &env).unwrap();
         assert!(matches!(
             dist,

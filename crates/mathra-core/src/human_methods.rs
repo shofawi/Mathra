@@ -12,6 +12,12 @@ use dashu::integer::IBig;
 use dashu::rational::RBig;
 use serde::{Deserialize, Serialize};
 
+use crate::elementary::{
+    ClockAngleVisualTrace, LatticeMulVisualTrace, PieChartVisualTrace, RatioScaleVisualTrace,
+    eval_clock_angle_str, eval_lattice_call_str, eval_pie_chart_str, eval_ratio_scale_str,
+    is_clock_angle_expr_str, is_elementary_direct_expr_str, is_lattice_call_expr_str,
+    is_pie_chart_expr_str, is_ratio_scale_expr_str,
+};
 use crate::error::MathError;
 use crate::expr::{BinaryOp, Expr, UnaryOp, parse_expr, sanitize_latex_decorations};
 use crate::steps::{LinearStep, LinearStepKind};
@@ -105,6 +111,10 @@ pub enum HumanVisualTrace {
     AbsDistance(AbsVisualTrace),
     SequenceGauss(SequenceVisualTrace),
     TruthTable(TruthTableVisualTrace),
+    RatioScale(RatioScaleVisualTrace),
+    ClockAngle(ClockAngleVisualTrace),
+    LatticeMul(LatticeMulVisualTrace),
+    PieChart(PieChartVisualTrace),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1598,13 +1608,14 @@ pub fn eval_truth_table_str(input: &str) -> Result<HumanMethodEval, MathError> {
     })
 }
 
-/// Unified detector for expressions directly routed to one of the 5 human methods on board cards.
+/// Unified detector for expressions directly routed to human & elementary SD methods on board cards.
 #[must_use]
 pub fn is_human_direct_expr_str(input: &str) -> bool {
     is_explicit_horner_str(input)
         || is_abs_relation_str(input)
         || is_sequence_query_str(input)
         || is_truth_table_str(input)
+        || is_elementary_direct_expr_str(input)
 }
 
 pub fn eval_human_direct_expr_str(input: &str) -> Result<HumanMethodEval, MathError> {
@@ -1616,6 +1627,54 @@ pub fn eval_human_direct_expr_str(input: &str) -> Result<HumanMethodEval, MathEr
         eval_sequence_gauss_str(input)
     } else if is_truth_table_str(input) {
         eval_truth_table_str(input)
+    } else if is_ratio_scale_expr_str(input) {
+        let (method_id, method_title, expr_latex, display, summary_latex, visual, steps) =
+            eval_ratio_scale_str(input)?;
+        Ok(HumanMethodEval {
+            method_id,
+            method_title,
+            expr_latex,
+            display,
+            summary_latex,
+            visual: HumanVisualTrace::RatioScale(visual),
+            steps,
+        })
+    } else if is_clock_angle_expr_str(input) {
+        let (method_id, method_title, expr_latex, display, summary_latex, visual, steps) =
+            eval_clock_angle_str(input)?;
+        Ok(HumanMethodEval {
+            method_id,
+            method_title,
+            expr_latex,
+            display,
+            summary_latex,
+            visual: HumanVisualTrace::ClockAngle(visual),
+            steps,
+        })
+    } else if is_pie_chart_expr_str(input) {
+        let (method_id, method_title, expr_latex, display, summary_latex, visual, steps) =
+            eval_pie_chart_str(input)?;
+        Ok(HumanMethodEval {
+            method_id,
+            method_title,
+            expr_latex,
+            display,
+            summary_latex,
+            visual: HumanVisualTrace::PieChart(visual),
+            steps,
+        })
+    } else if is_lattice_call_expr_str(input) {
+        let (method_id, method_title, expr_latex, display, summary_latex, visual, steps) =
+            eval_lattice_call_str(input)?;
+        Ok(HumanMethodEval {
+            method_id,
+            method_title,
+            expr_latex,
+            display,
+            summary_latex,
+            visual: HumanVisualTrace::LatticeMul(visual),
+            steps,
+        })
     } else {
         Err(MathError::InvalidStepInput("Bukan ekspresi metode khusus.".into()))
     }

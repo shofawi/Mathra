@@ -3,12 +3,14 @@
 
 use std::collections::BTreeMap;
 
+use dashu::integer::IBig;
 use mathra_core::{
     EquationOutcome, ExactValue, HumanVisualTrace, LinearSolution, Point2D, SystemSolution, Vec2D,
-    analyze_segment, differentiate_expr, eval_abs_relation_str, eval_horner_str,
-    eval_pascal_binomial_str, eval_radix_expr_str, eval_sequence_gauss_str, eval_str,
-    eval_truth_table_str, eval_unit_expr_with_target, exact_factorial, exact_ncr, exact_npr,
-    extended_gcd_i128, integrate_gauss_kronrod_f64, one_sample_t_test, parse_expr,
+    analyze_segment, differentiate_expr, eval_abs_relation_str, eval_clock_angle_str,
+    eval_horner_str, eval_pascal_binomial_str, eval_pie_chart_str, eval_radix_expr_str,
+    eval_ratio_scale_str, eval_sequence_gauss_str, eval_str, eval_truth_table_str,
+    eval_unit_expr_with_target, exact_factorial, exact_ncr, exact_npr, extended_gcd_i128,
+    generate_lattice_mul_trace, integrate_gauss_kronrod_f64, one_sample_t_test, parse_expr,
     prime_factorize_u64, solve_equation_str, solve_system_str, stats::compute_normal_probability,
 };
 use serde::Serialize;
@@ -155,6 +157,7 @@ struct OracleDump {
     calculus: Vec<CalculusSpecimen>,
     radix: Vec<RadixSpecimen>,
     human: Vec<HumanSpecimen>,
+    elementary: Vec<HumanSpecimen>,
 }
 
 struct Rng(u64);
@@ -593,6 +596,74 @@ fn main() {
         });
     }
 
+    // 13. 75 Elementary SD Complete specimens (20 Ratio/Scale, 20 Clock Angle, 20 Lattice Mul, 15 Pie Chart)
+    let mut elementary = Vec::new();
+    for i in 0..20 {
+        if i % 3 == 0 {
+            let a1 = rng.i64(1, 20);
+            let b1 = rng.i64(2, 200);
+            let a2 = rng.i64(1, 25);
+            let (_, _, _, _, _, tr, _) = eval_ratio_scale_str(&format!("senilai({a1}->{b1}, {a2}->?)")).unwrap();
+            elementary.push(HumanSpecimen {
+                kind: "senilai".into(),
+                payload: serde_json::json!({ "a1": a1, "b1": b1, "a2": a2, "res": tr.result_value }),
+            });
+        } else if i % 3 == 1 {
+            let a1 = rng.i64(2, 20);
+            let b1 = rng.i64(2, 30);
+            let a2 = rng.i64(2, 20);
+            let (_, _, _, _, _, tr, _) = eval_ratio_scale_str(&format!("berbalik({a1}->{b1}, {a2}->?)")).unwrap();
+            elementary.push(HumanSpecimen {
+                kind: "berbalik".into(),
+                payload: serde_json::json!({ "a1": a1, "b1": b1, "a2": a2, "res": tr.result_value }),
+            });
+        } else {
+            let s = [100_000, 250_000, 500_000, 1_000_000][(i as usize) % 4];
+            let jp = rng.i64(2, 15);
+            let (_, _, _, _, _, tr, _) = eval_ratio_scale_str(&format!("skala(1:{s}, {jp}cm)")).unwrap();
+            elementary.push(HumanSpecimen {
+                kind: "skala".into(),
+                payload: serde_json::json!({ "scale": s, "jp_cm": jp, "val": tr.result_value, "unit": tr.result_unit }),
+            });
+        }
+    }
+    for _ in 0..20 {
+        let h = rng.i64(0, 23) as u32;
+        let m = rng.i64(0, 59) as u32;
+        let (_, _, _, _, _, tr, _) = eval_clock_angle_str(&format!("jam({h:02}:{m:02})")).unwrap();
+        elementary.push(HumanSpecimen {
+            kind: "clock".into(),
+            payload: serde_json::json!({
+                "h": h, "m": m,
+                "smallest": tr.smallest_angle_str,
+                "reflex": tr.reflex_angle_str,
+            }),
+        });
+    }
+    for _ in 0..20 {
+        let a = rng.i64(-9999, 9999);
+        let b = rng.i64(-999, 999);
+        let (tr, _) = generate_lattice_mul_trace(&IBig::from(a), &IBig::from(b)).unwrap();
+        elementary.push(HumanSpecimen {
+            kind: "lattice".into(),
+            payload: serde_json::json!({ "a": a, "b": b, "prod": tr.final_product }),
+        });
+    }
+    for _ in 0..15 {
+        let vals: Vec<i64> = (0..4).map(|_| rng.i64(2, 40)).collect();
+        let q = format!(
+            "diagram(A:{}, B:{}, C:{}, D:{})",
+            vals[0], vals[1], vals[2], vals[3]
+        );
+        let (_, _, _, _, _, tr, _) = eval_pie_chart_str(&q).unwrap();
+        let angles: Vec<f64> = tr.slices.iter().map(|s| s.angle_deg_f64).collect();
+        let pcts: Vec<f64> = tr.slices.iter().map(|s| s.percent_f64).collect();
+        elementary.push(HumanSpecimen {
+            kind: "pie".into(),
+            payload: serde_json::json!({ "vals": vals, "angles": angles, "pcts": pcts }),
+        });
+    }
+
     let dump = OracleDump {
         units,
         vectors,
@@ -606,6 +677,7 @@ fn main() {
         calculus,
         radix,
         human,
+        elementary,
     };
     println!("{}", serde_json::to_string(&dump).unwrap());
 }
