@@ -2074,7 +2074,9 @@ async function bootstrap(): Promise<void> {
   };
 
   const exportStepCardSvgToPng = async (cardEl: HTMLElement, rawTitle: string) => {
-    const svgEl = cardEl.querySelector<SVGSVGElement>(".svg-frame svg, .iv-stage svg, svg.math-svg");
+    const svgEl = cardEl.querySelector<SVGSVGElement>(
+      ".svg-frame svg, .iv-stage svg, .human-svg-wrap svg, svg.human-svg, svg.math-svg",
+    );
     if (!svgEl) {
       showToast("Tidak ada diagram SVG di kartu ini");
       return;

@@ -3,15 +3,21 @@
   --ink-indigo: #191944;
   --ink-deep: #111333;
   --ink-text: #1c2438;
-  --ink-muted: #5a6782;
+  --ink: #1c2438;
+  --ink-muted: #4b5873;
+  --muted: #4b5873;
+  --muted-text: #4b5873;
   --svg-axis: #191944;
   --vector-cyan: #1da8eb;
   --vector-cyan-dark: #0e86c2;
+  --accent: #0284c7;
   --accent-border: rgba(29, 168, 235, 0.34);
   --paper: #ebf0f7;
   --surface: #f5f8fc;
+  --surface-card: #f5f8fc;
   --surface-elevated: rgba(255, 255, 255, 0.97);
   --line: #bccce3;
+  --line-strong: #64748b;
   --line-soft: #d5e1f0;
   --danger: #d9483b;
   --emerald: #0f8b6d;
@@ -26,16 +32,22 @@
   color-scheme: dark;
   --ink-indigo: #e4ecff;
   --ink-deep: #0b0e22;
-  --ink-text: #e6edf8;
-  --ink-muted: #93a5cc;
+  --ink-text: #eef4ff;
+  --ink: #eef4ff;
+  --ink-muted: #a6b6da;
+  --muted: #a6b6da;
+  --muted-text: #a6b6da;
   --svg-axis: #c4d4f7;
   --vector-cyan: #33c3ff;
   --vector-cyan-dark: #53d0ff;
+  --accent: #38bdf8;
   --accent-border: rgba(86, 178, 238, 0.3);
   --paper: #0f132b;
   --surface: #171c3d;
+  --surface-card: #171c3d;
   --surface-elevated: rgba(23, 28, 61, 0.96);
   --line: #2b3568;
+  --line-strong: #6478b0;
   --line-soft: #212952;
   --danger: #f5685d;
   --emerald: #26c993;
@@ -46,6 +58,11 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* Pastikan teks SVG tanpa atribut fill tidak pernah jatuh ke hitam bawaan browser di mode gelap */
+svg text {
+  fill: var(--ink-text);
 }
 
 input[type="number"]::-webkit-inner-spin-button,

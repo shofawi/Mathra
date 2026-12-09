@@ -791,6 +791,70 @@ export type HumanVisualTrace =
       side_b2: number | null;
       scale_str: string | null;
       area_ratio_str: string | null;
+    }
+  | {
+      kind: "linear_prog";
+      maximize: boolean;
+      objective_label: string;
+      lines: { label: string; a: number; b: number; c: number; is_le: boolean }[];
+      polygon: [number, number][];
+      corners: {
+        x_str: string;
+        y_str: string;
+        x_f64: number;
+        y_f64: number;
+        z_str: string;
+        z_f64: number;
+        is_optimal: boolean;
+      }[];
+      opt_x_str: string;
+      opt_y_str: string;
+      opt_z_str: string;
+    }
+  | {
+      kind: "func_comp_inv";
+      mode: "komposisi" | "invers" | string;
+      f_latex: string;
+      g_latex: string;
+      primary_title: string;
+      primary_latex: string;
+      secondary_title: string;
+      secondary_latex: string;
+      sample_x: number;
+      sample_mid: number | null;
+      sample_out: number | null;
+      f_samples: [number, number][];
+      inv_samples: [number, number][];
+    }
+  | {
+      kind: "complex_argand";
+      expr_label: string;
+      re_str: string;
+      im_str: string;
+      re_f64: number;
+      im_f64: number;
+      rect_str: string;
+      conj_str: string;
+      mod_sq_str: string;
+      modulus_str: string;
+      modulus_f64: number;
+      arg_deg_str: string;
+      arg_deg_f64: number;
+      polar_str: string;
+      euler_str: string;
+    }
+  | {
+      kind: "prob_bayes_binom";
+      mode: "binomial" | "bayes" | string;
+      main_label: string;
+      main_value: string;
+      secondary_label: string;
+      secondary_value: string;
+      extra_label: string;
+      extra_value: string;
+      bars: { k: number; prob_f64: number; prob_str: string; is_target: boolean }[];
+      bayes_probs: number[];
+      bayes_labels: string[];
     };
 
 export interface RadixVisualTrace {

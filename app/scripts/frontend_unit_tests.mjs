@@ -1520,6 +1520,194 @@ test("svgRenderers: 3 junior-high SMP visualizers produce strict XML-safe SVG an
   assertCleanSvg(simHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "similarity 6->9");
 });
 
+test("svgRenderers: 4 senior-high SMA/college visualizers produce strict XML-safe SVG and HTML", () => {
+  // 1. Linear Programming DHP polygon SVG
+  const lpHtml = svgRenderers.renderHumanVisualStage({
+    kind: "linear_prog",
+    maximize: true,
+    objective_label: "Maksimum Z = 5x + 4y",
+    lines: [
+      { label: "x + y <= 6", a: 1, b: 1, c: 6, is_le: true },
+      { label: "2x + y <= 8", a: 2, b: 1, c: 8, is_le: true },
+    ],
+    polygon: [[0, 0], [4, 0], [2, 4], [0, 6]],
+    corners: [
+      { x_str: "0", y_str: "0", x_f64: 0, y_f64: 0, z_str: "0", z_f64: 0, is_optimal: false },
+      { x_str: "4", y_str: "0", x_f64: 4, y_f64: 0, z_str: "20", z_f64: 20, is_optimal: false },
+      { x_str: "2", y_str: "4", x_f64: 2, y_f64: 4, z_str: "26", z_f64: 26, is_optimal: true },
+      { x_str: "0", y_str: "6", x_f64: 0, y_f64: 6, z_str: "24", z_f64: 24, is_optimal: false },
+    ],
+    opt_x_str: "2",
+    opt_y_str: "4",
+    opt_z_str: "26",
+  });
+  assertCleanSvg(lpHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "linear_prog");
+
+  // 2. Function Composition & Inverse
+  const compHtml = svgRenderers.renderHumanVisualStage({
+    kind: "func_comp_inv",
+    mode: "komposisi",
+    f_latex: "2x + 3",
+    g_latex: "x^2 - 1",
+    primary_title: "(f ∘ g)(x)",
+    primary_latex: "2x^2 + 1",
+    secondary_title: "(g ∘ f)(x)",
+    secondary_latex: "(2x + 3)^2 - 1",
+    sample_x: 2,
+    sample_mid: 3,
+    sample_out: 9,
+    f_samples: [],
+    inv_samples: [],
+  });
+  assertCleanSvg(compHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "func_comp");
+
+  const invHtml = svgRenderers.renderHumanVisualStage({
+    kind: "func_comp_inv",
+    mode: "invers",
+    f_latex: "2x + 5",
+    g_latex: "Semua R",
+    primary_title: "f⁻¹(x)",
+    primary_latex: "(x - 5)/2",
+    secondary_title: "Domain",
+    secondary_latex: "Semua R",
+    sample_x: 2,
+    sample_mid: 9,
+    sample_out: 2,
+    f_samples: [[-2, 1], [0, 5], [2, 9]],
+    inv_samples: [[1, -2], [5, 0], [9, 2]],
+  });
+  assertCleanSvg(invHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "func_inv");
+
+  // 3. Complex Argand Plane
+  const cxHtml = svgRenderers.renderHumanVisualStage({
+    kind: "complex_argand",
+    expr_label: "3 + 4i",
+    re_str: "3",
+    im_str: "4",
+    re_f64: 3,
+    im_f64: 4,
+    rect_str: "3 + 4i",
+    conj_str: "3 - 4i",
+    mod_sq_str: "25",
+    modulus_str: "5",
+    modulus_f64: 5,
+    arg_deg_str: "53.13°",
+    arg_deg_f64: 53.13,
+    polar_str: "5(cos 53.13° + i sin 53.13°)",
+    euler_str: "5 · e^(i·53.13°)",
+  });
+  assertCleanSvg(cxHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "complex_argand");
+
+  // 4. Binomial Bar Chart & Bayes Probability Tree
+  const binHtml = svgRenderers.renderHumanVisualStage({
+    kind: "prob_bayes_binom",
+    mode: "binomial",
+    main_label: "P(X = 2)",
+    main_value: "0.3456",
+    secondary_label: "P(X ≤ 2)",
+    secondary_value: "0.6826",
+    extra_label: "μ / σ²",
+    extra_value: "2 / 1.2",
+    bars: [
+      { k: 0, prob_f64: 0.07776, prob_str: "0.0778", is_target: false },
+      { k: 1, prob_f64: 0.2592, prob_str: "0.2592", is_target: false },
+      { k: 2, prob_f64: 0.3456, prob_str: "0.3456", is_target: true },
+    ],
+    bayes_probs: [],
+    bayes_labels: [],
+  });
+  assertCleanSvg(binHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "binomial");
+
+  const bayHtml = svgRenderers.renderHumanVisualStage({
+    kind: "prob_bayes_binom",
+    mode: "bayes",
+    main_label: "P(A|B)",
+    main_value: "0.2794",
+    secondary_label: "P(B)",
+    secondary_value: "0.0680",
+    extra_label: "Pecahan",
+    extra_value: "19/68",
+    bars: [],
+    bayes_probs: [0.02, 0.98, 0.95, 0.05, 0.019, 0.049, 0.068, 0.2794],
+    bayes_labels: ["0.02", "0.98", "0.95", "0.05", "0.0190", "0.0490", "0.0680", "27.94%"],
+  });
+  assertCleanSvg(bayHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "bayes");
+});
+
+test("theme-contrast-gate: every CSS var in SVG renderers is defined in BOTH Light & Dark modes and passes WCAG >= 4.5:1", () => {
+  const css = fs.readFileSync(path.join(appDir, "src/styles.css"), "utf8");
+  const extractVars = (block) => {
+    const map = new Map();
+    for (const m of block.matchAll(/(--[a-zA-Z0-9_-]+)\s*:\s*([^;]+);/g)) {
+      map.set(m[1], m[2].trim());
+    }
+    return map;
+  };
+  const rootMatch = css.match(/:root\s*\{([^}]+)\}/);
+  const darkMatch = css.match(/\[data-theme="dark"\]\s*\{([^}]+)\}/);
+  assert.ok(rootMatch && darkMatch, "styles.css must define :root and [data-theme=\"dark\"]");
+  const lightVars = extractVars(rootMatch[1]);
+  const darkVars = extractVars(darkMatch[1]);
+
+  // 1. Every var(--...) (including fallback syntax) used in svgRenderers.ts, explainer.ts, and plane2d.ts must exist in both themes
+  assert.ok(
+    /svg\s+text\s*\{[^}]*fill\s*:\s*var\(--ink-text\)/.test(css),
+    "styles.css must define global svg text { fill: var(--ink-text); } fallback for Dark Mode safety",
+  );
+  const svgFiles = ["src/svgRenderers.ts", "src/explainer.ts", "src/plane2d.ts"];
+  const inheritedAllowed = new Set(["--font-mono", "--font-sans"]);
+  for (const rel of svgFiles) {
+    const src = fs.readFileSync(path.join(appDir, rel), "utf8");
+    const used = new Set([...src.matchAll(/var\((--[a-zA-Z0-9_-]+)/g)].map((m) => m[1]));
+    for (const token of used) {
+      assert.ok(lightVars.has(token), `${rel} uses undefined Light CSS var ${token}`);
+      if (!inheritedAllowed.has(token)) {
+        assert.ok(darkVars.has(token), `${rel} uses undefined Dark CSS var ${token} (causes black text on dark bg!)`);
+      }
+    }
+    // Also ban raw black text fills in SVG markup that would vanish on dark background
+    assert.ok(
+      !/fill="(?:#000(?:000)?|black|#111(?:111)?|#0f172a)"/i.test(src),
+      `${rel} has hardcoded dark fill that disappears in Dark Mode`,
+    );
+  }
+
+  // 2. WCAG contrast >= 4.5:1 for all text tokens against both --paper and --surface in Light and Dark modes
+  const hexToRgb = (hex) => {
+    const h = hex.replace("#", "");
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  };
+  const relLum = ([r, g, b]) => {
+    const toLin = (c) => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+  };
+  const contrastRatio = (c1, c2) => {
+    const l1 = relLum(hexToRgb(c1));
+    const l2 = relLum(hexToRgb(c2));
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+
+  const textTokens = ["--ink", "--ink-text", "--ink-muted", "--muted", "--muted-text", "--ink-indigo", "--svg-axis"];
+  const bgTokens = ["--paper", "--surface"];
+  for (const [modeName, vars] of [["light", lightVars], ["dark", darkVars]]) {
+    for (const fg of textTokens) {
+      const fgHex = vars.get(fg);
+      assert.ok(fgHex && /^#[0-9a-f]{6}$/i.test(fgHex), `Missing hex for ${fg} in ${modeName}`);
+      for (const bg of bgTokens) {
+        const bgHex = vars.get(bg);
+        const ratio = contrastRatio(fgHex, bgHex);
+        assert.ok(
+          ratio >= 4.5,
+          `WCAG contrast fail in ${modeName}: ${fg}(${fgHex}) on ${bg}(${bgHex}) = ${ratio.toFixed(2)}:1 (< 4.5:1)`,
+        );
+      }
+    }
+  }
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

@@ -229,6 +229,27 @@ export const BUILTIN_FORMULAS: FormulaItem[] = [
     expression: "venn(S={1,2,3,4,5,6,7,8}, A={1,2,3,4}, B={3,4,5,6})",
     note: "Irisan, gabungan, selisih, komplemen, dan 2 atau 3 lingkaran",
   },
+  {
+    id: "f_sma_proglin",
+    title: "Program linear 2 variabel (SMA)",
+    category: "aljabar",
+    expression: "proglin(max: 5*x + 4*y, x + y <= 6, 2*x + y <= 8)",
+    note: "Gambar daerah arsiran DHP dan uji titik pojok optimum",
+  },
+  {
+    id: "f_sma_komposisi",
+    title: "Fungsi komposisi (f ∘ g)(x)",
+    category: "aljabar",
+    expression: "komposisi(2*x + 3, x^2 - 1)",
+    note: "Substitusi (f ∘ g)(x) sekaligus bandingkan (g ∘ f)(x)",
+  },
+  {
+    id: "f_sma_invers",
+    title: "Fungsi invers pecahan linear",
+    category: "aljabar",
+    expression: "invers((2*x + 1)/(x - 3))",
+    note: "Rumus eksak f⁻¹(x) dan grafik cermin terhadap y = x",
+  },
 
   // Kalkulus
   {
@@ -469,6 +490,27 @@ export const BUILTIN_FORMULAS: FormulaItem[] = [
     category: "lanjutan",
     expression: "gcd(240, 46)",
     note: "Hitung FPB sekaligus koefisien ax + by = FPB",
+  },
+  {
+    id: "f_sma_kompleks",
+    title: "Bilangan kompleks & Bidang Argand",
+    category: "lanjutan",
+    expression: "kompleks((3 + 4i) / (1 - 2i))",
+    note: "Bentuk Kartesius, konjugat, modulus, polar, dan Euler",
+  },
+  {
+    id: "f_sma_binomial",
+    title: "Distribusi peluang Binomial",
+    category: "lanjutan",
+    expression: "binomial(5, 2, 0.4)",
+    note: "Grafik batang P(X=k), kumulatif P(X<=k), rata-rata, dan varians",
+  },
+  {
+    id: "f_sma_bayes",
+    title: "Pohon peluang Teorema Bayes",
+    category: "lanjutan",
+    expression: "bayes(0.02, 0.95, 0.05)",
+    note: "Pohon 2 tahap prior, sensitivitas, dan posterior P(A|B)",
   },
   {
     id: "f_ncr",

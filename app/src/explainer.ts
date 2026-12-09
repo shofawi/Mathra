@@ -4077,9 +4077,9 @@ export function renderSengkedanSpotlightHtml(
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="math-svg frac-spotlight-svg">`;
 
   // Column headers
-  svg += `<text x="${divCx}" y="${headerY}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--muted-text, #94a3b8)">PEMBAGI</text>`;
-  svg += `<text x="${colACx}" y="${headerY}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--muted-text, #94a3b8)">BIL. A</text>`;
-  svg += `<text x="${colBCx}" y="${headerY}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--muted-text, #94a3b8)">BIL. B</text>`;
+  svg += `<text x="${divCx}" y="${headerY}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--ink-muted)">PEMBAGI</text>`;
+  svg += `<text x="${colACx}" y="${headerY}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--ink-muted)">BIL. A</text>`;
+  svg += `<text x="${colBCx}" y="${headerY}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--ink-muted)">BIL. B</text>`;
   svg += `<line x1="18" y1="${headerY + 8}" x2="${W - 18}" y2="${headerY + 8}" stroke="var(--line, rgba(148,163,184,0.35))" stroke-width="1.5"/>`;
 
   // Vertical spine & subtle middle guide
@@ -4279,8 +4279,8 @@ export function renderPercentSpotlightHtml(
     const baseW = Math.round((100 / scaleMax) * barW);
     const partW = Math.max(18, Math.min(barW, Math.round((p / scaleMax) * barW)));
     // Ticks
-    svg += `<text x="${barX}" y="${barY - 8}" text-anchor="start" font-size="10" font-weight="700" fill="var(--muted-text, #94a3b8)">0%</text>`;
-    svg += `<text x="${barX + baseW}" y="${barY - 8}" text-anchor="end" font-size="10" font-weight="700" fill="var(--muted-text, #94a3b8)">100% (${escHtml(spec.baseStr)})</text>`;
+    svg += `<text x="${barX}" y="${barY - 8}" text-anchor="start" font-size="10" font-weight="700" fill="var(--ink-muted)">0%</text>`;
+    svg += `<text x="${barX + baseW}" y="${barY - 8}" text-anchor="end" font-size="10" font-weight="700" fill="var(--ink-muted)">100% (${escHtml(spec.baseStr)})</text>`;
     if (p > 100) {
       svg += `<line x1="${barX + baseW}" y1="${barY}" x2="${barX + baseW}" y2="${barY + barH}" stroke="var(--ink-text)" stroke-width="1.5" stroke-dasharray="3 2"/>`;
     }
@@ -4511,7 +4511,7 @@ export function renderSeriesSpotlightHtml(
         const x = startX + j * (boxW + 18);
         if (t.isEllipsis) {
           svg += `<rect x="${x}" y="${y + 6}" width="${boxW}" height="34" rx="8" fill="rgba(148,163,184,0.12)" stroke="var(--line, rgba(148,163,184,0.35))" stroke-width="1.2" stroke-dasharray="3 2"/>`;
-          svg += `<text x="${x + boxW / 2}" y="${y + 28}" text-anchor="middle" font-size="14" font-weight="700" fill="var(--muted-text, #94a3b8)">…</text>`;
+          svg += `<text x="${x + boxW / 2}" y="${y + 28}" text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink-muted)">…</text>`;
         } else {
           const valDisp = clipMiddle(t.valueStr, 9);
           const vFs = valDisp.length > 6 ? 11.5 : 13.5;

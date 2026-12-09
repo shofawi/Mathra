@@ -66,7 +66,7 @@ jobs:
       - name: Run Tauri IPC contract tests
         run: cargo test -p mathra-app --lib ipc_contract_tests
 
-      - name: Run 653-check Independent Python Differential Oracle
+      - name: Run 733-check Independent Python Differential Oracle
         run: python3 scripts/verify_differential_oracle.py
 
       - name: Run frontend unit, strict SVG XML & WCAG contrast tests

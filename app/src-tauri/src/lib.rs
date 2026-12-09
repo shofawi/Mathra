@@ -1967,6 +1967,17 @@ mod ipc_contract_tests {
     }
 
     #[test]
+    fn ipc_senior_high_sma_complete_contract() {
+        let empty = BTreeMap::new();
+        assert!(generate_steps_by_method("proglin(max: 5*x + 4*y, x + y <= 6, 2*x + y <= 8)", "sma_linear_prog", &empty).is_ok());
+        assert!(generate_steps_by_method("komposisi(2*x + 3, x^2 - 1)", "sma_func_comp_inv", &empty).is_ok());
+        assert!(generate_steps_by_method("invers((2*x + 1)/(x - 3))", "sma_func_comp_inv", &empty).is_ok());
+        assert!(generate_steps_by_method("kompleks((3 + 4i) / (1 - 2i))", "sma_complex_argand", &empty).is_ok());
+        assert!(generate_steps_by_method("binomial(5, 2, 0.4)", "sma_prob_bayes_binom", &empty).is_ok());
+        assert!(generate_steps_by_method("bayes(0.02, 0.95, 0.05)", "sma_prob_bayes_binom", &empty).is_ok());
+    }
+
+    #[test]
     fn ipc_junior_high_smp_complete_contract() {
         let empty = BTreeMap::new();
         assert!(generate_steps_by_method("venn(S={1,2,3,4,5,6}, A={1,2,3}, B={3,4,5})", "smp_venn", &empty).is_ok());
