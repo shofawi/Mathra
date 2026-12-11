@@ -9,23 +9,31 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.1.0%20Neon-0284c7?style=flat-square" alt="Versi" /></a>
+  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.2.0%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-GPL--3.0-10b981?style=flat-square" alt="Lisensi GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Offline-100%25%20Lokal-f59e0b?style=flat-square" alt="Offline" />
 </p>
 
-Mathra dirancang sebagai ruang belajar matematika visual tempat pengguna bisa berinteraksi langsung dengan angka, menggeser dan menggabungkan soal, memutar langkah penyelesaian satu per satu, hingga merangkai alur pengerjaan dengan jalur cahaya dan warna neon di papan tak terbatas.
+Mathra dirancang sebagai ruang belajar matematika visual tempat pengguna bisa berinteraksi langsung dengan angka, menggeser dan menggabungkan soal, memutar langkah penyelesaian satu per satu, hingga merangkai alur pengerjaan dengan jalur cahaya, dekorasi Armada Orbital, dan latar peta galaksi di papan tak terbatas.
 
 ## Cuplikan tampilan
 
-### Papan Neon, jalur cabang cahaya, dan visualisasi interaktif
+### Update v0.2.0 · Cosmos (Peta Galaksi, Armada Pesawat, & Pabrik Solver)
+
+| Latar Orbital & Mode Auto-Hide Lega | Armada 18 Pesawat Kartu Soal | 10 Stasiun Widget Interaktif |
+| :---: | :---: | :---: |
+| <img src="preview/cosmos1.png" alt="Latar Orbital Cosmos dengan pulsar, planet bercincin, lubang hitam mikro, dan mode auto-hide" width="280" /> | <img src="preview/cosmos2.png" alt="Armada 18 pesawat kartu soal 2 lapis di papan Cosmos" width="280" /> | <img src="preview/cosmos3.png" alt="10 stasiun widget interaktif Mathra dengan 4 slot luar" width="280" /> |
+
+| 16 Pabrik Solver & Jalur Cabang Cahaya | Katalog Rumus SD sampai Kuliah (70 Preset) |
+| :---: | :---: |
+| <img src="preview/cosmos4.png" alt="16 pabrik solver termasuk Pusat Server Biner, Lab Bayes, Reaktor Matriks, dan Turbin Limit" width="420" /> | <img src="preview/cosmos5.png" alt="Katalog rumus tersortir jenjang SD, SMP, SMA, dan Kuliah" width="420" /> |
+
+### Visualisasi langkah demi langkah (v0.1.0 · Neon)
 
 | Pohon Faktor & Jalur Cabang | Bangun Ruang 3D & Bangun Datar 2D | Integral Riemann & Gauss-Kronrod |
 | :---: | :---: | :---: |
 | <img src="preview/photo_51548.png" alt="Pohon Faktor Prima dan jalur cabang cahaya" width="230" /> | <img src="preview/photo_51540.png" alt="Widget Bangun Ruang 3D dan Bangun Datar 2D" width="230" /> | <img src="preview/photo_51542.png" alt="Integrasi Numerik Riemann" width="230" /> |
-
-### Aljabar, trigonometri, vektor, dan aritmetika langkah demi langkah
 
 | SPLTV Aturan Cramer | Determinan Sarrus 3×3 | Lingkaran Satuan Trigonometri |
 | :---: | :---: | :---: |
@@ -34,6 +42,22 @@ Mathra dirancang sebagai ruang belajar matematika visual tempat pengguna bisa be
 | Vektor & Geometri 2D | Grid Luas Perkalian Pecahan | Perkalian Bersusun Per Digit | Katalog Rumus Siap Pakai |
 | :---: | :---: | :---: | :---: |
 | <img src="preview/photo_51545.png" alt="Widget Vektor dan Geometri 2D" width="185" /> | <img src="preview/photo_51546.png" alt="Perkalian Pecahan Grid Luas" width="185" /> | <img src="preview/photo_51544.png" alt="Perkalian Bersusun Spotlight" width="185" /> | <img src="preview/photo_51541.png" alt="Katalog Rumus Mathra" width="185" /> |
+
+## Pembaruan v0.2.0 · Cosmos
+
+### Fitur baru
+- **Tema Ruang Angkasa & 44 Skin SVG Bawaan (Armada Orbital):** setiap kartu soal membawa 1 dari 18 pesawat luar angkasa yang mengambang di luar tepi kartu (8 kelas induk + 10 bab spesialis), setiap kartu solver memakai 1 dari 16 pabrik pemroses (termasuk Pusat Server Superkomputer untuk biner/radix, Reaktor Eigen, Tanur Parabola, dan Bendungan Integral), serta 10 stasiun khusus untuk seluruh widget papan.
+- **Skin Kustom `.mathra-skin.json`:** pengguna bisa mengekspor template, membuat paket skin SVG sendiri dengan sistem fallback 2 lapis, dan mengimpornya lewat Pengaturan. Seluruh SVG yang diimpor melewati sanitasi ketat (memblokir `<script>`, atribut `on*`, dan tautan luar), lengkap dengan pilihan posisi pesawat (Atas, Kiri, Kanan, Bawah) dan mode gerak **Hidup / Statis / Polos**.
+- **5 Latar Papan Prosedural:** pilihan latar **Orbital**, **Blueprint**, **Sektor**, **Grid**, dan **Polos** di tombol bar bawah serta Pengaturan. Latar Orbital menampilkan bintang spektral berwarna (putih, biru, kuning, oranye, merah) dalam 2 lapis paralaks, nebula lembut, planet bercincin dengan bulan, lubang hitam mikro, dan pulsar berjet kembar yang otomatis menyesuaikan tema gelap maupun terang.
+- **Materi SD sampai Kuliah & Sortir Katalog Rumus:** tambahan metode SD (perkalian kotak Lattice, perbandingan senilai/berbalik, skala peta, sudut jam analog, diagram lingkaran 360°, 5 metode hitung manusiawi), SMP (himpunan & Diagram Venn, transformasi geometri 2D, sudut lingkaran & kesebangunan, Pythagoras 3 mode), serta SMA/Kuliah (Program Linear 2D DHP & titik pojok, komposisi & fungsi invers, bilangan kompleks bidang Argand, distribusi Binomial & pohon Teorema Bayes, serta Lab Biner/Oktal/Heksa/Bitwise 8-bit). Seluruh 70 preset di Katalog Rumus kini memiliki label dan filter jenjang **SD, SMP, SMA, Kuliah**.
+- **Papan Lebih Lega dengan Auto-Hide Menyeluruh:** bilah atas beserta bar tab papan bisa disembunyikan otomatis menjadi pil **`▾ Mathra`**, dan bar kontrol kanan bawah (`Pena`, `Grid/Orbital`, `Rapikan`, `Pas-kan`, zoom) bisa dilipat menjadi pil **`100% ▴`**, melengkapi `Keypad` dan `Alat ▾`. Ditambah dukungan layar penuh native (`F11`) di Windows dan Linux.
+
+### Perbaikan bug sejak v0.1.0 · Neon
+- **Zoom 2 fase 60fps & anti-blur:** perbesaran layar kini memakai GPU `transform` yang digabung per frame saat scroll agar bebas lag, lalu settle sekali ke CSS `zoom` saat berhenti sehingga kartu soal, pabrik solver, dan widget tetap tajam sampai 220%. Penggeseran kartu pada zoom tinggi memakai delta GPU `translate3d` sehingga bebas bayangan 1 frame dan bebas jejak ghost di WebKitGTK.
+- **Tampilan widget & solver:** memperbaiki header dan 4 slot skin luar widget yang sempat terpotong saat diperbesar, memindahkan gulir ke isi dalam (`.widget-body` dan `.step-scroll-body`), memperbaiki teks sudut di kotak metrik `Bangun Datar 2D`, serta mencegah SVG Layang-layang dan Pythagoras tergencet vertikal oleh flexbox.
+- **Kontras tema gelap & submenu:** memperbaiki angka visualisasi SVG yang sebelumnya menyatu dengan latar gelap (dijaga gerbang kontras WCAG `>= 4.5:1`), serta memperbaiki submenu klik kanan yang sempat tembus kartu.
+- **Linux & Android:** memperbaiki aplikasi freeze saat menempel teks langkah di Linux, mengganti logo APK Android dari ikon bawaan Tauri menjadi logo Mathra, memperbaiki penyimpanan native `.mathra` dan ekspor PNG di Linux serta Android, dan menambahkan jarak `safe-area-inset-top` agar tombol `Alat ▾`, tab papan, drawer, dan keypad di Android tidak naik menimpa status bar saat bilah atas disembunyikan.
+- **Arsitektur & gerbang uji:** memecah `svgRenderers.ts` menjadi 13 modul domain, memodularisasi `main.ts` ke folder `config/`, `io/`, `ui/`, `widgets/`, `skins/`, memperluas Python Differential Oracle ke 733 cross-check, serta memperbarui workflow rilis GitHub Actions ke Node 24 dengan berkas `SHA256SUMS.txt`.
 
 ## Unduh dan pasang
 
@@ -69,14 +93,14 @@ install -Dm755 mathra-app ~/.local/bin/mathra
 
 ### 1. Membuat dan mengubah kartu soal
 - Klik tombol **+ Soal** di kanan atas papan, klik kanan pada area kosong papan lalu pilih **Buat kartu di sini**, atau buka panel **Keypad** di sisi kiri layar untuk menyusun pecahan, akar, pangkat, matriks, integral, dan deret.
-- Kamu juga bisa membuka tombol **Rumus** untuk memilih contoh siap pakai dari Katalog Rumus (Dasar, Aljabar, Kalkulus, Geometri, Trigo & Log, Matriks & Deret, Lanjutan) atau menyimpan rumus milikmu sendiri di tab **Rumus saya**.
+- Buka tombol **Rumus** untuk memilih 70 contoh siap pakai dari Katalog Rumus yang sudah disortir berdasarkan jenjang (**SD**, **SMP**, **SMA**, **Kuliah**) dan topik, atau simpan rumus milikmu sendiri di tab **Rumus saya**.
 - Untuk mengubah angka di dalam kartu, **ketuk 2× tepat pada angkanya** untuk edit cepat, atau pilih **Ubah isi** dari menu `⋮` kartu.
 - Untuk memberi nama kartu (misalnya `No 1` atau `Soal Budi`), **ketuk 2× judul kecil di pojok kiri atas kartu** atau pilih **Ganti judul** dari menu `⋮`.
 
 ### 2. Melihat jawaban langsung dan cara hitung visual
 - Ketuk tombol `⋮` (atau klik kanan / tekan tahan di layar sentuh) pada kartu soal mana saja.
 - Pilih **Tampilkan jawaban** untuk melahirkan kartu hasil eksak yang otomatis terhubung ke kartu soalnya dengan jalur cabang cahaya.
-- Buka cabang **Cara hitung** untuk menampilkan kartu langkah visual yang sesuai dengan jenis soalnya. Di dalam kartu metode, kamu bisa:
+- Buka cabang **Cara hitung** untuk menampilkan kartu pabrik solver yang sesuai dengan jenis soalnya. Di dalam kartu metode, kamu bisa:
   - Menekan **Putar** atau tombol panah `◀` / `▶` untuk melihat setiap langkah bergantian.
   - Menekan **Semua** untuk membuka seluruh ringkasan langkah sekaligus.
   - Menekan **PNG** untuk menyimpan diagram SVG menjadi gambar beresolusi tinggi.
@@ -87,19 +111,21 @@ install -Dm755 mathra-app ~/.local/bin/mathra
 - Jika keduanya berupa angka atau ekspresi, pilih operator (`+`, `−`, `×`, `÷`, `^`, atau `=`) untuk menggabungkannya.
 - Jika keduanya berupa persamaan (misalnya `2x + y = 10` dan `x - y = 2`), keduanya otomatis bisa digabung menjadi satu kartu sistem persamaan (SPLDV/SPLTV).
 
-### 4. Warna neon dan jalur cabang cahaya universal
-- Setiap kartu soal, kartu hasil, catatan, kartu metode, dan widget bisa diganti warnanya lewat pemilih warna (Netral, 5 warna preset, atau tombol `+` untuk warna kustom `#hex`). Kontras warna dijaga otomatis agar tulisan tetap jelas di mode terang maupun gelap.
-- Untuk menghubungkan objek apa saja di papan (misalnya catatan ke widget 3D, atau widget ke kartu hitungan biaya), klik **Hubungkan ke...** di menu `⋮` kartu atau ikon rantai pada bilah judul widget dan kartu metode, lalu ketuk kartu atau widget tujuan.
-- Untuk memutus jalur kapan saja, ketuk tombol `×` kecil di tengah lengkungan garis cahaya atau pil **Terhubung** di judul kartu metode. Kartu yang diputus tetap aman berdiri sendiri sebagai catatan mandiri.
+### 4. Warna neon, latar papan, dan skin kustom
+- Setiap kartu soal, kartu hasil, catatan, pabrik solver, dan widget bisa diganti warnanya lewat pemilih warna (Netral, 5 warna preset, atau tombol `+` untuk warna kustom `#hex`). Warna dekorasi pesawat, pabrik, dan jalur cahaya otomatis ikut menyesuaikan.
+- Klik tombol latar (`Orbital`) di bar kanan bawah atau buka **Pengaturan** untuk memilih latar papan (**Orbital**, **Blueprint**, **Sektor**, **Grid**, **Polos**) dan warna rona papan.
+- Di **Pengaturan**, kamu juga bisa mengatur gerak skin (**Hidup**, **Statis**, **Polos**), memindahkan posisi pesawat kartu (Atas/Kiri/Kanan/Bawah), mengunduh template `.mathra-skin.json`, atau mengimpor skin buatan sendiri.
+- Untuk menghubungkan objek apa saja di papan, klik **Hubungkan ke...** di menu `⋮` kartu atau ikon rantai pada bilah judul widget dan kartu solver, lalu ketuk tujuan. Ketuk tombol `×` di tengah lengkungan garis cahaya atau pil **Terhubung** untuk memutus sambungan kapan saja.
 
 ### 5. Widget interaktif, pena coret, dan multi-lembar
-- Buka **+ Widget** di kanan atas papan (atau klik kanan papan) untuk menaruh **Bangun Ruang 3D** (putar 360°, jaring-jaring, volume dalam Liter), **Bangun Datar 2D & Pythagoras**, **Vektor & Geometri 2D**, **Konverter & Hitung Satuan**, serta 5 widget **Statistika** (Diagram Lingkaran/Donat/Batang, Box Plot, Distribusi Normal, Uji-t, dan Regresi Polinomial).
-- Setiap tombol output di dalam widget (seperti `→ Volume`, `→ Luas`, `→ Liter`, `→ Kartu total`) langsung menaruh kartu hasil ke papan sekaligus menyambungkannya dengan jalur cahaya sewarna widget.
+- Buka **+ Widget** di kanan atas papan (atau klik kanan papan) untuk menaruh 10 widget interaktif yang dikelompokkan dalam **Geometri** (Bangun Ruang 3D, Bangun Datar 2D & Pythagoras, Vektor & Geometri 2D), **Satuan & Bit** (Konverter Satuan, Lab Biner & Bitwise 8-Bit), serta **Statistika** (Diagram Lingkaran/Donat/Batang, Box Plot & Ringkasan Data, Distribusi Normal, Uji-t, dan Regresi Polinomial).
+- Setiap tombol output di dalam widget (seperti `→ Volume`, `→ Luas`, `→ Liter`, `+ Jatuhkan ke Papan`) langsung menaruh kartu hasil ke papan sekaligus menyambungkannya dengan jalur cahaya sewarna widget.
 - Klik **Pena** di dock bawah untuk mencoret bebas, memberi stabilo, atau menghapus goresan langsung di atas papan.
 - Gunakan bar **Papan 1 · +** di pojok kiri atas untuk membuat banyak lembar papan terpisah, mengganti nama lembar, dan memberi warna latar khusus per lembar.
 
-### 6. Mode SS Bersih dan pintasan keyboard
-- Klik ikon kamera di bilah atas atau tekan `Shift+F` untuk masuk ke **Mode SS Bersih**. Seluruh tombol kontrol dan tombol `×` pada jalur cabang akan disembunyikan agar papan tampil utuh untuk dokumentasi tangkapan layar atau presentasi kelas. Tekan `Esc` atau sentuh pojok kanan bawah untuk kembali normal.
+### 6. Mode auto-hide, SS Bersih, dan pintasan keyboard
+- Klik tombol panah atas di ujung kanan bilah atas (atau aktifkan di Pengaturan) untuk menyembunyikan bilah atas dan tab papan ke pil **`▾ Mathra`**. Bar kontrol kanan bawah juga bisa dilipat lewat tombol `›` menjadi pil zoom **`100% ▴`** agar ruang kanvas makin luas.
+- Klik ikon kamera di bilah atas atau tekan `Shift+F` untuk masuk ke **Mode SS Bersih**. Seluruh kontrol dan tombol `×` pada jalur cabang disembunyikan agar papan tampil bersih untuk tangkapan layar atau presentasi kelas. Tekan `Esc` atau sentuh pojok kanan bawah untuk kembali normal.
 
 | Pintasan | Fungsi |
 | :--- | :--- |
@@ -116,9 +142,9 @@ install -Dm755 mathra-app ~/.local/bin/mathra
 
 - Aritmetika dan SD lengkap: bilangan bulat besar, pecahan eksak, penyederhanaan akar kuadrat, rasionalisasi penyebut, perkalian bersusun dan metode kisi (lattice), penjumlahan dan pengurangan bersusun, porogapit, pohon faktor prima, tabel sengkedan FPB dan KPK, persentase visual, perbandingan senilai dan berbalik nilai, skala peta, sudut jam analog, diagram lingkaran 360°, sifat eksponen dan logaritma, faktorial dan kombinatorika (`nCr`, `nPr`), serta deret sigma dan produk.
 - Sistem bilangan dan logika: konversi biner, oktal, desimal, dan heksadesimal, lab 8-bit interaktif, operasi bitwise (`AND`, `OR`, `XOR`, `NOT`, shift), Two's Complement, modulo Euclidean, serta tabel kebenaran logika proposisi.
-- Aljabar, polinomial, dan sistem persamaan: persamaan linear (neraca dan pindah ruas), persamaan kuadrat (pemfaktoran, melengkapkan kuadrat, rumus ABC), pertidaksamaan dan nilai mutlak garis bilangan, pembagian polinomial metode Horner, ekspansi binomial Segitiga Pascal, barisan dan deret pasangan Gauss, serta SPLDV dan SPLTV (eliminasi, substitusi, campuran, Cramer, Gauss-Jordan).
-- Geometri, vektor, dan satuan: bangun ruang 3D interaktif (kubus, balok, tabung, kerucut, bola, limas, prisma), bangun datar 2D dan Pythagoras 3-mode (miring, alas, tinggi), ruas garis dan vektor 2D, tangga satuan SI (panjang, massa, luas, volume/liter), dan operasi satuan campuran dengan penjaga dimensi.
-- Kalkulus, matriks, dan statistika: turunan simbolik, titik stasioner, limit, integral tentu dan tak tentu (substitusi, parsial, jumlah Riemann, Gauss-Kronrod), metode Newton-Raphson, persamaan diferensial biasa (RK4), determinan Sarrus dan operasi matriks (invers, RREF, eigen, LU, SVD, Gram-Schmidt), statistika deskriptif, distribusi normal, uji-t, dan regresi polinomial.
+- Aljabar, himpunan, dan sistem persamaan: himpunan & Diagram Venn, persamaan linear (neraca dan pindah ruas), persamaan kuadrat (pemfaktoran, melengkapkan kuadrat, rumus ABC), pertidaksamaan dan nilai mutlak garis bilangan, Program Linear 2D (daerah layak DHP & uji titik pojok), fungsi komposisi dan fungsi invers, pembagian polinomial metode Horner, ekspansi binomial Segitiga Pascal, barisan dan deret pasangan Gauss, serta SPLDV dan SPLTV (eliminasi, substitusi, campuran, Cramer, Gauss-Jordan).
+- Geometri, vektor, dan satuan: bangun ruang 3D interaktif (kubus, balok, tabung, kerucut, bola, limas, prisma), bangun datar 2D dan Pythagoras 3 mode (miring, alas, tinggi), transformasi geometri 2D (translasi, refleksi, rotasi, dilatasi), sudut lingkaran dan kesebangunan, ruas garis dan vektor 2D, bilangan kompleks dan bidang Argand, tangga satuan SI (panjang, massa, luas, volume/liter), dan operasi satuan campuran dengan penjaga dimensi.
+- Kalkulus, matriks, peluang, dan statistika: turunan simbolik, titik stasioner, limit dan aturan L'Hôpital, integral tentu dan tak tentu (substitusi, parsial, jumlah Riemann, Gauss-Kronrod), metode Newton-Raphson, persamaan diferensial biasa (RK4), determinan Sarrus dan operasi matriks (invers, RREF, eigen, LU, SVD, Gram-Schmidt), distribusi Binomial dan pohon Teorema Bayes, statistika deskriptif, distribusi normal, uji-t, dan regresi polinomial.
 - Studio Grafik X-Y: kurva dengan sampling adaptif dan pemutusan asimtot otomatis (`1/x`, `tan(x)`), akar dan titik potong numerik, parameter slider dinamis, serta mode Trace dan proyeksi vektor.
 
 ## Tentang pembuat
@@ -140,7 +166,7 @@ Bagian ini ditujukan bagi pengembang yang ingin memeriksa kode sumber, menjalank
 ### Struktur repositori
 - `crates/mathra-core` : mesin matematika murni dalam Rust tanpa dependensi UI/Tauri/Android (parser, AST, aritmetika eksak berbasis `dashu`, solver metode langkah demi langkah, kalkulus, aljabar linear, statistika, satuan, dan state papan `.mathra` skema v1).
 - `app/src-tauri` : lapisan jembatan Tauri v2 dan command IPC antara mesin inti dan antarmuka.
-- `app/src` : frontend TypeScript + Canvas 2D 3-layer + SVG + MathLive + KaTeX.
+- `app/src` : frontend TypeScript modular (`svg/`, `widgets/`, `skins/`, `ui/`, `config/`, `io/`) + Canvas 2D 3-layer + SVG + MathLive + KaTeX.
 - `scripts/verify_differential_oracle.py` : skrip verifikasi diferensial terhadap Python `fractions`, `math`, dan `numpy`.
 
 ### Menjalankan mode pengembangan
@@ -154,7 +180,7 @@ npm run tauri dev
 ### Menjalankan seluruh pengujian
 
 ```bash
-# Jalankan seluruh 6 gerbang uji sekaligus (unit, PBT, step-consistency, metamorphic, IPC, 583 cek oracle, frontend, dan smoke benchmark)
+# Jalankan seluruh 6 gerbang uji sekaligus (unit, PBT, step-consistency, metamorphic, IPC, 733 cek oracle, frontend, dan smoke benchmark)
 bash scripts/verify_all.sh
 ```
 
