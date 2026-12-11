@@ -78,6 +78,7 @@ function makeCanvasCtx(logOps) {
     save() {},
     restore() {},
     translate() {},
+    rotate() {},
     scale() {},
     setTransform() {},
     clearRect() {
@@ -91,6 +92,7 @@ function makeCanvasCtx(logOps) {
     lineTo() {},
     quadraticCurveTo() {},
     arc() {},
+    ellipse() {},
     closePath() {},
     stroke() {
       logOps.strokes++;

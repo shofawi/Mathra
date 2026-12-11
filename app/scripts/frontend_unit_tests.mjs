@@ -40,6 +40,7 @@ const explainer = await bundleModule("src/explainer.ts", "explainer.mjs");
 const boardLayout = await bundleModule("src/boardLayout.ts", "boardLayout.mjs");
 const boardTheme = await bundleModule("src/boardTheme.ts", "boardTheme.mjs");
 const formulasMod = await bundleModule("src/formulas.ts", "formulas.mjs");
+const skinsMod = await bundleModule("src/skins/index.ts", "skins.mjs");
 
 function assertCleanSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.includes("<svg") && svg.includes("</svg>"), `${label}: missing <svg>...</svg>`);
@@ -1757,6 +1758,158 @@ test("formula-catalog-levels: all 70 built-in formulas have valid SD..Kuliah lev
       "level_desc must sort monotonically from Kuliah to SD",
     );
   }
+});
+
+test("skins-pack-and-sanitizer: 10 widgets + 18 spaceship cards + 16 solver factories pass strict SVG check, 2-layer fallback & block XSS", () => {
+  const pack = skinsMod.ORBITAL_SKIN_PACK;
+  assert.equal(pack.schema_version, 1);
+  assert.equal(skinsMod.CARD_BASE_KEYS.length, 8);
+  assert.equal(skinsMod.CARD_TOPIC_KEYS.length, 10);
+  assert.equal(skinsMod.CARD_SKIN_KEYS.length, 18);
+  assert.equal(skinsMod.SOLVER_BASE_KEYS.length, 6);
+  assert.equal(skinsMod.SOLVER_TOPIC_KEYS.length, 10);
+  assert.equal(skinsMod.SOLVER_SKIN_KEYS.length, 16);
+
+  // Verify all 10 widgets x 4 slots = 40 SVGs
+  for (const kind of skinsMod.WIDGET_KIND_ORDER) {
+    const slotSet = pack.widgets[kind];
+    assert.ok(slotSet, `Missing widget skin for ${kind}`);
+    for (const pos of ["top", "right", "bottom", "left"]) {
+      const asset = slotSet[pos];
+      assert.ok(asset && asset.type === "svg", `Missing SVG slot ${kind}.${pos}`);
+      const clean = skinsMod.sanitizeSlotSvg(asset.content);
+      assert.equal(clean.ok, true, `Sanitizer rejected ${kind}.${pos}: ${clean.error}`);
+      assert.equal(clean.blocked.length, 0, `Built-in ${kind}.${pos} had blocked items: ${clean.blocked.join(",")}`);
+      assertCleanSvg(clean.clean, `skin widget ${kind}.${pos}`);
+    }
+  }
+
+  // Verify all 18 spaceship card classes (8 base + 10 topic) have valid floating craft SVGs and badges
+  for (const key of skinsMod.CARD_SKIN_KEYS) {
+    const cardSkin = pack.cards[key];
+    assert.ok(cardSkin && cardSkin.craft && cardSkin.craft.type === "svg", `Missing floating craft SVG for card.${key}`);
+    assert.ok(typeof cardSkin.badge === "string" && cardSkin.badge.length > 0, `Missing badge for card.${key}`);
+    const clean = skinsMod.sanitizeSlotSvg(cardSkin.craft.content);
+    assert.equal(clean.ok, true, `Sanitizer rejected card.${key}: ${clean.error}`);
+    assert.equal(clean.blocked.length, 0, `Built-in card.${key} had blocked items: ${clean.blocked.join(",")}`);
+    assertCleanSvg(clean.clean, `skin card ${key}`);
+  }
+
+  // Verify all 16 solver factories x 4 slots = 64 SVGs
+  for (const key of skinsMod.SOLVER_SKIN_KEYS) {
+    const slotSet = pack.solvers[key];
+    assert.ok(slotSet, `Missing solver factory skin for ${key}`);
+    for (const pos of ["top", "right", "bottom", "left"]) {
+      const asset = slotSet[pos];
+      assert.ok(asset && asset.type === "svg", `Missing SVG slot solver.${key}.${pos}`);
+      const clean = skinsMod.sanitizeSlotSvg(asset.content);
+      assert.equal(clean.ok, true, `Sanitizer rejected solver.${key}.${pos}: ${clean.error}`);
+      assert.equal(clean.blocked.length, 0, `Built-in solver.${key}.${pos} had blocked items: ${clean.blocked.join(",")}`);
+      assertCleanSvg(clean.clean, `skin solver ${key}.${pos}`);
+    }
+  }
+
+  // Verify solver classifier routes representative methods to all 16 factories accurately
+  const solverCases = [
+    ["Porogapit Pembagian Bersusun", "assembly"],
+    ["Metode Pindah Ruas", "balance"],
+    ["Metode Eliminasi SPLDV", "gridcore"],
+    ["Limit & Aturan L'Hôpital", "turbine"],
+    ["Konversi Biner & Heksa", "server"],
+    ["Sudut Lingkaran & Kesebangunan (SMP)", "radar"],
+    ["Perkalian Kotak / Metode Kisi (Lattice SVG)", "foundry"],
+    ["Pohon Faktor Prima & Sengkedan FPB/KPK", "quarry"],
+    ["Rumus ABC (Kuadratik)", "forge"],
+    ["Dekomposisi Eigen & SVD Matriks", "reactor"],
+    ["Teorema Dasar Kalkulus (eksak) Integral", "hydro"],
+    ["Barisan & Deret Sigma", "conveyor"],
+    ["Peluang Binomial & Pohon Teorema Bayes", "probability"],
+    ["Himpunan & Diagram Venn (SMP)", "vennlab"],
+    ["Bilangan Kompleks & Bidang Argand (SMA/Kuliah)", "optics"],
+    ["Sudut Jam Analog (SVG Interaktif)", "chronometer"],
+  ];
+  for (const [title, expected] of solverCases) {
+    const got = skinsMod.classifySolverSkinKey(title);
+    assert.equal(got.key, expected, `Expected solver factory ${expected} for "${title}", got ${got.key}`);
+  }
+
+  // Verify classifier routes representative expressions to all 18 classes accurately
+  const cases = [
+    [{ expression: "360" }, null, "atom"],
+    [{ expression: "23 * 14 + 5^2" }, null, "op"],
+    [{ expression: "2x + 5 = 15" }, null, "equation"],
+    [{ expression: "2x + y = 10 ; x - y = 2" }, { is_system: true }, "system"],
+    [{ expression: "komposisi(2*x + 3, x^2 - 1)" }, { status: "function_x" }, "function"],
+    [{ expression: "\\begin{pmatrix}1 & 2 \\\\ 3 & 4\\end{pmatrix}" }, { is_matrix: true }, "matrix"],
+    [{ expression: "125", is_answer: true }, null, "answer"],
+    [{ expression: "Catatan langkah", is_note: true }, null, "note"],
+    [{ expression: "\\frac{3}{4} \\div \\frac{2}{5}" }, null, "fraction"],
+    [{ expression: "skala(1:500000, 4cm)" }, null, "ratio"],
+    [{ expression: "x^2 - 5x + 6 = 0" }, null, "quadratic"],
+    [{ expression: "rotasi((3, 2), 90)" }, null, "geometry"],
+    [{ expression: "venn(S={1,2}, A={1}, B={2})" }, null, "venn"],
+    [{ expression: "proglin(max: 5*x + 4*y, x + y <= 6)" }, null, "proglin"],
+    [{ expression: "sin(30)" }, null, "trig"],
+    [{ expression: "\\int_{0}^{2} (3x^2 + 2x) dx" }, null, "calculus"],
+    [{ expression: "bayes(0.02, 0.95, 0.05)" }, null, "probability"],
+    [{ expression: "0b1010 XOR 0x0F" }, null, "radix"],
+  ];
+  for (const [blk, ev, expected] of cases) {
+    const got = skinsMod.classifyCardSkinKey(blk, ev);
+    assert.equal(got.key, expected, `Expected ${expected} for ${blk.expression}, got ${got.key}`);
+  }
+
+  // Sanitizer must strip <script>, onload, and javascript: payloads
+  const evil = `<svg viewBox="0 0 20 20" onload="alert(1)"><script>alert(1)</script><circle cx="10" cy="10" r="5" onclick="evil()"/></svg>`;
+  const san = skinsMod.sanitizeSlotSvg(evil);
+  assert.equal(san.ok, true);
+  assert.ok(!san.clean.includes("<script"), "script tag must be stripped");
+  assert.ok(!san.clean.includes("onload"), "onload must be stripped");
+  assert.ok(!san.clean.includes("onclick"), "onclick must be stripped");
+  assert.ok(san.blocked.length >= 3, "blocked list must record stripped items");
+
+  // True 2-layer fallback: a custom skin defining ONLY Layer-1 parent "function" must govern "trig" & "calculus"
+  const customBaseOnlyJson = JSON.stringify({
+    schema_version: 1,
+    name: "Skin 8 Induk Kustom",
+    defaultCardPlacement: "left",
+    cards: {
+      function: {
+        badge: "CUSTOM FN",
+        craft: { type: "svg", content: `<svg viewBox="0 0 32 32" width="30" height="30"><ellipse cx="16" cy="16" rx="10" ry="6"/></svg>` },
+      },
+    },
+  });
+  const parsed = skinsMod.parseSkinPackJson(customBaseOnlyJson);
+  assert.equal(parsed.ok, true, parsed.error);
+  const resTrig = skinsMod.resolveCardSkin(parsed.pack, "trig");
+  assert.equal(resTrig.usedFallbackLayer, true, "trig must fall back to custom parent function");
+
+  // True 2-layer fallback for solver factories: defining ONLY Layer-1 "server" must govern Layer-2 "probability"
+  const customSolverBaseJson = JSON.stringify({
+    schema_version: 1,
+    name: "Skin 6 Pabrik Kustom",
+    solvers: {
+      server: {
+        top: { type: "svg", content: `<svg viewBox="0 0 116 30" width="116" height="30"><rect x="10" y="6" width="96" height="18"/></svg>` },
+      },
+    },
+  });
+  const parsedSolver = skinsMod.parseSkinPackJson(customSolverBaseJson);
+  assert.equal(parsedSolver.ok, true, parsedSolver.error);
+  const resProb = skinsMod.resolveSolverSkin(parsedSolver.pack, "probability");
+  assert.equal(resProb.usedFallbackLayer, true, "probability solver must fall back to custom parent server");
+  assert.equal(resProb.resolvedKey, "server");
+  assert.ok(resProb.slots.top.content.includes("width=\"96\""), "inherited custom server top slot");
+  assert.equal(resTrig.resolvedKey, "function");
+  assert.equal(resTrig.badge, "CUSTOM FN");
+  assert.equal(resTrig.placement, "left");
+  assert.ok(resTrig.craft.content.includes("<ellipse"), "trig must use custom parent SVG, not Orbital default");
+
+  // Untouched class (e.g., atom) still cleanly inherits Orbital built-in
+  const resAtom = skinsMod.resolveCardSkin(parsed.pack, "atom");
+  assert.equal(resAtom.resolvedKey, "atom");
+  assert.ok(resAtom.craft.content.includes("<polygon"), "untouched atom must inherit Orbital default");
 });
 
 test.after(() => {

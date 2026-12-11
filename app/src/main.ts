@@ -41,6 +41,11 @@ import {
   upsertBoardBlock,
 } from "./bridge";
 import {
+  BOARD_BG_LABELS,
+  BOARD_BG_ORDER,
+  type BoardBackgroundStyle,
+} from "./boardBackdrop";
+import {
   computeAutoTidyPositions,
   computeBoardBounds,
   computeBranchCurve,
@@ -51,13 +56,11 @@ import {
   type BoardTintPreset,
   CARD_SHAPE_LABELS,
   type CardVisualShape,
-  classifyCardShape,
   computeBoardPalette,
   computeCardColorStyle,
   computeMethodCardAccent,
 } from "./boardTheme";
 import {
-  type BoardBackgroundStyle,
   type BoardBranchLink,
   type BoardDrawMode,
   type BoardStroke,
@@ -145,6 +148,8 @@ import {
   ICON_PANEL_HIDE,
   ICON_PANEL_PIN,
   ICON_SUN,
+  ICON_TOPBAR_HIDE,
+  ICON_TOPBAR_PIN,
 } from "./ui/icons";
 import {
   clamp,
@@ -166,6 +171,21 @@ import {
   type StatWidgetKind,
   mountBoardWidget,
 } from "./widgets";
+import {
+  type CardCraftPlacement,
+  type SkinMotionMode,
+  classifyCardSkinKey,
+  classifySolverSkinKey,
+  getActiveSkinPack,
+  loadActiveSkinPack,
+  parseSkinPackJson,
+  resetToDefaultSkinPack,
+  saveCustomSkinPack,
+  serializeSkinPackJson,
+  syncCardSkinSlots,
+  syncSolverSkinSlots,
+  syncWidgetSkinSlots,
+} from "./skins";
 import {
   type AndroidClipboardGlobal,
   copyTextToClipboard,
@@ -211,10 +231,19 @@ async function bootstrap(): Promise<void> {
     }
   });
 
+  const shellEl = document.querySelector<HTMLElement>(".shell");
+  const topbarEl = document.querySelector<HTMLElement>(".topbar");
+  const topbarRevealZone = document.getElementById("topbar-reveal-zone");
+  const btnTopbarReveal = document.getElementById("btn-topbar-reveal");
+  const btnTopbarFold = document.getElementById("btn-topbar-fold");
+  const boardSheetBarRef = document.getElementById("board-sheet-bar");
   const boardHintEl = document.getElementById("board-hint");
   const boardToolsDock = document.getElementById("board-tools-dock");
   const btnToolsReveal = document.getElementById("btn-tools-reveal");
   const btnToolsFold = document.getElementById("btn-tools-fold");
+  const boardCameraDock = document.getElementById("board-camera-dock");
+  const btnCameraReveal = document.getElementById("btn-camera-reveal");
+  const btnCameraFold = document.getElementById("btn-camera-fold");
 
   const applyHintSetting = () => {
     if (boardHintEl) {
@@ -225,7 +254,93 @@ async function bootstrap(): Promise<void> {
   applyHintSetting();
 
   let applyActiveBoardTint: () => void = () => {};
+  let applyBoardBgRef: (bg: BoardBackgroundStyle) => void = () => {};
+  let getActiveBoardBg: () => BoardBackgroundStyle = () => "orbital";
+  let onTopbarLayoutChanged: () => void = () => {};
   const isNarrowScreen = () => window.innerWidth <= 720;
+
+  let topbarHideTimer: number | null = null;
+  const clearTopbarHideTimer = () => {
+    if (topbarHideTimer !== null) {
+      window.clearTimeout(topbarHideTimer);
+      topbarHideTimer = null;
+    }
+  };
+  const setTopbarPeek = (open: boolean) => {
+    clearTopbarHideTimer();
+    const enabled = getAppSettings().autoHideTopbar;
+    shellEl?.classList.toggle("is-topbar-peek", enabled && open);
+  };
+  const scheduleTopbarHide = () => {
+    clearTopbarHideTimer();
+    if (!getAppSettings().autoHideTopbar) return;
+    topbarHideTimer = window.setTimeout(() => {
+      topbarHideTimer = null;
+      if (activeOverlay) return;
+      shellEl?.classList.remove("is-topbar-peek");
+    }, 420);
+  };
+
+  const applyTopbarAutoHide = (triggerResize = true) => {
+    const enabled = getAppSettings().autoHideTopbar;
+    clearTopbarHideTimer();
+    shellEl?.classList.toggle("is-topbar-autohide", enabled);
+    document.body.classList.toggle("is-topbar-autohide-on", enabled);
+    if (!enabled) {
+      shellEl?.classList.remove("is-topbar-peek");
+    }
+    if (btnTopbarFold) {
+      btnTopbarFold.classList.toggle("is-on", enabled);
+      btnTopbarFold.innerHTML = enabled ? ICON_TOPBAR_PIN : ICON_TOPBAR_HIDE;
+      btnTopbarFold.setAttribute(
+        "data-tip",
+        enabled ? "Tampilkan bilah atas selalu" : "Sembunyikan bilah atas otomatis",
+      );
+      btnTopbarFold.setAttribute(
+        "aria-label",
+        enabled ? "Tampilkan bilah atas selalu" : "Sembunyikan bilah atas otomatis",
+      );
+    }
+    if (triggerResize) {
+      onTopbarLayoutChanged();
+    }
+  };
+  applyTopbarAutoHide(false);
+
+  topbarRevealZone?.addEventListener("pointerenter", (pe) => {
+    if (pe.pointerType !== "touch" && getAppSettings().autoHideTopbar) {
+      setTopbarPeek(true);
+    }
+  });
+  btnTopbarReveal?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!getAppSettings().autoHideTopbar) return;
+    const isOpen = shellEl?.classList.contains("is-topbar-peek") ?? false;
+    setTopbarPeek(!isOpen);
+  });
+  topbarEl?.addEventListener("pointerenter", () => clearTopbarHideTimer());
+  topbarEl?.addEventListener("pointerleave", (pe) => {
+    if (pe.pointerType !== "touch" && getAppSettings().autoHideTopbar) {
+      scheduleTopbarHide();
+    }
+  });
+  boardSheetBarRef?.addEventListener("pointerenter", () => clearTopbarHideTimer());
+  boardSheetBarRef?.addEventListener("pointerleave", (pe) => {
+    if (pe.pointerType !== "touch" && getAppSettings().autoHideTopbar) {
+      scheduleTopbarHide();
+    }
+  });
+  btnTopbarFold?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const next = !getAppSettings().autoHideTopbar;
+    saveMathraSettings({ ...getAppSettings(), autoHideTopbar: next });
+    applyTopbarAutoHide(true);
+    showToast(
+      next
+        ? "Bilah atas & tab papan disembunyikan. Arahkan ke tepi atas atau ketuk 'Mathra' untuk buka."
+        : "Bilah atas & tab papan ditampilkan selalu.",
+    );
+  });
 
   const applyBoardToolsAutoHide = () => {
     if (!boardToolsDock) return;
@@ -233,6 +348,16 @@ async function bootstrap(): Promise<void> {
     boardToolsDock.classList.remove("is-peek");
   };
   applyBoardToolsAutoHide();
+
+  const applyCameraDockAutoHide = () => {
+    if (!boardCameraDock) return;
+    const hide = getAppSettings().autoHideCameraDock;
+    boardCameraDock.classList.toggle("is-autohide", hide);
+    boardCameraDock.classList.remove("is-peek");
+    btnCameraReveal?.setAttribute("aria-expanded", hide ? "false" : "true");
+  };
+  applyCameraDockAutoHide();
+
   if (typeof window.addEventListener === "function") {
     window.addEventListener("resize", applyBoardToolsAutoHide);
   }
@@ -259,12 +384,77 @@ async function bootstrap(): Promise<void> {
     }
   });
 
+  btnCameraFold?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (boardCameraDock?.classList.contains("is-peek")) {
+      boardCameraDock.classList.remove("is-peek");
+      btnCameraReveal?.setAttribute("aria-expanded", "false");
+      return;
+    }
+    saveMathraSettings({ ...getAppSettings(), autoHideCameraDock: true });
+    applyCameraDockAutoHide();
+    showToast("Kontrol kanvas dilipat ke pil zoom di pojok kanan bawah.");
+  });
+
+  btnCameraReveal?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!boardCameraDock) return;
+    const touchOrNarrow = isNarrowScreen() || window.matchMedia?.("(hover: none)").matches;
+    if (touchOrNarrow) {
+      const nextOpen = !boardCameraDock.classList.contains("is-peek");
+      boardCameraDock.classList.toggle("is-peek", nextOpen);
+      btnCameraReveal.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+      return;
+    }
+    if (getAppSettings().autoHideCameraDock) {
+      saveMathraSettings({ ...getAppSettings(), autoHideCameraDock: false });
+      applyCameraDockAutoHide();
+    }
+  });
+
   document.getElementById("btn-close-hint")?.addEventListener("click", () => {
     saveMathraSettings({ ...getAppSettings(), showHints: false });
     applyHintSetting();
   });
 
   // Topbar Pengaturan popover (controls step playback mode, speed, auto-scroll, auto-hide tools, and hints).
+  // Muat paket skin aktif (18 pesawat 2 lapis + 10 tema widget) dan terapkan kelas animasi.
+  loadActiveSkinPack();
+  const applySkinBodyClasses = () => {
+    const s = getAppSettings();
+    document.body.classList.toggle("skin-motion-static", s.skinMotion === "static");
+    document.body.classList.toggle("skin-motion-off", s.skinMotion === "off");
+  };
+  applySkinBodyClasses();
+
+  const applySkinSettings = () => {
+    applySkinBodyClasses();
+    const s = getAppSettings();
+    if (latestSnapshot) {
+      for (const block of latestSnapshot.blocks) {
+        if (!block.on_board) continue;
+        const card = boardCardElMap.get(block.id);
+        if (!card) continue;
+        const classified = classifyCardSkinKey(block, latestSnapshot.evaluations[block.id]);
+        syncCardSkinSlots(card, classified.key, s.skinCardPlacement);
+      }
+    }
+    for (const w of boardWidgets) {
+      if (w.el) {
+        syncWidgetSkinSlots(w.el, w.kind);
+      }
+    }
+    for (const st of floatingSteps) {
+      const el = document.querySelector<HTMLElement>(
+        `.step-float-card[data-step-id="${CSS.escape(st.id)}"]`,
+      );
+      if (el) {
+        const cls = classifySolverSkinKey(st.title, st.summaryText);
+        syncSolverSkinSlots(el, cls.key);
+      }
+    }
+  };
+
   const btnSettings = document.getElementById("btn-settings") as HTMLButtonElement;
   btnSettings.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -320,6 +510,40 @@ async function bootstrap(): Promise<void> {
           <div class="settings-note">Mengubah rona latar papan saja; tulisan kartu tetap kontras.</div>
         </div>
 
+        <div class="settings-group">
+          <div class="settings-label">Latar papan</div>
+          <div class="seg-group" style="flex-wrap:wrap">
+            ${BOARD_BG_ORDER.map(
+              (bgId) =>
+                `<button type="button" class="seg-btn ${getActiveBoardBg() === bgId ? "is-on" : ""}" data-st-board-bg="${bgId}">${BOARD_BG_LABELS[bgId]}</button>`,
+            ).join("")}
+          </div>
+          <div class="settings-note">Orbital menampilkan bintang warna, nebula, planet bercincin, lubang hitam kecil, dan pulsar.</div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-label">Dekorasi kartu, solver &amp; widget (18 pesawat + 16 pabrik + 10 widget)</div>
+          <div class="seg-group">
+            <button type="button" class="seg-btn ${getAppSettings().skinMotion === "live" ? "is-on" : ""}" data-st-skin-motion="live">Hidup</button>
+            <button type="button" class="seg-btn ${getAppSettings().skinMotion === "static" ? "is-on" : ""}" data-st-skin-motion="static">Statis</button>
+            <button type="button" class="seg-btn ${getAppSettings().skinMotion === "off" ? "is-on" : ""}" data-st-skin-motion="off">Polos</button>
+          </div>
+          <div class="settings-note">Posisi pesawat di luar kartu:</div>
+          <div class="seg-group">
+            <button type="button" class="seg-btn ${getAppSettings().skinCardPlacement === "top-left" ? "is-on" : ""}" data-st-skin-pos="top-left">Atas</button>
+            <button type="button" class="seg-btn ${getAppSettings().skinCardPlacement === "left" ? "is-on" : ""}" data-st-skin-pos="left">Kiri</button>
+            <button type="button" class="seg-btn ${getAppSettings().skinCardPlacement === "right" ? "is-on" : ""}" data-st-skin-pos="right">Kanan</button>
+            <button type="button" class="seg-btn ${getAppSettings().skinCardPlacement === "bottom" ? "is-on" : ""}" data-st-skin-pos="bottom">Bawah</button>
+          </div>
+          <div class="settings-skin-io">
+            <span class="settings-note" style="flex:1;min-width:110px">Paket: <strong>${escapeHtml(getActiveSkinPack().name)}</strong></span>
+            <button type="button" class="btn-subtle" data-st-skin-import style="min-height:26px;padding:3px 8px;font-size:11px">Impor</button>
+            <button type="button" class="btn-subtle" data-st-skin-export style="min-height:26px;padding:3px 8px;font-size:11px">Template</button>
+            <button type="button" class="btn-subtle" data-st-skin-reset style="min-height:26px;padding:3px 8px;font-size:11px">Reset</button>
+            <input type="file" accept=".json,.mathra-skin.json,application/json" data-st-skin-file style="display:none" />
+          </div>
+        </div>
+
         <label class="settings-toggle">
           <span>
             <strong>Cahaya halus papan</strong>
@@ -346,10 +570,26 @@ async function bootstrap(): Promise<void> {
 
         <label class="settings-toggle">
           <span>
+            <strong>Sembunyikan bilah atas otomatis</strong>
+            <small>Sembunyikan bar atas dan tab papan agar kanvas lebih lega</small>
+          </span>
+          <input type="checkbox" data-st-autohide-topbar ${getAppSettings().autoHideTopbar ? "checked" : ""} />
+        </label>
+
+        <label class="settings-toggle">
+          <span>
             <strong>Sembunyikan alat papan otomatis</strong>
             <small>Ciutkan bilah alat ke tombol 'Alat'</small>
           </span>
           <input type="checkbox" data-st-autohide-tools ${getAppSettings().autoHideBoardTools ? "checked" : ""} />
+        </label>
+
+        <label class="settings-toggle">
+          <span>
+            <strong>Sembunyikan kontrol kanvas otomatis</strong>
+            <small>Lipat Pena, Grid, Rapikan, dan zoom ke pil kanan bawah</small>
+          </span>
+          <input type="checkbox" data-st-autohide-camera ${getAppSettings().autoHideCameraDock ? "checked" : ""} />
         </label>
 
         <label class="settings-toggle">
@@ -388,6 +628,13 @@ async function bootstrap(): Promise<void> {
           renderSettingsBody();
         });
       });
+      pop.querySelectorAll<HTMLButtonElement>("[data-st-board-bg]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const bg = b.dataset.stBoardBg as BoardBackgroundStyle;
+          applyBoardBgRef(bg);
+          renderSettingsBody();
+        });
+      });
       pop.querySelector<HTMLInputElement>("[data-st-custom-color]")?.addEventListener("input", (ev) => {
         const hex = (ev.target as HTMLInputElement).value;
         saveMathraSettings({ ...getAppSettings(), boardTint: "custom", boardCustomHex: hex });
@@ -408,22 +655,99 @@ async function bootstrap(): Promise<void> {
         saveMathraSettings({ ...getAppSettings(), autoScrollStep: checked });
       });
       pop
+        .querySelector<HTMLInputElement>("[data-st-autohide-topbar]")
+        ?.addEventListener("change", (ev) => {
+          const checked = (ev.target as HTMLInputElement).checked;
+          saveMathraSettings({ ...getAppSettings(), autoHideTopbar: checked });
+          applyTopbarAutoHide(true);
+          if (checked) {
+            setTopbarPeek(true);
+          }
+        });
+      pop
         .querySelector<HTMLInputElement>("[data-st-autohide-tools]")
         ?.addEventListener("change", (ev) => {
           const checked = (ev.target as HTMLInputElement).checked;
           saveMathraSettings({ ...getAppSettings(), autoHideBoardTools: checked });
           applyBoardToolsAutoHide();
         });
+      pop
+        .querySelector<HTMLInputElement>("[data-st-autohide-camera]")
+        ?.addEventListener("change", (ev) => {
+          const checked = (ev.target as HTMLInputElement).checked;
+          saveMathraSettings({ ...getAppSettings(), autoHideCameraDock: checked });
+          applyCameraDockAutoHide();
+        });
       pop.querySelector<HTMLInputElement>("[data-st-hints]")?.addEventListener("change", (ev) => {
         const checked = (ev.target as HTMLInputElement).checked;
         saveMathraSettings({ ...getAppSettings(), showHints: checked });
         applyHintSetting();
       });
+      pop.querySelectorAll<HTMLButtonElement>("[data-st-skin-motion]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const skinMotion = b.dataset.stSkinMotion as SkinMotionMode;
+          saveMathraSettings({ ...getAppSettings(), skinMotion });
+          applySkinSettings();
+          renderSettingsBody();
+        });
+      });
+      pop.querySelectorAll<HTMLButtonElement>("[data-st-skin-pos]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const skinCardPlacement = b.dataset.stSkinPos as CardCraftPlacement;
+          saveMathraSettings({ ...getAppSettings(), skinCardPlacement });
+          applySkinSettings();
+          renderSettingsBody();
+        });
+      });
+      const skinFileInput = pop.querySelector<HTMLInputElement>("[data-st-skin-file]");
+      pop.querySelector("[data-st-skin-import]")?.addEventListener("click", () => {
+        skinFileInput?.click();
+      });
+      skinFileInput?.addEventListener("change", async () => {
+        const file = skinFileInput.files?.[0];
+        if (!file) return;
+        const text = await file.text();
+        const res = parseSkinPackJson(text);
+        if (!res.ok || !res.pack) {
+          showToast(`Skin ditolak: ${res.error ?? "format tidak valid"}`);
+          return;
+        }
+        saveCustomSkinPack(res.pack);
+        applySkinSettings();
+        renderSettingsBody();
+        showToast(
+          res.warnings.length
+            ? `Skin "${res.pack.name}" dipasang (${res.warnings.length} penyesuaian keamanan)`
+            : `Skin "${res.pack.name}" berhasil dipasang`,
+        );
+      });
+      pop.querySelector("[data-st-skin-export]")?.addEventListener("click", () => {
+        const json = serializeSkinPackJson(getActiveSkinPack());
+        const blob = new Blob([json], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "mathra-orbital-template.mathra-skin.json";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+        showToast("Template .mathra-skin.json diunduh");
+      });
+      pop.querySelector("[data-st-skin-reset]")?.addEventListener("click", () => {
+        resetToDefaultSkinPack();
+        applySkinSettings();
+        renderSettingsBody();
+        showToast("Skin dikembalikan ke Armada Orbital bawaan");
+      });
       pop.querySelector("[data-st-reset]")?.addEventListener("click", () => {
         saveMathraSettings({ ...DEFAULT_SETTINGS });
+        resetToDefaultSkinPack();
         applyHintSetting();
+        applyTopbarAutoHide(true);
         applyBoardToolsAutoHide();
+        applyCameraDockAutoHide();
         applyActiveBoardTint();
+        applyBoardBgRef("orbital");
+        applySkinSettings();
         renderSettingsBody();
       });
     };
@@ -459,7 +783,7 @@ async function bootstrap(): Promise<void> {
             <div>
               <div class="about-title-row">
                 <h2 class="about-title">Mathra</h2>
-                <span class="about-ver-pill">v0.1.0 · Neon</span>
+                <span class="about-ver-pill">v0.2.0 · Cosmos</span>
               </div>
               <div class="about-tags">Gratis · Tanpa Iklan · Offline · Cepat</div>
             </div>
@@ -755,14 +1079,22 @@ async function bootstrap(): Promise<void> {
 
   const getCardZoom = () => (canvasRef ? clamp(canvasRef.getZoomFactor(), 0.35, 2.2) : 1);
 
-  // Hybrid zoom:
-  // - `z <= 1`: transform scale avoids WebKitGTK partial-tile clipping when zooming out.
-  // - `z > 1`: CSS zoom keeps KaTeX text clear up to 220% without bitmap blur.
-  const positionWorldCard = (el: HTMLElement, sx: number, sy: number, z: number) => {
+  let viewportSettleTimer: number | null = null;
+
+  // Zoom 2 fase untuk menjaga 60fps tanpa blur pada seluruh kartu, solver, dan widget:
+  // - Selama geser/scroll aktif (`useGpuOnly = true`) atau z <= 1: pakai GPU translate3d + scale tanpa reflow.
+  // - Setelah berhenti zoom pada z > 1: settle sekali ke CSS zoom agar teks KaTeX dan tombol widget tajam.
+  const positionWorldCard = (
+    el: HTMLElement,
+    sx: number,
+    sy: number,
+    z: number,
+    useGpuOnly = false,
+  ) => {
     const rx = Math.round(sx);
     const ry = Math.round(sy);
     const s = el.style as CSSStyleDeclaration & { zoom?: string };
-    if (z > 1.001) {
+    if (!useGpuOnly && z > 1.001) {
       el.classList.add("is-vector-zoom");
       el.style.transform = "";
       s.zoom = z.toFixed(4);
@@ -777,42 +1109,95 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  let syncStepCardThemesAndBranches: (dragOverride?: {
-    kind: "block" | "step" | "widget";
-    id: string;
-    sx: number;
-    sy: number;
-  }) => void = () => {};
+  let syncStepCardThemesAndBranches: (
+    dragOverride?: {
+      kind: "block" | "step" | "widget";
+      id: string;
+      sx: number;
+      sy: number;
+    },
+    skipThemeApply?: boolean,
+  ) => void = () => {};
 
-  const syncWorldAnchoredCards = () => {
+  const syncWorldAnchoredCards = (isInteractive = false) => {
     if (!canvasRef) return;
     const z = getCardZoom();
+    document.body.classList.toggle("skin-lod-far", z < 0.55);
+
+    if (isInteractive) {
+      document.body.classList.add("is-viewport-interacting");
+      if (viewportSettleTimer !== null) {
+        window.clearTimeout(viewportSettleTimer);
+      }
+      viewportSettleTimer = window.setTimeout(() => {
+        viewportSettleTimer = null;
+        document.body.classList.remove("is-viewport-interacting");
+        syncWorldAnchoredCards(false);
+      }, 170);
+    } else {
+      if (viewportSettleTimer !== null) {
+        window.clearTimeout(viewportSettleTimer);
+        viewportSettleTimer = null;
+      }
+      document.body.classList.remove("is-viewport-interacting");
+    }
+
+    const pct = Math.round(canvasRef.getZoomFactor() * 100);
     const zoomPctBtn = document.getElementById("btn-reset-view");
     if (zoomPctBtn) {
-      const pct = Math.round(canvasRef.getZoomFactor() * 100);
       zoomPctBtn.textContent = `${pct}%`;
     }
+    const cameraRevealPct = document.getElementById("camera-reveal-pct");
+    if (cameraRevealPct) {
+      cameraRevealPct.textContent = `${pct}%`;
+    }
+
+    // Fase 1 (Baca): kumpulkan ukuran semua elemen sekali sebelum menulis style agar bebas layout thrashing.
+    const stepEls: { st: FloatingStepCard; el: HTMLElement }[] = [];
+    for (const st of floatingSteps) {
+      const el = document.querySelector<HTMLElement>(
+        `.step-float-card[data-step-id="${CSS.escape(st.id)}"]`,
+      );
+      if (el) stepEls.push({ st, el });
+    }
+
+    // Fase 2 (Tulis): geser/skalakan seluruh kartu, langkah, dan widget dalam satu sapuan.
     if (latestSnapshot) {
       for (const block of latestSnapshot.blocks) {
         if (!block.on_board) continue;
         const card = boardCardElMap.get(block.id);
         if (!card || card.classList.contains("dragging")) continue;
-        positionWorldCard(card, canvasRef.worldToScreenX(block.x), canvasRef.worldToScreenY(block.y), z);
+        positionWorldCard(
+          card,
+          canvasRef.worldToScreenX(block.x),
+          canvasRef.worldToScreenY(block.y),
+          z,
+          isInteractive,
+        );
       }
     }
-    for (const st of floatingSteps) {
-      const el = document.querySelector<HTMLElement>(
-        `.step-float-card[data-step-id="${CSS.escape(st.id)}"]`,
+    for (const { st, el } of stepEls) {
+      if (el.classList.contains("dragging") || el.classList.contains("is-fullscreen")) continue;
+      positionWorldCard(
+        el,
+        canvasRef.worldToScreenX(st.x),
+        canvasRef.worldToScreenY(st.y),
+        z,
+        isInteractive,
       );
-      if (!el || el.classList.contains("dragging") || el.classList.contains("is-fullscreen")) continue;
-      positionWorldCard(el, canvasRef.worldToScreenX(st.x), canvasRef.worldToScreenY(st.y), z);
     }
     for (const w of boardWidgets) {
       const el = w.el;
       if (!el || el.classList.contains("dragging") || el.classList.contains("is-fullscreen")) continue;
-      positionWorldCard(el, canvasRef.worldToScreenX(w.x), canvasRef.worldToScreenY(w.y), z);
+      positionWorldCard(
+        el,
+        canvasRef.worldToScreenX(w.x),
+        canvasRef.worldToScreenY(w.y),
+        z,
+        isInteractive,
+      );
     }
-    syncStepCardThemesAndBranches();
+    syncStepCardThemesAndBranches(undefined, isInteractive);
   };
 
   const canvas = new MathraCanvas3Layer(stage, {
@@ -922,19 +1307,27 @@ async function bootstrap(): Promise<void> {
     applyTheme(currentTheme === "dark" ? "light" : "dark");
   });
 
-  // Papan whiteboard background toggle (`Grid` <-> `Polos`).
+  // Pemilih latar papan (Orbital, Blueprint, Sektor, Grid, Polos) dengan simpan otomatis.
+  const rawSavedBg = localStorage.getItem("mathra-board-bg") as BoardBackgroundStyle | null;
   let boardBg: BoardBackgroundStyle =
-    (localStorage.getItem("mathra-board-bg") as BoardBackgroundStyle | null) ?? "grid";
+    rawSavedBg && BOARD_BG_ORDER.includes(rawSavedBg) ? rawSavedBg : "orbital";
   const btnBoardBg = document.getElementById("btn-board-bg") as HTMLButtonElement;
   const applyBoardBg = (bg: BoardBackgroundStyle) => {
-    boardBg = bg;
-    localStorage.setItem("mathra-board-bg", bg);
-    canvas.setBoardBackground(bg);
-    btnBoardBg.textContent = bg === "grid" ? "Grid" : "Polos";
-    btnBoardBg.classList.toggle("is-on", bg === "grid");
+    boardBg = BOARD_BG_ORDER.includes(bg) ? bg : "orbital";
+    localStorage.setItem("mathra-board-bg", boardBg);
+    canvas.setBoardBackground(boardBg);
+    btnBoardBg.textContent = BOARD_BG_LABELS[boardBg];
+    btnBoardBg.classList.toggle("is-on", boardBg !== "dots");
   };
+  applyBoardBgRef = applyBoardBg;
+  getActiveBoardBg = () => boardBg;
   applyBoardBg(boardBg);
-  btnBoardBg.addEventListener("click", () => applyBoardBg(boardBg === "grid" ? "dots" : "grid"));
+  btnBoardBg.addEventListener("click", () => {
+    const idx = BOARD_BG_ORDER.indexOf(boardBg);
+    const nextBg = BOARD_BG_ORDER[(idx + 1) % BOARD_BG_ORDER.length];
+    applyBoardBg(nextBg);
+    showToast(`Latar papan: ${BOARD_BG_LABELS[nextBg]}`);
+  });
 
   const collectWorldCardRects = (): WorldRectItem[] => {
     const scalePx = Math.max(12, canvas.getZoomFactor() * 56);
@@ -1055,9 +1448,16 @@ async function bootstrap(): Promise<void> {
     void tidyBoardLayout();
   });
 
-  // Clean Screenshot / Zen Focus Mode (`btn-clean-ss`, `Shift+F`, `Esc` to exit)
+  onTopbarLayoutChanged = () => {
+    requestAnimationFrame(() => {
+      canvas.resize(false);
+      graphCanvas.resize(false);
+      syncWorldAnchoredCards();
+    });
+  };
+
+  // Mode SS bersih (`btn-clean-ss`, `Shift+F`, `Esc` untuk keluar)
   let cleanSsMode = false;
-  const shellEl = document.querySelector<HTMLElement>(".shell");
   const btnCleanSs = document.getElementById("btn-clean-ss");
   const btnExitCleanSs = document.getElementById("btn-exit-clean-ss");
 
@@ -1673,10 +2073,26 @@ async function bootstrap(): Promise<void> {
   document.addEventListener("pointerdown", (e) => {
     const target = e.target as HTMLElement | null;
     if (
+      shellEl?.classList.contains("is-topbar-peek") &&
+      !topbarEl?.contains(target) &&
+      !boardSheetBarRef?.contains(target) &&
+      !topbarRevealZone?.contains(target) &&
+      !activeOverlay?.contains(target)
+    ) {
+      setTopbarPeek(false);
+    }
+    if (
       boardToolsDock?.classList.contains("is-peek") &&
       !boardToolsDock.contains(target)
     ) {
       boardToolsDock.classList.remove("is-peek");
+    }
+    if (
+      boardCameraDock?.classList.contains("is-peek") &&
+      !boardCameraDock.contains(target)
+    ) {
+      boardCameraDock.classList.remove("is-peek");
+      btnCameraReveal?.setAttribute("aria-expanded", "false");
     }
     if (
       window.mathVirtualKeyboard?.visible &&
@@ -4788,7 +5204,7 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  syncStepCardThemesAndBranches = (dragOverride) => {
+  syncStepCardThemesAndBranches = (dragOverride, skipThemeApply = false) => {
     const z = getCardZoom();
     const links: BoardBranchLink[] = [];
     const activeCutIds = new Set<string>();
@@ -4799,7 +5215,9 @@ async function bootstrap(): Promise<void> {
         `.step-float-card[data-step-id="${CSS.escape(st.id)}"]`,
       );
       if (!el) continue;
-      applyMethodCardTheme(el, st);
+      if (!skipThemeApply) {
+        applyMethodCardTheme(el, st);
+      }
 
       if (!getAppSettings().showBranchLinks || st.linkDetached || st.fullscreen || !st.sourceBlockId) {
         continue;
@@ -5139,9 +5557,12 @@ async function bootstrap(): Promise<void> {
             <button class="card-menu-btn" data-step-close="1" type="button" title="Tutup">×</button>
           </div>
         </div>
-        <div class="explain-drawer" data-explain-drawer="1" hidden></div>
-        ${st.bodyHtml}
+        <div class="step-scroll-body">
+          <div class="explain-drawer" data-explain-drawer="1" hidden></div>
+          ${st.bodyHtml}
+        </div>
       `;
+      syncSolverSkinSlots(el, classifySolverSkinKey(st.title, st.summaryText).key);
 
       const stepColorBtn = el.querySelector<HTMLButtonElement>("[data-step-color]");
       if (stepColorBtn) {
@@ -5252,6 +5673,8 @@ async function bootstrap(): Promise<void> {
       let startY = 0;
       let origSx = initSx;
       let origSy = initSy;
+      let dragZ = 1;
+      let dragInVectorZoom = false;
       let moving = false;
 
       el.addEventListener("pointerdown", () => {
@@ -5275,21 +5698,35 @@ async function bootstrap(): Promise<void> {
         startY = pe.clientY;
         origSx = Math.round(canvas.worldToScreenX(st.x));
         origSy = Math.round(canvas.worldToScreenY(st.y));
+        dragZ = getCardZoom();
+        dragInVectorZoom = el.classList.contains("is-vector-zoom") && dragZ > 1.001;
         moving = true;
+        document.body.classList.add("is-card-dragging");
         el.classList.add("dragging");
       });
       headEl.addEventListener("pointermove", (pe) => {
         if (!moving || st.fullscreen) return;
-        const nsx = origSx + (pe.clientX - startX);
-        const nsy = origSy + (pe.clientY - startY);
-        positionWorldCard(el, nsx, nsy, getCardZoom());
+        const dx = pe.clientX - startX;
+        const dy = pe.clientY - startY;
+        const nsx = origSx + dx;
+        const nsy = origSy + dy;
+        if (dragInVectorZoom) {
+          // Pertahankan CSS zoom saat drag di z > 1 dan geser lewat GPU delta agar tetap tajam tanpa jejak 1 frame.
+          el.style.transform = `translate3d(${(dx / dragZ).toFixed(2)}px, ${(dy / dragZ).toFixed(2)}px, 0)`;
+        } else {
+          positionWorldCard(el, nsx, nsy, dragZ, true);
+        }
         st.x = canvas.screenToWorldX(nsx);
         st.y = canvas.screenToWorldY(nsy);
-        syncStepCardThemesAndBranches({ kind: "step", id: st.id, sx: nsx, sy: nsy });
+        syncStepCardThemesAndBranches({ kind: "step", id: st.id, sx: nsx, sy: nsy }, true);
       });
       const stopStepDrag = () => {
+        if (!moving) return;
         moving = false;
+        dragInVectorZoom = false;
         el.classList.remove("dragging");
+        document.body.classList.remove("is-card-dragging");
+        positionWorldCard(el, canvas.worldToScreenX(st.x), canvas.worldToScreenY(st.y), getCardZoom(), false);
         syncStepCardThemesAndBranches();
       };
       headEl.addEventListener("pointerup", stopStepDrag);
@@ -5340,7 +5777,8 @@ async function bootstrap(): Promise<void> {
       if (!block.on_board) continue;
       seenIds.add(block.id);
       const ev = snap.evaluations[block.id];
-      const shape = classifyCardShape(block, ev);
+      const classifiedSkin = classifyCardSkinKey(block, ev);
+      const shape = classifiedSkin.parentShape;
       const prevShape = prevCardShapeMap.get(block.id);
       const didEvolve = prevShape !== undefined && prevShape !== shape;
       prevCardShapeMap.set(block.id, shape);
@@ -5551,8 +5989,9 @@ async function bootstrap(): Promise<void> {
         curSx = origSx + dx;
         curSy = origSy + dy;
         const z = getCardZoom();
-        positionWorldCard(card, curSx, curSy, z);
-        syncStepCardThemesAndBranches({ kind: "block", id: block.id, sx: curSx, sy: curSy });
+        document.body.classList.add("is-card-dragging");
+        positionWorldCard(card, curSx, curSy, z, true);
+        syncStepCardThemesAndBranches({ kind: "block", id: block.id, sx: curSx, sy: curSy }, true);
 
         const stageRect = stage.getBoundingClientRect();
         const draggedBox = {
@@ -5580,6 +6019,7 @@ async function bootstrap(): Promise<void> {
           longPressTimer = null;
         }
         card.classList.remove("dragging");
+        document.body.classList.remove("is-card-dragging");
 
         const targetCard = currentTarget;
         currentTarget = null;
@@ -5604,6 +6044,7 @@ async function bootstrap(): Promise<void> {
       card.addEventListener("pointerup", (pe) => void finishCardDrag(pe));
       card.addEventListener("pointercancel", (pe) => void finishCardDrag(pe));
 
+      syncCardSkinSlots(card, classifiedSkin.key, getAppSettings().skinCardPlacement);
       spatialLayer.appendChild(card);
     }
     for (const id of Array.from(prevCardShapeMap.keys())) {
@@ -6271,6 +6712,7 @@ async function bootstrap(): Promise<void> {
       dropScalarToBoard,
       isDarkTheme: () => currentTheme === "dark",
     });
+    syncWidgetSkinSlots(el, kind);
 
     el.addEventListener("pointerdown", () => {
       if (!w.fullscreen) bringCardToFront(w.id);
@@ -6316,12 +6758,14 @@ async function bootstrap(): Promise<void> {
       scheduleSessionSave();
     });
 
-    // Smooth drag strictly via header bar (body stays free for interactive chart taps & inputs)
+    // Drag lewat header saja agar isi widget tetap responsif untuk sentuhan grafik dan input
     const headEl = el.querySelector<HTMLElement>(".step-float-head")!;
     let startX = 0;
     let startY = 0;
     let origSx = 0;
     let origSy = 0;
+    let dragZ = 1;
+    let dragInVectorZoom = false;
     let moving = false;
 
     headEl.addEventListener("pointerdown", (pe) => {
@@ -6338,22 +6782,35 @@ async function bootstrap(): Promise<void> {
       startY = pe.clientY;
       origSx = Math.round(canvas.worldToScreenX(w.x));
       origSy = Math.round(canvas.worldToScreenY(w.y));
+      dragZ = getCardZoom();
+      dragInVectorZoom = el.classList.contains("is-vector-zoom") && dragZ > 1.001;
       moving = true;
+      document.body.classList.add("is-card-dragging");
       el.classList.add("dragging");
     });
     headEl.addEventListener("pointermove", (pe) => {
       if (!moving || w.fullscreen) return;
-      const nsx = origSx + (pe.clientX - startX);
-      const nsy = origSy + (pe.clientY - startY);
-      positionWorldCard(el, nsx, nsy, getCardZoom());
+      const dx = pe.clientX - startX;
+      const dy = pe.clientY - startY;
+      const nsx = origSx + dx;
+      const nsy = origSy + dy;
+      if (dragInVectorZoom) {
+        // Pertahankan CSS zoom di z > 1 dan geser lewat GPU delta agar widget tetap tajam dan bebas bayangan 1 frame.
+        el.style.transform = `translate3d(${(dx / dragZ).toFixed(2)}px, ${(dy / dragZ).toFixed(2)}px, 0)`;
+      } else {
+        positionWorldCard(el, nsx, nsy, dragZ, true);
+      }
       w.x = canvas.screenToWorldX(nsx);
       w.y = canvas.screenToWorldY(nsy);
-      syncStepCardThemesAndBranches({ kind: "widget", id: w.id, sx: nsx, sy: nsy });
+      syncStepCardThemesAndBranches({ kind: "widget", id: w.id, sx: nsx, sy: nsy }, true);
     });
     const stopDrag = () => {
       if (moving) {
         moving = false;
+        dragInVectorZoom = false;
         el.classList.remove("dragging");
+        document.body.classList.remove("is-card-dragging");
+        positionWorldCard(el, canvas.worldToScreenX(w.x), canvas.worldToScreenY(w.y), getCardZoom(), false);
         syncStepCardThemesAndBranches();
         scheduleSessionSave();
       }

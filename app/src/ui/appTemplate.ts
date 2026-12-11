@@ -9,12 +9,16 @@ import {
   ICON_PASTE,
   ICON_REDO,
   ICON_SAVE,
+  ICON_TOPBAR_HIDE,
   ICON_UNDO,
 } from "./icons";
 
 export function appTemplate(): string {
   return `
   <div class="shell">
+    <div id="topbar-reveal-zone" class="topbar-reveal-zone">
+      <button id="btn-topbar-reveal" class="topbar-reveal-pill" type="button" title="Tampilkan bilah atas dan tab papan">▾ Mathra</button>
+    </div>
     <header class="topbar">
       <div class="brand">
         <img src="/mathra-icon.jpg" alt="Mathra" />
@@ -35,7 +39,8 @@ export function appTemplate(): string {
         <button id="btn-theme" class="icon-btn is-icon-only" data-tip="Ganti tema terang / gelap" aria-label="Ganti tema">${ICON_MOON}</button>
         <button id="btn-export" class="icon-btn is-icon-only" data-tip="Simpan / muat (.mathra)" aria-label="Simpan atau muat">${ICON_SAVE}</button>
         <button id="btn-settings" class="icon-btn is-icon-only" data-tip="Pengaturan" aria-label="Pengaturan">${ICON_GEAR}</button>
-        <button id="btn-about" class="icon-btn is-icon-only" data-tip="Tentang Mathra" data-tip-align="right" aria-label="Tentang Mathra">${ICON_INFO}</button>
+        <button id="btn-about" class="icon-btn is-icon-only" data-tip="Tentang Mathra" aria-label="Tentang Mathra">${ICON_INFO}</button>
+        <button id="btn-topbar-fold" class="icon-btn is-icon-only" data-tip="Sembunyikan bilah atas otomatis" data-tip-align="right" aria-label="Sembunyikan bilah atas">${ICON_TOPBAR_HIDE}</button>
       </div>
     </header>
 
@@ -323,14 +328,18 @@ export function appTemplate(): string {
           </div>
 
           <div id="board-camera-dock" class="board-camera-dock">
-            <button id="btn-pen-toggle" class="btn-subtle" type="button" data-tip="Coret bebas / stabilo di papan">Pena</button>
-            <button id="btn-board-bg" class="btn-subtle is-on" type="button" data-tip="Ganti latar grid atau polos">Grid</button>
-            <button id="btn-board-tidy" class="btn-subtle" type="button" data-tip="Rapikan susunan kartu (Shift+R)">Rapikan</button>
-            <button id="btn-board-fit" class="btn-subtle" type="button" data-tip="Pas-kan semua kartu ke layar (Shift+1)">Pas-kan</button>
-            <div class="zoom-stepper" role="group" aria-label="Kontrol zoom">
-              <button id="btn-zoom-out" class="btn-subtle zoom-step-btn" type="button" data-tip="Perkecil">−</button>
-              <button id="btn-reset-view" class="btn-subtle zoom-pct-btn" type="button" data-tip="Klik untuk 100% / tengah (Shift+0)" data-tip-align="right">100%</button>
-              <button id="btn-zoom-in" class="btn-subtle zoom-step-btn" type="button" data-tip="Perbesar">+</button>
+            <button id="btn-camera-reveal" class="camera-reveal-pill" type="button" data-tip="Tampilkan kontrol kanvas" data-tip-align="right" aria-label="Tampilkan kontrol kanvas" aria-expanded="false"><span id="camera-reveal-pct">100%</span> ▴</button>
+            <div class="camera-dock-controls">
+              <button id="btn-pen-toggle" class="btn-subtle" type="button" data-tip="Coret bebas / stabilo di papan">Pena</button>
+              <button id="btn-board-bg" class="btn-subtle is-on" type="button" data-tip="Ganti latar: Orbital, Blueprint, Sektor, Grid, Polos">Orbital</button>
+              <button id="btn-board-tidy" class="btn-subtle" type="button" data-tip="Rapikan susunan kartu (Shift+R)">Rapikan</button>
+              <button id="btn-board-fit" class="btn-subtle" type="button" data-tip="Pas-kan semua kartu ke layar (Shift+1)">Pas-kan</button>
+              <div class="zoom-stepper" role="group" aria-label="Kontrol zoom">
+                <button id="btn-zoom-out" class="btn-subtle zoom-step-btn" type="button" data-tip="Perkecil">−</button>
+                <button id="btn-reset-view" class="btn-subtle zoom-pct-btn" type="button" data-tip="Klik untuk 100% / tengah (Shift+0)">100%</button>
+                <button id="btn-zoom-in" class="btn-subtle zoom-step-btn" type="button" data-tip="Perbesar">+</button>
+              </div>
+              <button id="btn-camera-fold" class="btn-subtle camera-fold-btn" type="button" data-tip="Lipat kontrol kanvas" data-tip-align="right" aria-label="Lipat kontrol kanvas">›</button>
             </div>
           </div>
 

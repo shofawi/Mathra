@@ -1,5 +1,6 @@
-// Pengaturan tampilan dan pemutar langkah Mathra yang disimpan di penyimpanan lokal.
+// Pengaturan tampilan, pemutar langkah, dan dekorasi skin Mathra di penyimpanan lokal.
 import type { BoardTintPreset } from "../boardTheme";
+import type { CardCraftPlacement, SkinMotionMode } from "../skins/types";
 
 export type StepOpenMode = "manual" | "auto" | "all";
 export type StepSpeedKey = "slow" | "normal" | "fast";
@@ -10,10 +11,14 @@ export interface MathraSettings {
   autoScrollStep: boolean;
   showHints: boolean;
   autoHideBoardTools: boolean;
+  autoHideTopbar: boolean;
+  autoHideCameraDock: boolean;
   boardTint: BoardTintPreset;
   boardCustomHex: string;
   smoothLighting: boolean;
   showBranchLinks: boolean;
+  skinMotion: SkinMotionMode;
+  skinCardPlacement: CardCraftPlacement;
 }
 
 export const DEFAULT_SETTINGS: MathraSettings = {
@@ -22,10 +27,14 @@ export const DEFAULT_SETTINGS: MathraSettings = {
   autoScrollStep: true,
   showHints: true,
   autoHideBoardTools: false,
+  autoHideTopbar: false,
+  autoHideCameraDock: false,
   boardTint: "neutral",
   boardCustomHex: "#f472b6",
   smoothLighting: true,
   showBranchLinks: true,
+  skinMotion: "live",
+  skinCardPlacement: "top-left",
 };
 
 export const STEP_SPEED_MS: Record<StepSpeedKey, number> = {
@@ -66,6 +75,14 @@ export function loadMathraSettings(): MathraSettings {
         typeof parsed.autoHideBoardTools === "boolean"
           ? parsed.autoHideBoardTools
           : DEFAULT_SETTINGS.autoHideBoardTools,
+      autoHideTopbar:
+        typeof parsed.autoHideTopbar === "boolean"
+          ? parsed.autoHideTopbar
+          : DEFAULT_SETTINGS.autoHideTopbar,
+      autoHideCameraDock:
+        typeof parsed.autoHideCameraDock === "boolean"
+          ? parsed.autoHideCameraDock
+          : DEFAULT_SETTINGS.autoHideCameraDock,
       boardTint:
         parsed.boardTint === "neutral" ||
         parsed.boardTint === "sakura" ||
@@ -88,6 +105,19 @@ export function loadMathraSettings(): MathraSettings {
         typeof parsed.showBranchLinks === "boolean"
           ? parsed.showBranchLinks
           : DEFAULT_SETTINGS.showBranchLinks,
+      skinMotion:
+        parsed.skinMotion === "live" ||
+        parsed.skinMotion === "static" ||
+        parsed.skinMotion === "off"
+          ? parsed.skinMotion
+          : DEFAULT_SETTINGS.skinMotion,
+      skinCardPlacement:
+        parsed.skinCardPlacement === "top-left" ||
+        parsed.skinCardPlacement === "left" ||
+        parsed.skinCardPlacement === "right" ||
+        parsed.skinCardPlacement === "bottom"
+          ? parsed.skinCardPlacement
+          : DEFAULT_SETTINGS.skinCardPlacement,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

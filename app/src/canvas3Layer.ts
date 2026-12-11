@@ -1,3 +1,7 @@
+import {
+  type BoardBackgroundStyle,
+  drawBoardBackdrop,
+} from "./boardBackdrop";
 import { type BoardCanvasPalette } from "./boardTheme";
 import {
   type BatchedCurvesBinary,
@@ -8,8 +12,8 @@ import {
   sampleCurvesBinary,
 } from "./bridge";
 
+export type { BoardBackgroundStyle };
 export type CanvasTheme = "light" | "dark";
-export type BoardBackgroundStyle = "dots" | "grid";
 export type BoardDrawMode = "off" | "pen" | "highlighter" | "eraser";
 
 export interface BoardStroke {
@@ -61,7 +65,7 @@ export interface TraceMarker {
 export interface CanvasCallbacks {
   boardOnly?: boolean;
   onGeometryHud?: (hud: GeometryHudDto, a: DragPoint, b: DragPoint) => void;
-  onViewportTransform?: () => void;
+  onViewportTransform?: (isInteractive?: boolean) => void;
   onStrokesChange?: () => void;
 }
 
@@ -100,7 +104,7 @@ export class MathraCanvas3Layer {
   private activeTrace: TraceMarker | null = null;
   private showCartesian = true;
   private boardOnly = false;
-  private boardBg: BoardBackgroundStyle = "grid";
+  private boardBg: BoardBackgroundStyle = "orbital";
   private boardPalette: BoardCanvasPalette | null = null;
   private theme: CanvasTheme = "light";
   private snapToHalf = true;
@@ -128,6 +132,11 @@ export class MathraCanvas3Layer {
   // Multi-touch & pointer drag tracking.
   private activePointers = new Map<number, { x: number; y: number }>();
   private draggingPoint: DragPoint | null = null;
+  private wheelRafId: number | null = null;
+  private pendingWheelFactor = 1;
+  private pendingWheelX = 0;
+  private pendingWheelY = 0;
+  private layer2DrawnInFrame = false;
   private isTracing = false;
   private isPanning = false;
   private pointerMoved = false;
@@ -218,6 +227,7 @@ export class MathraCanvas3Layer {
     this.branchLinks = links;
     if (this.boardOnly) {
       this.drawLayer2Strokes();
+      this.layer2DrawnInFrame = true;
     }
   }
 
@@ -329,15 +339,27 @@ export class MathraCanvas3Layer {
     this.scheduleViewportSync();
   }
 
-  public zoomBy(factor: number, cx = this.width * 0.5, cy = this.height * 0.5): void {
+  public zoomBy(
+    factor: number,
+    cx = this.width * 0.5,
+    cy = this.height * 0.5,
+    isInteractive = false,
+  ): void {
     const worldX = this.screenToWorldX(cx);
     const worldY = this.screenToWorldY(cy);
     this.scale = Math.max(8, Math.min(480, this.scale * factor));
     this.originX = cx - worldX * this.scale;
     this.originY = cy + worldY * this.scale;
-    this.callbacks.onViewportTransform?.();
+    this.layer2DrawnInFrame = false;
+    this.callbacks.onViewportTransform?.(isInteractive);
     this.drawLayer1Grid();
-    if (!this.boardOnly && this.showCartesian) {
+    if (this.boardOnly) {
+      if (!this.layer2DrawnInFrame) {
+        this.drawLayer2Strokes();
+      }
+      return;
+    }
+    if (this.showCartesian) {
       this.drawLayer2Curves(this.latestVisibleCurves);
       this.drawLayer3Active();
     }
@@ -585,11 +607,14 @@ export class MathraCanvas3Layer {
       } else if (this.isPanning) {
         this.originX = this.panOriginX + (pt.x - this.panStartX);
         this.originY = this.panOriginY + (pt.y - this.panStartY);
-        // Immediately keep world-anchored cards & dot-grid in locked 60fps phase!
-        this.callbacks.onViewportTransform?.();
+        // Jaga posisi kartu dan grid tetap sinkron tanpa menggambar ulang Layer 2 dua kali.
+        this.layer2DrawnInFrame = false;
+        this.callbacks.onViewportTransform?.(true);
         this.drawLayer1Grid();
         if (this.boardOnly) {
-          this.drawLayer2Strokes();
+          if (!this.layer2DrawnInFrame) {
+            this.drawLayer2Strokes();
+          }
         } else if (this.showCartesian) {
           this.drawLayer2Curves(this.latestVisibleCurves);
           this.drawLayer3Active();
@@ -642,7 +667,21 @@ export class MathraCanvas3Layer {
         e.preventDefault();
         const pt = this.localPoint(e);
         const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-        this.zoomBy(factor, pt.x, pt.y);
+        this.pendingWheelFactor *= factor;
+        this.pendingWheelX = pt.x;
+        this.pendingWheelY = pt.y;
+        if (this.wheelRafId === null) {
+          this.wheelRafId = requestAnimationFrame(() => {
+            this.wheelRafId = null;
+            const f = this.pendingWheelFactor;
+            const cx = this.pendingWheelX;
+            const cy = this.pendingWheelY;
+            this.pendingWheelFactor = 1;
+            if (Math.abs(f - 1) > 1e-6) {
+              this.zoomBy(f, cx, cy, true);
+            }
+          });
+        }
       },
       { passive: false },
     );
@@ -857,57 +896,17 @@ export class MathraCanvas3Layer {
     }
 
     if (this.boardOnly) {
-      const step = Math.max(20, Math.min(64, this.scale * 0.5));
-      const startX = ((this.originX % step) + step) % step;
-      const startY = ((this.originY % step) + step) % step;
-      if (this.boardBg === "dots") {
-        ctx.fillStyle = pal
-          ? pal.dotColor
-          : isDark
-            ? "rgba(139, 163, 214, 0.26)"
-            : "rgba(25, 34, 78, 0.30)";
-        const dotSize = isDark ? 1.7 : 2.0;
-        for (let x = startX; x < this.width; x += step) {
-          for (let y = startY; y < this.height; y += step) {
-            ctx.fillRect(x, y, dotSize, dotSize);
-          }
-        }
-      } else {
-        // Crisp notebook square grid locked to world space (no X-Y axis clutter).
-        ctx.strokeStyle = pal ? pal.gridMinor : isDark ? "#1B234A" : "#D4DFEE";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let x = startX; x < this.width; x += step) {
-          const sx = Math.floor(x) + 0.5;
-          ctx.moveTo(sx, 0);
-          ctx.lineTo(sx, this.height);
-        }
-        for (let y = startY; y < this.height; y += step) {
-          const sy = Math.floor(y) + 0.5;
-          ctx.moveTo(0, sy);
-          ctx.lineTo(this.width, sy);
-        }
-        ctx.stroke();
-
-        // Subtle major grid line every 4 cells for spatial orientation.
-        const majorStep = step * 4;
-        const mStartX = ((this.originX % majorStep) + majorStep) % majorStep;
-        const mStartY = ((this.originY % majorStep) + majorStep) % majorStep;
-        ctx.strokeStyle = pal ? pal.gridMajor : isDark ? "#1e2750" : "#C6D3E6";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let x = mStartX; x < this.width; x += majorStep) {
-          const sx = Math.floor(x) + 0.5;
-          ctx.moveTo(sx, 0);
-          ctx.lineTo(sx, this.height);
-        }
-        for (let y = mStartY; y < this.height; y += majorStep) {
-          const sy = Math.floor(y) + 0.5;
-          ctx.moveTo(0, sy);
-          ctx.lineTo(this.width, sy);
-        }
-        ctx.stroke();
-      }
+      drawBoardBackdrop({
+        ctx,
+        width: this.width,
+        height: this.height,
+        originX: this.originX,
+        originY: this.originY,
+        scale: this.scale,
+        isDark,
+        style: this.boardBg,
+        palette: pal,
+      });
       return;
     }
 

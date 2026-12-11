@@ -99,9 +99,143 @@ body,
 }
 
 .shell {
+  --topbar-h: 54px;
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
+}
+
+/* Bilah atas dan tab papan sembunyi otomatis agar ruang kanvas lebih lega */
+.topbar-reveal-zone {
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(8px + env(safe-area-inset-top, 0px));
+  z-index: 65;
+  pointer-events: auto;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.topbar-reveal-pill {
+  pointer-events: auto;
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  border-top: none;
+  background: rgba(23, 23, 64, 0.88);
+  color: #e2f2ff;
+  font: 600 11px/1 var(--font-sans);
+  padding: 4px 12px 5px;
+  border-radius: 0 0 10px 10px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(10, 14, 34, 0.28);
+  opacity: 0.76;
+  transition: opacity 150ms ease, background 150ms ease, border-color 150ms ease;
+}
+
+.topbar-reveal-pill:hover,
+.topbar-reveal-pill:focus-visible {
+  opacity: 1;
+  background: #171740;
+  border-color: var(--vector-cyan);
+  outline: none;
+}
+
+.shell.is-topbar-autohide:not(.is-topbar-peek):not(.is-clean-ss) .topbar-reveal-zone {
+  display: flex;
+}
+
+.shell.is-topbar-autohide .topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  transform: translateY(calc(-100% - 4px));
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+}
+
+.shell.is-topbar-autohide.is-topbar-peek .topbar {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+  box-shadow: 0 10px 28px rgba(8, 12, 30, 0.36);
+}
+
+.shell.is-topbar-autohide .board-sheet-bar {
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  transform: translateY(calc(-100% - 18px - env(safe-area-inset-top, 0px)));
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+}
+
+.shell.is-topbar-autohide.is-topbar-peek .board-sheet-bar {
+  transform: translateY(var(--topbar-h));
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.shell.is-topbar-autohide .canvas-controls-dock {
+  top: calc(10px + env(safe-area-inset-top, 0px));
+}
+
+.shell.is-topbar-autohide .board-hint {
+  top: calc(12px + env(safe-area-inset-top, 0px));
+}
+
+.shell.is-topbar-autohide .toolbar-drawer {
+  top: calc(56px + env(safe-area-inset-top, 0px));
+  max-height: calc(100% - 80px - env(safe-area-inset-top, 0px));
+}
+
+.shell.is-topbar-autohide .keypad-sidebar {
+  padding-top: calc(12px + env(safe-area-inset-top, 0px));
+}
+
+.shell.is-topbar-autohide .graph-panel-pill,
+.shell.is-topbar-autohide .graph-sidebar {
+  top: calc(10px + env(safe-area-inset-top, 0px));
+}
+
+.shell.is-topbar-autohide .graph-controls-bar {
+  top: calc(10px + env(safe-area-inset-top, 0px));
+}
+
+.shell.is-topbar-autohide .canvas-controls-dock,
+.shell.is-topbar-autohide .board-hint,
+.shell.is-topbar-autohide .toolbar-drawer,
+.shell.is-topbar-autohide .graph-panel-pill,
+.shell.is-topbar-autohide .graph-controls-bar {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shell.is-topbar-autohide.is-topbar-peek .canvas-controls-dock,
+.shell.is-topbar-autohide.is-topbar-peek .board-hint,
+.shell.is-topbar-autohide.is-topbar-peek .toolbar-drawer,
+.shell.is-topbar-autohide.is-topbar-peek .graph-panel-pill,
+.shell.is-topbar-autohide.is-topbar-peek .graph-controls-bar {
+  transform: translateY(var(--topbar-h));
+}
+
+body.is-topbar-autohide-on .step-float-card.is-fullscreen {
+  top: calc(10px + env(safe-area-inset-top, 0px));
+}
+
+@media (hover: none) {
+  .topbar-reveal-zone {
+    pointer-events: none;
+  }
+
+  .topbar-reveal-pill {
+    opacity: 0.9;
+    padding: 5px 14px 6px;
+  }
 }
 
 /* Top Drafting Instrument Bar */
@@ -110,7 +244,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 54px;
+  min-height: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
   padding: env(safe-area-inset-top, 0px) 14px 0;
   background: #171740;
   color: #ffffff;
@@ -1258,8 +1392,7 @@ math-field::part(virtual-keyboard-toggle) {
   top: 0;
   left: 0;
   transform-origin: 0 0;
-  backface-visibility: hidden;
-  will-change: transform;
+  overflow: visible;
   min-width: 178px;
   max-width: 340px;
   background: var(--surface-elevated);
@@ -1508,8 +1641,6 @@ math-field::part(virtual-keyboard-toggle) {
   top: 0;
   left: 0;
   transform-origin: 0 0;
-  backface-visibility: hidden;
-  will-change: transform;
   background: var(--surface-elevated);
   border: 1.5px solid var(--accent-border);
   border-radius: 11px;
@@ -2141,7 +2272,7 @@ math-field::part(virtual-keyboard-toggle) {
 /* Right-Click / Long-Press Context Menu */
 .context-menu {
   position: fixed;
-  z-index: 130;
+  z-index: 260;
   min-width: 176px;
   max-width: 224px;
   max-height: 76vh;
@@ -3603,9 +3734,9 @@ math-field::part(virtual-keyboard-toggle) {
   padding: 5px;
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: var(--surface-elevated);
+  background: var(--surface);
   box-shadow: var(--shadow-menu);
-  z-index: 95;
+  z-index: 270;
 }
 
 .ctx-submenu.flip-left {
@@ -3617,7 +3748,6 @@ math-field::part(virtual-keyboard-toggle) {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  animation: ivSlideIn 0.15s ease both;
 }
 
 @media (max-width: 640px) {
@@ -5775,14 +5905,22 @@ math-field::part(virtual-keyboard-toggle) {
     right: 8px;
     max-width: calc(100vw - 16px);
   }
+
+  .shell.is-topbar-autohide .graph-controls-bar {
+    top: calc(52px + env(safe-area-inset-top, 0px));
+  }
 }
 
 /* Mobile & narrow viewport adaptation (Android phones 360px–430px & tablets) */
 @media (max-width: 720px) {
+  .shell {
+    --topbar-h: 48px;
+  }
+
   .topbar {
     padding: env(safe-area-inset-top, 0px) 6px 0;
     gap: 4px;
-    min-height: 48px;
+    min-height: calc(var(--topbar-h) + env(safe-area-inset-top, 0px));
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -6166,12 +6304,25 @@ math-field::part(virtual-keyboard-toggle) {
   margin: 0 auto 10px;
 }
 
-/* Interactive Statistik Widget Cards pinned directly on Papan */
+/* Kartu widget interaktif di papan; gulir ditaruh di .widget-body agar judul dan 4 slot skin luar tetap utuh */
 .board-widget-card {
   width: 390px;
   max-width: min(440px, calc(100vw - 20px));
-  max-height: 74vh;
   transition: box-shadow 150ms ease, border-color 150ms ease;
+}
+
+.board-widget-card:not(.is-fullscreen) {
+  display: flex;
+  flex-direction: column;
+  max-height: none;
+  overflow: visible !important;
+}
+
+.board-widget-card:not(.is-fullscreen) > .widget-body {
+  max-height: 76vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
 }
 
 .board-widget-card.dragging {
@@ -6195,6 +6346,10 @@ math-field::part(virtual-keyboard-toggle) {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.widget-body > * {
+  flex-shrink: 0;
 }
 
 .widget-editor {
@@ -6479,27 +6634,36 @@ math-field::part(virtual-keyboard-toggle) {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 7px 9px;
+  padding: 8px 9px 9px;
   border-radius: 9px;
   background: var(--paper);
   border: 1px solid var(--line);
   min-width: 0;
+  overflow: visible;
 }
 
 .solid3d-metric-lbl {
-  font: 600 10.5px/1.2 var(--font-sans);
+  font: 600 10.5px/1.25 var(--font-sans);
   color: var(--ink-muted);
 }
 
 .solid3d-metric-val {
-  font: 700 13.5px/1.25 var(--font-mono);
+  font: 700 13.5px/1.35 var(--font-mono);
   color: var(--ink-indigo);
   overflow-x: auto;
+  scrollbar-width: none;
+  padding: 1px 0 2px;
+}
+
+.solid3d-metric-val::-webkit-scrollbar {
+  display: none;
 }
 
 .solid3d-metric-sub {
-  font: 600 10.5px/1.25 var(--font-mono);
+  font: 600 10.5px/1.38 var(--font-mono);
   color: var(--emerald);
+  overflow-wrap: break-word;
+  padding-bottom: 1px;
 }
 
 @media (max-width: 520px) {
@@ -6888,6 +7052,7 @@ math-field::part(virtual-keyboard-toggle) {
 }
 
 .shell.is-clean-ss .topbar,
+.shell.is-clean-ss .topbar-reveal-zone,
 .shell.is-clean-ss .board-sheet-bar,
 .shell.is-clean-ss .canvas-controls-dock,
 .shell.is-clean-ss .board-camera-dock,
@@ -7017,6 +7182,12 @@ math-field::part(virtual-keyboard-toggle) {
   z-index: 18;
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
+}
+
+.camera-dock-controls {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
   padding: 5px 6px;
   border-radius: 12px;
@@ -7024,6 +7195,64 @@ math-field::part(virtual-keyboard-toggle) {
   backdrop-filter: blur(10px);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-card);
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.camera-reveal-pill {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-border);
+  background: var(--surface-glass);
+  backdrop-filter: blur(10px);
+  color: var(--ink-indigo);
+  font: 700 12px/1 var(--font-mono);
+  cursor: pointer;
+  box-shadow: var(--shadow-card);
+  transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.camera-reveal-pill:hover,
+.camera-reveal-pill:focus-visible {
+  border-color: var(--vector-cyan);
+  background: var(--surface-elevated);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25), var(--shadow-card);
+}
+
+.camera-fold-btn {
+  min-width: 26px;
+  padding: 4px 7px !important;
+  font-weight: 700;
+}
+
+.board-camera-dock.is-autohide .camera-reveal-pill {
+  display: inline-flex;
+}
+
+.board-camera-dock.is-autohide .camera-dock-controls {
+  display: none;
+}
+
+.board-camera-dock.is-autohide.is-peek .camera-reveal-pill {
+  display: none;
+}
+
+.board-camera-dock.is-autohide.is-peek .camera-dock-controls {
+  display: inline-flex;
+}
+
+@media (hover: hover) {
+  .board-camera-dock.is-autohide:hover .camera-reveal-pill {
+    display: none;
+  }
+
+  .board-camera-dock.is-autohide:hover .camera-dock-controls {
+    display: inline-flex;
+  }
 }
 
 .board-camera-dock .btn-subtle {
@@ -7066,12 +7295,29 @@ math-field::part(virtual-keyboard-toggle) {
 
 @media (max-width: 720px) {
   .board-camera-dock {
+    right: 10px;
+    left: auto;
+    max-width: calc(100vw - 20px);
+  }
+
+  .board-camera-dock:not(.is-autohide),
+  .board-camera-dock.is-autohide.is-peek {
     left: 10px;
     right: 10px;
+    justify-content: center;
+  }
+
+  .board-camera-dock .camera-dock-controls {
     justify-content: center;
     flex-wrap: wrap;
     gap: 4px;
     padding: 4px 6px;
+    max-width: calc(100vw - 20px);
+  }
+
+  .camera-reveal-pill {
+    min-height: 36px;
+    padding: 6px 13px;
   }
 
   .board-camera-dock .btn-subtle {
@@ -7644,6 +7890,10 @@ math-field::part(virtual-keyboard-toggle) {
     left: 8px;
   }
 
+  .shell.is-topbar-autohide .board-sheet-bar {
+    top: calc(8px + env(safe-area-inset-top, 0px));
+  }
+
   .pen-toolbar {
     left: 10px;
     right: 10px;
@@ -7672,6 +7922,7 @@ math-field::part(virtual-keyboard-toggle) {
   width: 100%;
   display: flex;
   justify-content: center;
+  flex-shrink: 0;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -7680,6 +7931,7 @@ math-field::part(virtual-keyboard-toggle) {
 .plane2d-svg {
   width: 100%;
   max-width: 390px;
+  aspect-ratio: 360 / 250;
   height: auto;
   display: block;
 }
@@ -8954,3 +9206,220 @@ html[data-theme="dark"] .save-status.is-ok {
     flex-direction: column;
   }
 }
+
+
+/* ==========================================================================
+   Sistem Skin Slot Luar 2 Lapis (18 Pesawat Kartu + 10 Tema Widget)
+   Semua slot memakai pointer-events: none agar tidak mengganggu drag & klik.
+   ========================================================================== */
+
+.settings-skin-io {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.board-widget-card {
+  overflow: visible;
+}
+
+.skin-slot {
+  position: absolute;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.84;
+  transition: opacity 200ms ease, color 160ms ease;
+}
+
+.skin-slot svg {
+  display: block;
+  overflow: visible;
+}
+
+/* Warna pesawat kartu otomatis mengikuti warna kustom / bentuk kartu (tanpa drop-shadow agar bebas ghost trail WebKitGTK) */
+.board-card > .skin-card-craft {
+  color: var(--card-custom-accent, var(--vector-cyan));
+}
+
+.board-card.shape-atom > .skin-card-craft {
+  color: var(--card-custom-accent, #f59e0b);
+}
+
+.board-card.shape-equation > .skin-card-craft {
+  color: var(--card-custom-accent, #38bdf8);
+}
+
+.board-card.shape-system > .skin-card-craft {
+  color: var(--card-custom-accent, #a78bfa);
+}
+
+.board-card.shape-function > .skin-card-craft {
+  color: var(--card-custom-accent, #ec4899);
+}
+
+.board-card.shape-matrix > .skin-card-craft {
+  color: var(--card-custom-accent, #60a5fa);
+}
+
+.board-card.is-answer > .skin-card-craft {
+  color: var(--card-custom-accent, var(--emerald));
+}
+
+.board-card.is-note > .skin-card-craft {
+  color: var(--card-custom-accent, #d97706);
+}
+
+/* 4 pilihan posisi pesawat terpisah di luar tepi kartu */
+.skin-card-craft[data-placement="top-left"] {
+  left: 8px;
+  bottom: calc(100% + 4px);
+}
+
+.skin-card-craft[data-placement="left"] {
+  right: calc(100% + 9px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.skin-card-craft[data-placement="right"] {
+  left: calc(100% + 9px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.skin-card-craft[data-placement="bottom"] {
+  left: 50%;
+  top: calc(100% + 5px);
+  transform: translateX(-50%);
+}
+
+/* Lencana kelas kapal ringkas di tepi kanan atas kartu */
+.board-card > .skin-card-badge {
+  position: absolute;
+  top: -9px;
+  right: 10px;
+  pointer-events: none;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--card-custom-accent, var(--vector-cyan)) 55%, var(--line));
+  color: var(--card-custom-meta, var(--ink-indigo));
+  font: 800 8.5px/1.15 var(--font-mono);
+  letter-spacing: 0.05em;
+  box-shadow: 0 2px 8px rgba(10, 15, 36, 0.22);
+  transition: opacity 200ms ease;
+}
+
+/* Kartu langkah solver: gulir dipindah ke .step-scroll-body agar judul dan 4 slot pabrik luar tetap utuh */
+.step-float-card:not(.is-fullscreen) {
+  display: flex;
+  flex-direction: column;
+  max-height: none;
+  overflow: visible !important;
+}
+
+.step-float-card:not(.is-fullscreen) > .step-scroll-body {
+  max-height: 62vh;
+  overflow-y: auto;
+  overflow-x: auto;
+  padding-right: 2px;
+}
+
+.step-float-card.is-fullscreen > .step-scroll-body {
+  overflow: visible;
+  max-height: none;
+}
+
+/* 4 slot luar untuk widget (10 stasiun) dan kartu solver (16 pabrik) */
+.board-widget-card > .skin-slot {
+  color: var(--widget-neon-title, var(--vector-cyan));
+  opacity: 0.84;
+}
+
+.step-float-card:not(.board-widget-card) > .skin-slot {
+  color: var(--step-title-color, var(--vector-cyan));
+  opacity: 0.84;
+}
+
+.step-float-card > .skin-slot-top {
+  left: 16px;
+  right: 16px;
+  bottom: calc(100% - 1px);
+  height: 30px;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding-right: 12px;
+}
+
+.step-float-card > .skin-slot-bottom {
+  left: 16px;
+  right: 16px;
+  top: calc(100% - 1px);
+  height: 28px;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.step-float-card > .skin-slot-left {
+  top: 20px;
+  bottom: 20px;
+  right: calc(100% - 1px);
+  width: 24px;
+  justify-content: flex-end;
+}
+
+.step-float-card > .skin-slot-right {
+  top: 20px;
+  bottom: 20px;
+  left: calc(100% - 1px);
+  width: 26px;
+  justify-content: flex-start;
+}
+
+/* Sembunyikan slot luar saat layar penuh, zoom jauh (<55%), atau mode Polos */
+.step-float-card.is-fullscreen > .skin-slot,
+body.skin-motion-off .skin-slot,
+body.skin-motion-off .skin-card-badge,
+body.skin-lod-far .skin-slot,
+body.skin-lod-far .skin-card-badge {
+  opacity: 0;
+}
+
+/* Mode Statis, Reduced Motion, serta jeda animasi saat geser/zoom agar bebas jejak hantu WebKitGTK */
+body.skin-motion-static .skin-slot *,
+body.skin-motion-off .skin-slot *,
+body.is-viewport-interacting .skin-slot *,
+body.is-card-dragging .skin-slot *,
+.board-card.dragging > .skin-slot *,
+.step-float-card.dragging > .skin-slot * {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skin-slot * {
+    animation: none !important;
+  }
+}
+
+/* Animasi ambient halus GPU-only untuk slot SVG */
+@keyframes m-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes m-radar { 0%, 100% { transform: rotate(-20deg); } 50% { transform: rotate(20deg); } }
+@keyframes m-sway { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+@keyframes m-pulse { 0%, 100% { opacity: 0.40; } 50% { opacity: 1; } }
+@keyframes m-float { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-2.6px); } }
+@keyframes m-flow { from { stroke-dashoffset: 16; } to { stroke-dashoffset: 0; } }
+@keyframes m-liquid { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(1.6px); } }
+
+.skin-slot .m-spin { transform-box: fill-box; transform-origin: center; animation: m-spin 10s linear infinite; }
+.skin-slot .m-spin-slow { transform-box: fill-box; transform-origin: center; animation: m-spin 18s linear infinite; }
+.skin-slot .m-radar { transform-box: fill-box; transform-origin: 50% 85%; animation: m-radar 4.6s ease-in-out infinite; }
+.skin-slot .m-sway { transform-box: fill-box; transform-origin: left center; animation: m-sway 4.2s ease-in-out infinite; }
+.skin-slot .m-balance { transform-box: fill-box; transform-origin: center; animation: m-sway 4.8s ease-in-out infinite; }
+.skin-slot .m-pulse { animation: m-pulse 2.6s ease-in-out infinite; }
+.skin-slot .m-float { animation: m-float 3.4s ease-in-out infinite; }
+.skin-slot .m-flow { stroke-dasharray: 4 4; animation: m-flow 2.2s linear infinite; }
+.skin-slot .m-liquid { animation: m-liquid 3.2s ease-in-out infinite; }
