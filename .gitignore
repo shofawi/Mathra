@@ -12,6 +12,8 @@ app/src-tauri/gen/
 *.AppImage
 *.deb
 *.rpm
+*.exe
+*.msi
 *.keystore
 *.jks
 *.log
@@ -21,3 +23,4 @@ app/src-tauri/gen/
 .agents/
 AGENTS.md
 prototipe-update-experimental/
+/Release/
