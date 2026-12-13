@@ -25,8 +25,9 @@ export function appTemplate(): string {
         <span>Mathra</span>
       </div>
       <nav class="mode-tabs" role="tablist">
-        <button class="mode-tab active" data-tab="board">Papan</button>
-        <button class="mode-tab" data-tab="graph">Grafik</button>
+        <button class="mode-tab" data-tab="practice" type="button">Latihan</button>
+        <button class="mode-tab active" data-tab="board" type="button">Papan</button>
+        <button class="mode-tab" data-tab="graph" type="button">Grafik</button>
       </nav>
       <div class="top-actions">
         <button id="btn-undo" class="icon-btn is-icon-only" data-tip="Batalkan (Ctrl+Z)" aria-label="Batalkan" disabled>${ICON_UNDO}</button>
@@ -45,6 +46,59 @@ export function appTemplate(): string {
     </header>
 
     <main class="workspace">
+      <!-- MODE 0: SEKTOR LATIHAN (TATA LETAK ORBITAL & KAMERA 2-LAYER) -->
+      <section id="panel-practice" class="panel-view">
+        <div id="practice-stage" class="practice-stage">
+          <canvas id="practice-bg-canvas" class="practice-bg-canvas" aria-hidden="true"></canvas>
+          <div id="practice-cosmic-svg" class="practice-cosmic-svg" aria-hidden="true"></div>
+
+          <div class="practice-hud">
+            <div class="practice-hud-left">
+              <div class="practice-config-anchor">
+                <button id="btn-practice-config" class="practice-pill-btn" type="button" aria-expanded="false">
+                  <span>Sektor Latihan</span>
+                  <span class="practice-caret" aria-hidden="true">▾</span>
+                </button>
+                <div id="practice-config-popover" class="practice-config-popover" hidden></div>
+              </div>
+              <button id="btn-practice-scan" class="practice-pill-btn" type="button" title="Buat formasi soal baru di sektor ini">
+                <span class="practice-scan-icon" aria-hidden="true">↻</span>
+                <span>Pindai Sektor</span>
+              </button>
+              <button id="btn-practice-overview" class="practice-pill-btn practice-overview-btn" type="button" title="Kembali ke tampilan penuh peta orbit" hidden>
+                <span aria-hidden="true">←</span>
+                <span>Peta Orbit</span>
+              </button>
+            </div>
+            <div class="practice-hud-right">
+              <div id="practice-remedial-badge" class="practice-remedial-pill" hidden>
+                <span class="practice-remedial-dot" aria-hidden="true"></span>
+                <span>Mode Remedial</span>
+              </div>
+              <div id="practice-sector-progress" class="practice-progress-pill" aria-live="polite">
+                <span class="practice-progress-dot" aria-hidden="true"></span>
+                <span id="practice-progress-label">Sektor: 0/4</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="practice-sector-world" class="sector-world">
+            <div id="practice-orbit-layer" class="practice-orbit-layer" aria-hidden="true"></div>
+            <div id="practice-nodes-layer" class="practice-nodes-layer"></div>
+            <div id="practice-probe-trail" class="practice-probe-trail" aria-hidden="true"></div>
+            <div id="practice-probe" class="practice-probe" aria-hidden="true"></div>
+          </div>
+
+          <button id="practice-keypad-toggle" class="edge-reveal-tab practice-keypad-tab" type="button" title="Buka keypad isian matematika" hidden>Keypad</button>
+          <aside id="practice-keypad-drawer" class="practice-keypad-drawer" hidden aria-label="Keypad isian latihan"></aside>
+
+          <div id="practice-bubble-scrim" class="practice-bubble-scrim" hidden></div>
+          <div id="practice-bubble-host" class="practice-callout-overlay" hidden></div>
+          <div id="practice-complete-banner" class="practice-complete-banner" hidden></div>
+          <div id="practice-inspect-overlay" class="practice-inspect-overlay" hidden></div>
+        </div>
+      </section>
+
       <!-- MODE 1: WHITEBOARD PAPAN + AUTO-HIDE 4-TAB KEYPAD + FORMULA CATALOG -->
       <section id="panel-board" class="panel-view active">
         <button id="edge-reveal-tab" class="edge-reveal-tab" type="button" title="Buka keypad">Keypad</button>

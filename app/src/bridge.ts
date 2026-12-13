@@ -1451,3 +1451,129 @@ export async function toggleFullscreen(): Promise<boolean> {
 export async function setFullscreenState(fullscreen: boolean): Promise<boolean> {
   return invoke<boolean>("set_fullscreen_state", { fullscreen });
 }
+
+// --- Deterministic Question Generator IPC (mathra-core::generator) ---
+
+export type GeneratorDifficulty = "easy" | "medium" | "hard";
+export type GeneratorQuestionMode = "multiple_choice" | "exact_input";
+export type GeneratorDistractorSource = "buggy_solver" | "fallback_perturbation";
+export type GeneratorAnswerStatus =
+  | "correct"
+  | "misconception"
+  | "incorrect"
+  | "invalid_input";
+
+export interface GeneratorTopicInfo {
+  topic_id: string;
+  title: string;
+  level: string;
+}
+
+export interface SymbolicFingerprint {
+  variable: string;
+  probe_values: (unknown | null)[];
+}
+
+export type CanonicalAnswer =
+  | { kind: "scalar"; value: unknown }
+  | { kind: "sorted_set"; value: unknown[] }
+  | { kind: "tuple"; value: unknown[] }
+  | { kind: "symbolic"; value: SymbolicFingerprint }
+  | { kind: "radix_text"; value: { base: number; normalized: string } };
+
+export interface ProblemBlueprint {
+  topic_id: string;
+  difficulty: GeneratorDifficulty;
+  seed: number;
+  expr_plain: string;
+  board_expression: string;
+  prompt_text: string;
+  prompt_latex: string;
+  parameters: Record<string, string>;
+}
+
+export type QuestionSource =
+  | {
+      mode: "procedural";
+      topic_id: string;
+      difficulty: GeneratorDifficulty;
+      seed: number;
+    }
+  | ({ mode: "blueprint" } & ProblemBlueprint);
+
+export interface GeneratorDistractor {
+  canonical: CanonicalAnswer;
+  display_latex: string;
+  misconception_id: string;
+  diagnostic_hint: string;
+  source: GeneratorDistractorSource;
+}
+
+export interface GeneratorOptionItem {
+  label: string;
+  display_latex: string;
+  misconception_id: string | null;
+  diagnostic_hint: string | null;
+  source: GeneratorDistractorSource | null;
+}
+
+export interface GeneratedQuestion {
+  question_id: string;
+  topic_id: string;
+  difficulty: GeneratorDifficulty;
+  mode: GeneratorQuestionMode;
+  seed: number;
+  resolved_seed: number;
+  prompt_text: string;
+  prompt_latex: string;
+  board_expression: string;
+  options: GeneratorOptionItem[];
+  correct_index: number;
+  correct_latex: string;
+  correct_canonical: CanonicalAnswer;
+  distractor_diagnostics: GeneratorDistractor[];
+}
+
+export interface AnswerEvaluation {
+  status: GeneratorAnswerStatus;
+  misconception_id: string | null;
+  diagnostic_hint: string | null;
+  normalized_user_latex: string | null;
+  expected_latex: string;
+}
+
+export interface GenerateQuestionParams {
+  topicId: string;
+  difficulty: GeneratorDifficulty;
+  mode?: GeneratorQuestionMode;
+  seed?: number;
+  optionCount?: number;
+}
+
+export const MAX_GENERATOR_SAFE_SEED = 900_000_000_000_000;
+
+export async function listGeneratorTopics(): Promise<GeneratorTopicInfo[]> {
+  return invoke<GeneratorTopicInfo[]>("list_generator_topics");
+}
+
+export async function generateQuestion(
+  params: GenerateQuestionParams,
+): Promise<GeneratedQuestion> {
+  return invoke<GeneratedQuestion>("generate_question", {
+    topicId: params.topicId,
+    difficulty: params.difficulty,
+    mode: params.mode ?? null,
+    seed: params.seed ?? null,
+    optionCount: params.optionCount ?? null,
+  });
+}
+
+export async function evaluateGeneratedAnswer(
+  source: QuestionSource,
+  userInputRaw: string,
+): Promise<AnswerEvaluation> {
+  return invoke<AnswerEvaluation>("evaluate_generated_answer", {
+    source,
+    userInputRaw,
+  });
+}

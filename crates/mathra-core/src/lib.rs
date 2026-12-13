@@ -5,6 +5,7 @@ pub mod equation;
 pub mod error;
 pub mod exact;
 pub mod expr;
+pub mod generator;
 pub mod geometry;
 pub mod human_methods;
 pub mod inequality;
@@ -42,6 +43,14 @@ pub use inequality::{
 };
 pub use error::MathError;
 pub use exact::ExactValue;
+pub use generator::{
+    evaluate_generated_answer, generate_from_blueprint, generate_question, list_generator_topics,
+    types::{
+        AnswerEvaluation, AnswerStatus, CanonicalAnswer, Difficulty, Distractor, DistractorSource,
+        GeneratedQuestion, GeneratorError, GeneratorTopicInfo, OptionItem, ProblemBlueprint,
+        QuestionMode, QuestionSource, SymbolicFingerprint,
+    },
+};
 pub use expr::{
     AngleUnit, BinaryOp, CardTransform, Expr, SubtermInfo, UnaryOp, apply_transform_at_path,
     apply_transform_str, current_angle_unit, eval_str, expr_str_to_interactive_latex,

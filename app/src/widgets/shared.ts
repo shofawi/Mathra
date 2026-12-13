@@ -24,6 +24,7 @@ export interface BoardStatWidget {
   el?: HTMLElement;
   onRedraw?: () => void;
   onDestroy?: () => void;
+  setOffscreenPaused?: (paused: boolean) => void;
 }
 
 export interface WidgetHost {

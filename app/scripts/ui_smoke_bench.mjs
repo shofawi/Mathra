@@ -538,6 +538,60 @@ async function mockInvoke(cmd, args = {}) {
           { kind: "Conclude", description: "Hasil akhir", left_latex: "x", right_latex: "60" },
         ],
       };
+    case "list_generator_topics":
+      return [
+        { topic_id: "kabataku", title: "Urutan Operasi (Kabataku)", level: "sd" },
+        { topic_id: "pecahan", title: "Operasi Pecahan", level: "sd" },
+        { topic_id: "linear", title: "Persamaan Linear 1 Variabel", level: "smp" },
+        { topic_id: "kuadrat", title: "Persamaan Kuadrat", level: "smp" },
+        { topic_id: "spldv", title: "Sistem Persamaan Linear 2 Variabel", level: "smp" },
+        { topic_id: "statistika_dasar", title: "Statistika Deskriptif (Mean)", level: "smp" },
+        { topic_id: "eksponen_log", title: "Eksponen & Logaritma", level: "sma" },
+        { topic_id: "turunan_dasar", title: "Turunan Dasar", level: "sma" },
+        { topic_id: "integral_dasar", title: "Integral Dasar", level: "sma" },
+        { topic_id: "matriks_det", title: "Determinan Matriks", level: "sma" },
+        { topic_id: "kombinatorika", title: "Kombinatorika & Faktorial", level: "sma" },
+        { topic_id: "biner_bitwise", title: "Konversi Biner & Bitwise", level: "kuliah" },
+      ];
+    case "generate_question":
+      return {
+        question_id: `${args.topicId}:${args.difficulty}:${args.seed ?? 42}`,
+        topic_id: args.topicId ?? "kuadrat",
+        difficulty: args.difficulty ?? "medium",
+        mode: args.mode ?? "multiple_choice",
+        seed: args.seed ?? 42,
+        resolved_seed: args.seed ?? 42,
+        prompt_text: "Tentukan himpunan penyelesaian dari persamaan berikut.",
+        prompt_latex: "x^2 - 5x + 6 = 0",
+        board_expression: "x^2 - 5*x + 6 = 0",
+        options: [
+          { label: "A", display_latex: "\\{2, 3\\}", misconception_id: null, diagnostic_hint: null, source: null },
+          { label: "B", display_latex: "\\{-2, -3\\}", misconception_id: "quad_sign_flip", diagnostic_hint: "Tanda akar terbalik saat memfaktorkan.", source: "buggy_solver" },
+          { label: "C", display_latex: "\\{1, 6\\}", misconception_id: "quad_factor_pair", diagnostic_hint: "Cek jumlah dua faktor agar cocok dengan koefisien tengah.", source: "buggy_solver" },
+          { label: "D", display_latex: "\\{2, -3\\}", misconception_id: "quad_half_sign", diagnostic_hint: "Salah satu tanda akar masih terbalik.", source: "buggy_solver" },
+        ],
+        correct_index: 0,
+        correct_latex: "\\{2, 3\\}",
+        correct_canonical: { kind: "sorted_set", value: [2, 3] },
+        distractor_diagnostics: [],
+      };
+    case "evaluate_generated_answer":
+      if ((args.userInputRaw ?? "").includes("?")) {
+        return {
+          status: "invalid_input",
+          misconception_id: null,
+          diagnostic_hint: "Format himpunan belum terbaca.",
+          normalized_user_latex: null,
+          expected_latex: "\\{2, 3\\}",
+        };
+      }
+      return {
+        status: "correct",
+        misconception_id: null,
+        diagnostic_hint: "Jawaban kamu tepat.",
+        normalized_user_latex: "\\{2, 3\\}",
+        expected_latex: "\\{2, 3\\}",
+      };
     default:
       return makeSnapshot();
   }
@@ -872,7 +926,52 @@ for (const closeBtn of doc.querySelectorAll("[data-w-close]")) {
   closeBtn.click();
 }
 
-// Check Mode tabs switch cleanly (`Papan` -> `Grafik` -> `Papan`)
+// Check Mode tabs switch cleanly (`Latihan` -> `Grafik` -> `Papan`) + Sektor Latihan interaction
+doc.querySelector('.mode-tab[data-tab="practice"]').click();
+assert.ok(doc.getElementById("panel-practice").classList.contains("active"), "Tab practice failed to activate");
+assert.ok(doc.querySelector(".shell").classList.contains("is-practice-mode"), "Shell must set is-practice-mode on Latihan tab");
+assert.equal(doc.querySelectorAll("#practice-nodes-layer .cosmic-node").length, 4, "Sektor Latihan must spawn 4 default cosmic nodes");
+// Activate first cosmic node -> lazy generate -> verify Focus Zoom dimming + Peta Orbit -> wrong MC (Shield 3->2 + Retakan) -> correct MC (cleared + Sektor: 1/4) -> Lanjut ke Planet Terdekat
+doc.querySelectorAll("#practice-nodes-layer .cosmic-node")[0].click();
+await new Promise((r) => setTimeout(r, 15));
+assert.equal(doc.getElementById("practice-bubble-host").hidden, false, "Callout overlay must open after clicking a node");
+assert.ok(doc.getElementById("practice-stage").classList.contains("is-focus-mode"), "Stage must enter is-focus-mode on node click");
+assert.equal(doc.querySelectorAll("#practice-nodes-layer .cosmic-node.is-dimmed").length, 3, "Other 3 planets must be dimmed during Focus Zoom");
+assert.equal(doc.getElementById("btn-practice-overview").hidden, false, "Peta Orbit button must appear during Focus Zoom");
+assert.equal(doc.getElementById("practice-keypad-toggle").hidden, true, "Keypad toggle must stay hidden in Pilihan Ganda mode");
+const focusTransformBeforeAnswer = doc.getElementById("practice-sector-world").style.transform;
+doc.querySelector('#practice-bubble-host [data-opt-idx="1"]').click();
+assert.ok(doc.getElementById("practice-stage").classList.contains("is-focus-mode"), "Clicking wrong option must NOT exit Focus Zoom");
+assert.equal(doc.getElementById("practice-sector-world").style.transform, focusTransformBeforeAnswer, "Clicking wrong option must NOT reset .sector-world transform");
+assert.ok(doc.querySelector('#practice-bubble-host [data-opt-idx="1"]').classList.contains("is-cracked"), "Wrong option must trigger Retakan Dimensi");
+assert.ok(doc.querySelector("#practice-bubble-host .practice-shield-text").textContent.includes("2/3"), "Planet shield must decrease from 3/3 to 2/3");
+// Trigger 2 more wrong options -> Shield 0/3 -> permanent Remnant SVG swap + Kotak Hitam Evaluasi
+doc.querySelector('#practice-bubble-host [data-opt-idx="2"]').click();
+doc.querySelector('#practice-bubble-host [data-opt-idx="3"]').click();
+assert.ok(doc.getElementById("practice-stage").classList.contains("is-focus-mode"), "Reaching Shield 0/3 must stay in Focus Zoom");
+assert.ok(doc.querySelector("#practice-nodes-layer .cosmic-node.is-focused .is-remnant-svg"), "Shield 0/3 must swap planet SVG to Remnant SVG");
+assert.ok(doc.querySelector("#practice-bubble-host .practice-eval-history"), "Remnant node must display Kotak Hitam Evaluasi history");
+// Click Lanjut ke Planet Terdekat -> answer remaining 3 active nodes correctly -> verify "Sektor Tuntas" mixed banner!
+doc.querySelector("#practice-bubble-host [data-next-nearest]").click();
+await new Promise((r) => setTimeout(r, 15));
+doc.querySelector('#practice-bubble-host [data-opt-idx="0"]').click();
+assert.equal(doc.getElementById("practice-progress-label").textContent, "Sektor: 1/4 · 1 Hancur", "HUD must show cleared and remnant count");
+assert.ok(doc.querySelector("#practice-bubble-host .practice-bubble-scroll") && doc.querySelector("#practice-bubble-host .practice-bubble-actions"), "Panel must split scrollable body from pinned action footer");
+assert.ok(doc.querySelector("#practice-bubble-host [data-next-nearest]"), "Lanjut ke Planet Terdekat button must appear after clearing node");
+// Clear last 2 nodes to finish the 4-node sector (3 Selamat, 1 Hancur)
+for (let step = 0; step < 2; step++) {
+  doc.querySelector("#practice-bubble-host [data-next-nearest]").click();
+  await new Promise((r) => setTimeout(r, 15));
+  doc.querySelector('#practice-bubble-host [data-opt-idx="0"]').click();
+}
+assert.equal(doc.getElementById("practice-progress-label").textContent, "Tuntas: 3/4 · 1 Hancur", "HUD must show Tuntas when cleared + remnant === total");
+assert.equal(doc.getElementById("practice-complete-banner").hidden, false, "Sektor Tuntas banner must appear when cleared + remnant === total");
+assert.ok(doc.querySelector("#practice-complete-banner .practice-victory-title").textContent.includes("3 Selamat, 1 Hancur"), "Banner must summarize selamat and hancur counts");
+// Test Buka di Papan bridge
+doc.querySelector("#practice-bubble-host [data-open-board]").click();
+await new Promise((r) => setTimeout(r, 25));
+assert.ok(doc.getElementById("panel-board").classList.contains("active"), "Buka di Papan must switch back to board tab");
+
 for (const tab of ["graph", "board"]) {
   doc.querySelector(`.mode-tab[data-tab="${tab}"]`).click();
   assert.ok(doc.getElementById(`panel-${tab}`).classList.contains("active"), `Tab ${tab} failed to activate`);

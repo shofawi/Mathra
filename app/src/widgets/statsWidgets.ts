@@ -664,8 +664,13 @@ export function mountNormalWidget(bodyEl: HTMLElement, w: BoardStatWidget, host:
     }
   };
 
+  let offscreenPaused = false;
+
   const stepPlay = (ts: number) => {
-    if (!playing) return;
+    if (!playing || offscreenPaused) {
+      playRaf = null;
+      return;
+    }
     const dt = playLastTs ? Math.min((ts - playLastTs) / 1000, 0.05) : 0.016;
     playLastTs = ts;
     const mu = Number(muEl.value) || 0;
@@ -686,6 +691,20 @@ export function mountNormalWidget(bodyEl: HTMLElement, w: BoardStatWidget, host:
     x1ValEl.textContent = String(rounded);
     void run();
     playRaf = requestAnimationFrame(stepPlay);
+  };
+
+  w.setOffscreenPaused = (paused: boolean) => {
+    if (offscreenPaused === paused) return;
+    offscreenPaused = paused;
+    if (paused) {
+      if (playRaf !== null) {
+        cancelAnimationFrame(playRaf);
+        playRaf = null;
+      }
+    } else if (playing && playRaf === null) {
+      playLastTs = 0;
+      playRaf = requestAnimationFrame(stepPlay);
+    }
   };
 
   playBtn.addEventListener("click", () => {

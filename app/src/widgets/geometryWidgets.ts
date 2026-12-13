@@ -116,6 +116,8 @@ export function mountSolid3DWidget(bodyEl: HTMLElement, w: BoardStatWidget, host
     });
   };
 
+  let offscreenPaused = false;
+
   const stopSpin = () => {
     autoSpin = false;
     spinBtn.classList.remove("is-on");
@@ -127,7 +129,10 @@ export function mountSolid3DWidget(bodyEl: HTMLElement, w: BoardStatWidget, host
   };
 
   const stepSpin = (ts: number) => {
-    if (!autoSpin) return;
+    if (!autoSpin || offscreenPaused) {
+      spinRaf = null;
+      return;
+    }
     const dt = spinLastTs ? Math.min((ts - spinLastTs) / 1000, 0.05) : 0.016;
     spinLastTs = ts;
     yaw += dt * 0.72;
@@ -137,6 +142,19 @@ export function mountSolid3DWidget(bodyEl: HTMLElement, w: BoardStatWidget, host
 
   w.onRedraw = redrawCanvas;
   w.onDestroy = stopSpin;
+  w.setOffscreenPaused = (paused: boolean) => {
+    if (offscreenPaused === paused) return;
+    offscreenPaused = paused;
+    if (paused) {
+      if (spinRaf !== null) {
+        cancelAnimationFrame(spinRaf);
+        spinRaf = null;
+      }
+    } else if (autoSpin && spinRaf === null) {
+      spinLastTs = 0;
+      spinRaf = requestAnimationFrame(stepSpin);
+    }
+  };
 
   const renderMetricsAndPanes = () => {
     const m = computeSolidMetrics(kind, params, unit);

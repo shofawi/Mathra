@@ -69,6 +69,11 @@ import {
   MathraCanvas3Layer,
 } from "./canvas3Layer";
 import { mountFormulaCatalog } from "./ui/formulaCatalog";
+import { isRectOutsideViewport } from "./ui/cosmicBackdrop";
+import {
+  mountPracticeSector,
+  type PracticeSectorController,
+} from "./ui/practiceSector";
 import {
   mountTrigUnitCircle,
   porogapitStepCaptions,
@@ -257,6 +262,9 @@ async function bootstrap(): Promise<void> {
   let applyBoardBgRef: (bg: BoardBackgroundStyle) => void = () => {};
   let getActiveBoardBg: () => BoardBackgroundStyle = () => "orbital";
   let onTopbarLayoutChanged: () => void = () => {};
+  let activeMainTab: "practice" | "board" | "graph" = "board";
+  let practiceSectorRef: PracticeSectorController | null = null;
+  let practiceSmartPinActive = false;
   const isNarrowScreen = () => window.innerWidth <= 720;
 
   let topbarHideTimer: number | null = null;
@@ -276,7 +284,7 @@ async function bootstrap(): Promise<void> {
     if (!getAppSettings().autoHideTopbar) return;
     topbarHideTimer = window.setTimeout(() => {
       topbarHideTimer = null;
-      if (activeOverlay) return;
+      if (activeOverlay || (activeMainTab === "practice" && practiceSmartPinActive)) return;
       shellEl?.classList.remove("is-topbar-peek");
     }, 420);
   };
@@ -422,7 +430,11 @@ async function bootstrap(): Promise<void> {
   loadActiveSkinPack();
   const applySkinBodyClasses = () => {
     const s = getAppSettings();
-    document.body.classList.toggle("skin-motion-static", s.skinMotion === "static");
+    document.body.classList.toggle("is-lite-mode", s.liteMode);
+    document.body.classList.toggle(
+      "skin-motion-static",
+      s.skinMotion === "static" || (s.liteMode && s.skinMotion === "live"),
+    );
     document.body.classList.toggle("skin-motion-off", s.skinMotion === "off");
   };
   applySkinBodyClasses();
@@ -562,6 +574,14 @@ async function bootstrap(): Promise<void> {
 
         <label class="settings-toggle">
           <span>
+            <strong>Mode Ringan (Hemat Daya)</strong>
+            <small>Matikan animasi kontinu, partikel ledakan, dan transisi kamera agar hemat baterai</small>
+          </span>
+          <input type="checkbox" data-st-lite-mode ${getAppSettings().liteMode ? "checked" : ""} />
+        </label>
+
+        <label class="settings-toggle">
+          <span>
             <strong>Ikuti langkah aktif</strong>
             <small>Gulir otomatis ke langkah yang sedang disorot</small>
           </span>
@@ -649,6 +669,12 @@ async function bootstrap(): Promise<void> {
         const checked = (ev.target as HTMLInputElement).checked;
         saveMathraSettings({ ...getAppSettings(), showBranchLinks: checked });
         syncStepCardThemesAndBranches();
+      });
+      pop.querySelector<HTMLInputElement>("[data-st-lite-mode]")?.addEventListener("change", (ev) => {
+        const checked = (ev.target as HTMLInputElement).checked;
+        saveMathraSettings({ ...getAppSettings(), liteMode: checked });
+        applySkinBodyClasses();
+        practiceSectorRef?.onLiteModeChanged();
       });
       pop.querySelector<HTMLInputElement>("[data-st-scroll]")?.addEventListener("change", (ev) => {
         const checked = (ev.target as HTMLInputElement).checked;
@@ -783,7 +809,7 @@ async function bootstrap(): Promise<void> {
             <div>
               <div class="about-title-row">
                 <h2 class="about-title">Mathra</h2>
-                <span class="about-ver-pill">v0.2.0 · Cosmos</span>
+                <span class="about-ver-pill">v0.2.5 · Cosmos</span>
               </div>
               <div class="about-tags">Gratis · Tanpa Iklan · Offline · Cepat</div>
             </div>
@@ -925,15 +951,25 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  // Mode tab switching (`Papan` & `Grafik`).
+  // Mode tab switching (`Latihan`, `Papan`, & `Grafik`).
   let graphInitialized = false;
-  const switchModeTab = (target: "board" | "graph") => {
+  const switchModeTab = (target: "practice" | "board" | "graph") => {
+    const prevTab = activeMainTab;
+    activeMainTab = target;
+    shellEl?.classList.toggle("is-practice-mode", target === "practice");
+    applyTopbarAutoHide(false);
     document.querySelectorAll<HTMLButtonElement>(".mode-tab").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === target);
     });
     document.querySelectorAll(".panel-view").forEach((p) => p.classList.remove("active"));
     document.getElementById(`panel-${target}`)?.classList.add("active");
-    if (target === "graph") {
+    if (prevTab === "practice" && target !== "practice") {
+      practiceSectorRef?.onDeactivated();
+    }
+    if (target === "practice") {
+      toggleDrawer("none");
+      practiceSectorRef?.onActivated();
+    } else if (target === "graph") {
       requestAnimationFrame(() => {
         graphCanvas.resize(!graphInitialized);
         graphInitialized = true;
@@ -953,7 +989,7 @@ async function bootstrap(): Promise<void> {
 
   document.querySelectorAll<HTMLButtonElement>(".mode-tab").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const target = btn.dataset.tab as "board" | "graph";
+      const target = btn.dataset.tab as "practice" | "board" | "graph";
       switchModeTab(target);
     });
   });
@@ -1119,6 +1155,8 @@ async function bootstrap(): Promise<void> {
     skipThemeApply?: boolean,
   ) => void = () => {};
 
+  const cachedElementSizeMap = new WeakMap<HTMLElement, { w: number; h: number }>();
+
   const syncWorldAnchoredCards = (isInteractive = false) => {
     if (!canvasRef) return;
     const z = getCardZoom();
@@ -1152,7 +1190,23 @@ async function bootstrap(): Promise<void> {
       cameraRevealPct.textContent = `${pct}%`;
     }
 
-    // Fase 1 (Baca): kumpulkan ukuran semua elemen sekali sebelum menulis style agar bebas layout thrashing.
+    // Fase 1 (Baca): kumpulkan ukuran viewport dan elemen sekali (hanya saat diam) agar bebas layout thrashing.
+    const viewW = stage.clientWidth || window.innerWidth || 1280;
+    const viewH = stage.clientHeight || window.innerHeight || 800;
+    const activeEl = document.activeElement as Node | null;
+    const CULL_BUFFER_PX = 350;
+
+    const getCachedSize = (el: HTMLElement, fallbackW: number, fallbackH: number) => {
+      let sz = cachedElementSizeMap.get(el);
+      if (!isInteractive || !sz) {
+        const mw = el.offsetWidth || fallbackW;
+        const mh = el.offsetHeight || fallbackH;
+        sz = { w: mw, h: mh };
+        cachedElementSizeMap.set(el, sz);
+      }
+      return sz;
+    };
+
     const stepEls: { st: FloatingStepCard; el: HTMLElement }[] = [];
     for (const st of floatingSteps) {
       const el = document.querySelector<HTMLElement>(
@@ -1161,41 +1215,60 @@ async function bootstrap(): Promise<void> {
       if (el) stepEls.push({ st, el });
     }
 
-    // Fase 2 (Tulis): geser/skalakan seluruh kartu, langkah, dan widget dalam satu sapuan.
+    const isFocusedInside = (el: HTMLElement): boolean =>
+      Boolean(activeEl && typeof el.contains === "function" && el.contains(activeEl));
+
+    // Fase 2 (Tulis): geser/skalakan seluruh kartu, langkah, dan widget serta terapkan overscan visibility culling aman.
     if (latestSnapshot) {
       for (const block of latestSnapshot.blocks) {
         if (!block.on_board) continue;
         const card = boardCardElMap.get(block.id);
-        if (!card || card.classList.contains("dragging")) continue;
-        positionWorldCard(
-          card,
-          canvasRef.worldToScreenX(block.x),
-          canvasRef.worldToScreenY(block.y),
-          z,
-          isInteractive,
-        );
+        if (!card) continue;
+        if (card.classList.contains("dragging")) {
+          card.classList.remove("is-offscreen");
+          continue;
+        }
+        const sx = canvasRef.worldToScreenX(block.x);
+        const sy = canvasRef.worldToScreenY(block.y);
+        positionWorldCard(card, sx, sy, z, isInteractive);
+        const sz = getCachedSize(card, 260, 150);
+        const offscreen =
+          !isFocusedInside(card) &&
+          isRectOutsideViewport(sx, sy, sz.w * z, sz.h * z, viewW, viewH, CULL_BUFFER_PX);
+        card.classList.toggle("is-offscreen", offscreen);
       }
     }
     for (const { st, el } of stepEls) {
-      if (el.classList.contains("dragging") || el.classList.contains("is-fullscreen")) continue;
-      positionWorldCard(
-        el,
-        canvasRef.worldToScreenX(st.x),
-        canvasRef.worldToScreenY(st.y),
-        z,
-        isInteractive,
-      );
+      if (el.classList.contains("dragging") || el.classList.contains("is-fullscreen")) {
+        el.classList.remove("is-offscreen");
+        continue;
+      }
+      const sx = canvasRef.worldToScreenX(st.x);
+      const sy = canvasRef.worldToScreenY(st.y);
+      positionWorldCard(el, sx, sy, z, isInteractive);
+      const sz = getCachedSize(el, 360, 280);
+      const offscreen =
+        !isFocusedInside(el) &&
+        isRectOutsideViewport(sx, sy, sz.w * z, sz.h * z, viewW, viewH, CULL_BUFFER_PX);
+      el.classList.toggle("is-offscreen", offscreen);
     }
     for (const w of boardWidgets) {
       const el = w.el;
-      if (!el || el.classList.contains("dragging") || el.classList.contains("is-fullscreen")) continue;
-      positionWorldCard(
-        el,
-        canvasRef.worldToScreenX(w.x),
-        canvasRef.worldToScreenY(w.y),
-        z,
-        isInteractive,
-      );
+      if (!el) continue;
+      if (el.classList.contains("dragging") || el.classList.contains("is-fullscreen")) {
+        el.classList.remove("is-offscreen");
+        w.setOffscreenPaused?.(false);
+        continue;
+      }
+      const sx = canvasRef.worldToScreenX(w.x);
+      const sy = canvasRef.worldToScreenY(w.y);
+      positionWorldCard(el, sx, sy, z, isInteractive);
+      const sz = getCachedSize(el, 360, 320);
+      const offscreen =
+        !isFocusedInside(el) &&
+        isRectOutsideViewport(sx, sy, sz.w * z, sz.h * z, viewW, viewH, CULL_BUFFER_PX);
+      el.classList.toggle("is-offscreen", offscreen);
+      w.setOffscreenPaused?.(offscreen);
     }
     syncStepCardThemesAndBranches(undefined, isInteractive);
   };
@@ -1249,6 +1322,7 @@ async function bootstrap(): Promise<void> {
     for (const w of boardWidgets) {
       w.onRedraw?.();
     }
+    practiceSectorRef?.redrawBackdrop();
   };
   applyTheme(currentTheme);
 
@@ -6396,6 +6470,23 @@ async function bootstrap(): Promise<void> {
   mountFormulaCatalog({
     placeFormulaOnBoard,
     getMainMathfield: () => mf,
+  });
+
+  practiceSectorRef = mountPracticeSector({
+    isDarkTheme: () => currentTheme === "dark",
+    isLiteMode: () => getAppSettings().liteMode,
+    onSmartPinChange: (pinned) => {
+      practiceSmartPinActive = pinned;
+      if (pinned) {
+        clearTopbarHideTimer();
+      }
+    },
+    onOpenInBoard: async (boardExpr) => {
+      switchModeTab("board");
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      await placeFormulaOnBoard(boardExpr);
+      showToast("Soal dibuka di Papan");
+    },
   });
 
   // Fallback native-textarea paste popover (always allows Android long-press Paste even if OS clipboard is empty).

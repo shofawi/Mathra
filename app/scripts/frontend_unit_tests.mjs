@@ -41,6 +41,10 @@ const boardLayout = await bundleModule("src/boardLayout.ts", "boardLayout.mjs");
 const boardTheme = await bundleModule("src/boardTheme.ts", "boardTheme.mjs");
 const formulasMod = await bundleModule("src/formulas.ts", "formulas.mjs");
 const skinsMod = await bundleModule("src/skins/index.ts", "skins.mjs");
+const practiceMod = await bundleModule("src/ui/practiceSector.ts", "practiceSector.mjs");
+const practiceBiomesMod = await bundleModule("src/ui/practiceBiomes.ts", "practiceBiomes.mjs");
+const practiceMasteryMod = await bundleModule("src/ui/practiceMastery.ts", "practiceMastery.mjs");
+const cosmicMod = await bundleModule("src/ui/cosmicBackdrop.ts", "cosmicBackdrop.mjs");
 
 function assertCleanSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.includes("<svg") && svg.includes("</svg>"), `${label}: missing <svg>...</svg>`);
@@ -1910,6 +1914,716 @@ test("skins-pack-and-sanitizer: 10 widgets + 18 spaceship cards + 16 solver fact
   const resAtom = skinsMod.resolveCardSkin(parsed.pack, "atom");
   assert.equal(resAtom.resolvedKey, "atom");
   assert.ok(resAtom.craft.content.includes("<polygon"), "untouched atom must inherit Orbital default");
+});
+
+// ============================================================================
+// Practice Sector Procedural Generator & Cosmic Visuals (`practiceSector.ts`)
+// ============================================================================
+
+test("practiceSector: Jittered Grid keeps 4/6/8 nodes in Safe Zone with 0 collisions and 50-bit safe seeds", () => {
+  for (const nodeCount of [4, 6, 8]) {
+    for (let seed = 1; seed <= 60; seed++) {
+      const nodes = practiceMod.generateSectorNodes(
+        {
+          topicIds: [],
+          difficulty: "mixed",
+          nodeCount,
+          defaultMode: "multiple_choice",
+        },
+        seed * 7919,
+      );
+      assert.equal(nodes.length, nodeCount);
+
+      for (const n of nodes) {
+        assert.ok(
+          n.x >= practiceMod.SAFE_X_MIN && n.x <= practiceMod.SAFE_X_MAX,
+          `x out of safe zone: ${n.x}`,
+        );
+        assert.ok(
+          n.y >= practiceMod.SAFE_Y_MIN && n.y <= practiceMod.SAFE_Y_MAX,
+          `y out of safe zone: ${n.y}`,
+        );
+        assert.ok(n.scale >= 0.88 && n.scale <= 1.12, `scale out of bounds: ${n.scale}`);
+        assert.ok(n.ringTiltDeg >= -25 && n.ringTiltDeg <= 25, `tilt out of bounds: ${n.ringTiltDeg}`);
+        assert.ok(
+          Number.isInteger(n.questionSeed) && n.questionSeed >= 1 && n.questionSeed <= 900_000_000_000_000,
+          `questionSeed out of 50-bit safe JS range: ${n.questionSeed}`,
+        );
+        assert.equal(n.shields, 3);
+        assert.equal(n.status, "idle");
+      }
+
+      // Pairwise non-overlap check: minimum Euclidean distance in percentage points
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          const dx = nodes[i].x - nodes[j].x;
+          const dy = nodes[i].y - nodes[j].y;
+          const dist = Math.hypot(dx, dy);
+          assert.ok(dist >= 11.5, `nodes ${i} and ${j} too close on count=${nodeCount}, seed=${seed}: ${dist}`);
+        }
+      }
+    }
+  }
+});
+
+test("practiceSector: all 8 Wave 1 topics map to 4 archetypes with valid SVG, placeholders, and responsive placement", () => {
+  const expectedMapping = {
+    kabataku: "rocky_planet",
+    pecahan: "rocky_planet",
+    linear: "gas_planet",
+    kuadrat: "gas_planet",
+    spldv: "gas_planet",
+    eksponen_log: "black_hole",
+    turunan_dasar: "black_hole",
+    biner_bitwise: "ai_planet",
+  };
+  for (const [topicId, visualType] of Object.entries(expectedMapping)) {
+    const arch = practiceMod.getTopicArchetype(topicId);
+    assert.equal(arch.visualType, visualType, `archetype mismatch for ${topicId}`);
+    const sampleNodes = practiceMod.generateSectorNodes(
+      { topicIds: [topicId], difficulty: "medium", nodeCount: 4, defaultMode: "multiple_choice" },
+      42,
+    );
+    assertCleanSvg(practiceMod.renderCosmicNodeSvg(sampleNodes[0]), `cosmic svg ${topicId}`);
+  }
+  assertCleanSvg(practiceMod.renderProbeSvg(), "practice probe svg");
+
+  // Exact-input placeholders across all 5 CanonicalAnswer variants
+  assert.ok(practiceMod.getExactInputPlaceholder({ kind: "scalar", value: 1 }).includes("3/4"));
+  assert.ok(practiceMod.getExactInputPlaceholder({ kind: "sorted_set", value: [] }).includes("{2, 3}"));
+  assert.ok(practiceMod.getExactInputPlaceholder({ kind: "tuple", value: [] }).includes("(2, 1)"));
+  assert.ok(practiceMod.getExactInputPlaceholder({ kind: "symbolic", value: { variable: "x", probe_values: [] } }).includes("6x - 5"));
+  assert.ok(practiceMod.getExactInputPlaceholder({ kind: "radix_text", value: { base: 2, normalized: "1010" } }).includes("0b"));
+  assert.ok(practiceMod.getExactInputPlaceholder({ kind: "radix_text", value: { base: 16, normalized: "2A" } }).includes("0x"));
+
+  // Desktop auto-flip vs narrow Android bottom-sheet
+  const desktopLeft = practiceMod.computeBubblePlacement(22, 35, 1280, 800, 436, 340);
+  assert.equal(desktopLeft.mode, "floating");
+  assert.equal(desktopLeft.arrowSide, "left");
+  const desktopRight = practiceMod.computeBubblePlacement(82, 35, 1280, 800, 436, 340);
+  assert.equal(desktopRight.mode, "floating");
+  assert.equal(desktopRight.arrowSide, "right");
+  const mobileSheet = practiceMod.computeBubblePlacement(82, 72, 390, 844, 436, 340);
+  assert.equal(mobileSheet.mode, "sheet");
+});
+
+// ============================================================================
+// Cosmic Backdrop Procedural Engine & Safe Viewport Culling (`cosmicBackdrop.ts`)
+// ============================================================================
+
+test("cosmicBackdrop: chunk hash determinism, zoom clamping [0.85, 1.15], nebula radius bound, and viewport culling", () => {
+  // Deterministic 2D chunk hash across positive and negative coordinates
+  for (let cx = -5; cx <= 5; cx++) {
+    for (let cy = -5; cy <= 5; cy++) {
+      const a = cosmicMod.hashChunk2D(cx, cy, cosmicMod.COSMIC_DEFAULT_WORLD_SEED, 17);
+      const b = cosmicMod.hashChunk2D(cx, cy, cosmicMod.COSMIC_DEFAULT_WORLD_SEED, 17);
+      assert.equal(a, b, `hashChunk2D non-deterministic at (${cx},${cy})`);
+      assert.ok(a >= 0 && a < 1, `hashChunk2D out of [0,1): ${a}`);
+    }
+  }
+  assert.notEqual(
+    cosmicMod.hashChunk2D(1, 2, 100, 17),
+    cosmicMod.hashChunk2D(2, 1, 100, 17),
+    "hashChunk2D must distinguish swapped coordinates",
+  );
+
+  // Zoom clamping strictly inside [0.85, 1.15] even under extreme zoom out/in
+  for (const extremeScale of [0.01, 5, 18, 56, 120, 400, 2000]) {
+    const z = cosmicMod.clampCosmicZoom(extremeScale);
+    assert.ok(z >= 0.85 && z <= 1.15, `clampCosmicZoom(${extremeScale}) = ${z} out of [0.85, 1.15]`);
+  }
+
+  // Nebula radius ceiling prevents edge clipping with +1 chunk (512px) overscan
+  assert.equal(cosmicMod.COSMIC_CHUNK_SIZE, 512);
+  assert.ok(cosmicMod.COSMIC_MAX_NEBULA_RADIUS <= 240);
+
+  // SVG overlay (Dark & Light) passes strict XML check and lights constellations near cleared nodes
+  const svgDark = cosmicMod.buildCosmicSvgOverlay(4242, 1280, 720, true, []);
+  const svgLight = cosmicMod.buildCosmicSvgOverlay(4242, 1280, 720, false, [{ xPct: 50, yPct: 50 }, { xPct: 25, yPct: 30 }, { xPct: 75, yPct: 65 }]);
+  assertCleanSvg(svgDark, "cosmicBackdrop svg dark");
+  assertCleanSvg(svgLight, "cosmicBackdrop svg light");
+  assert.ok(svgDark.includes("cosmic-vstar"), "missing twinkling vector stars");
+  assert.ok(svgLight.includes("is-lit"), "constellations near cleared nodes should light up");
+
+  // Viewport culling helper with 350px overscan buffer
+  assert.equal(cosmicMod.isRectOutsideViewport(100, 100, 240, 140, 1280, 720, 350), false);
+  assert.equal(cosmicMod.isRectOutsideViewport(-300, 100, 240, 140, 1280, 720, 350), false);
+  assert.equal(cosmicMod.isRectOutsideViewport(-700, 100, 240, 140, 1280, 720, 350), true);
+  assert.equal(cosmicMod.isRectOutsideViewport(1700, 100, 240, 140, 1280, 720, 350), true);
+  assert.equal(cosmicMod.isRectOutsideViewport(200, 1200, 240, 140, 1280, 720, 350), true);
+
+  // Super-Cell Gating (2x2 chunks): at most 1 landmark per super-cell and radius <= 120px
+  for (let sy = -4; sy <= 4; sy++) {
+    for (let sx = -4; sx <= 4; sx++) {
+      let countInSuperCell = 0;
+      for (let dy = 0; dy < 2; dy++) {
+        for (let dx = 0; dx < 2; dx++) {
+          const cx = sx * 2 + dx;
+          const cy = sy * 2 + dy;
+          const lm1 = cosmicMod.pickSuperCellLandmark(cx, cy, cosmicMod.COSMIC_DEFAULT_WORLD_SEED);
+          const lm2 = cosmicMod.pickSuperCellLandmark(cx, cy, cosmicMod.COSMIC_DEFAULT_WORLD_SEED);
+          assert.deepEqual(lm1, lm2, `landmark non-deterministic at (${cx},${cy})`);
+          if (lm1) {
+            countInSuperCell++;
+            assert.ok(lm1.radius <= cosmicMod.COSMIC_MAX_LANDMARK_RADIUS, `landmark radius > 120: ${lm1.radius}`);
+            assert.ok(lm1.rx >= 0.25 && lm1.rx <= 0.75 && lm1.ry >= 0.25 && lm1.ry <= 0.75);
+          }
+        }
+      }
+      assert.ok(countInSuperCell <= 1, `super-cell (${sx},${sy}) spawned ${countInSuperCell} landmarks (> 1)`);
+    }
+  }
+});
+
+// ============================================================================
+// Fase A: massRank Formations, Round-Robin Biomes, Composite Belt & 2-Layer Camera
+// ============================================================================
+
+test("practiceSector Fase A: massRank selector, Heavy Cap, round-robin biomes, unique SVG IDs, and <=2 path belt", () => {
+  // 1. Formation selector rules
+  assert.equal(practiceMod.selectSectorFormation([100, 30, 30, 10], 4), "orbital");
+  assert.equal(practiceMod.selectSectorFormation([30, 10, 10, 10], 4), "orbital");
+  assert.equal(practiceMod.selectSectorFormation([100, 100, 30, 10, 10, 10], 6), "circumbinary");
+  assert.equal(practiceMod.selectSectorFormation([100, 100, 30, 30, 30, 10, 10, 10, 10, 10, 10, 10], 12), "dual_hub");
+  assert.equal(practiceMod.selectSectorFormation([100, 100, 100, 30, 10, 10], 6), "grid");
+  assert.equal(practiceMod.selectSectorFormation([10, 10, 10, 10], 4), "grid");
+
+  // 2. Heavy Cap in mixed large sessions (12 & 16): caps Black Holes to 1 or 2 nodes so orbital/dual_hub forms organically
+  let sawOrbital = false;
+  let sawDualHub = false;
+  for (let seed = 1; seed <= 40; seed++) {
+    const layout = practiceMod.generateSectorLayout(
+      { topicIds: [], difficulty: "mixed", nodeCount: 16, defaultMode: "multiple_choice" },
+      seed * 101,
+      1280,
+      760,
+    );
+    const bhCount = layout.nodes.filter((n) => n.massRank >= 100).length;
+    assert.ok(bhCount === 1 || bhCount === 2, `Heavy Cap failed on seed ${seed}: bhCount=${bhCount}`);
+    if (layout.formation === "orbital") sawOrbital = true;
+    if (layout.formation === "dual_hub") sawDualHub = true;
+
+    // Composite asteroid belt strictly <= 2 <path> elements with stroke-linecap="round"
+    const pathMatches = layout.orbitSvg.match(/<path\b/g) ?? [];
+    assert.ok(pathMatches.length <= 2, `asteroid belt exceeded 2 <path> elements: ${pathMatches.length}`);
+    if (pathMatches.length > 0) {
+      assert.ok(layout.orbitSvg.includes('stroke-linecap="round"'));
+      assert.ok(layout.orbitSvg.includes("h 0.01"));
+    }
+
+    // Unique <radialGradient> and <clipPath> IDs across all 16 nodes + zero heavy SVG filters
+    const seenIds = new Set();
+    for (const node of layout.nodes) {
+      const svg = practiceMod.renderCosmicNodeSvg(node, true);
+      assertCleanSvg(svg, `faseA node svg ${node.id}`);
+      assert.ok(!/feTurbulence|feDisplacementMap|feGaussianBlur/.test(svg), "forbidden heavy SVG filter detected");
+      for (const m of svg.matchAll(/id="([^"]+)"/g)) {
+        assert.ok(!seenIds.has(m[1]), `duplicate SVG id across sector: ${m[1]}`);
+        seenIds.add(m[1]);
+      }
+    }
+  }
+  assert.ok(sawOrbital && sawDualHub, "Heavy Cap should organically produce both orbital and dual_hub formations");
+
+  // 3. Round-robin biome cycle on 16-node single-topic rocky filter (exhausts all 6 rocky biomes before repeating)
+  const rockyLayout = practiceMod.generateSectorLayout(
+    { topicIds: ["kabataku"], difficulty: "easy", nodeCount: 16, defaultMode: "multiple_choice" },
+    777,
+    1280,
+    760,
+  );
+  const firstSixBiomes = new Set(rockyLayout.nodes.slice(0, 6).map((n) => n.traits.biomeId));
+  assert.equal(firstSixBiomes.size, practiceBiomesMod.ROCKY_BIOMES.length, "round-robin must exhaust all rocky biomes before repeating");
+
+  // 4. Camera bounded pan, asymmetric focus zoom, and nearest active node skipping cleared/collapsed
+  const clamped = practiceMod.computeBoundedPan(500, 500, 1, 1600, 1000, 1280, 760);
+  assert.ok(clamped.tx <= 48 && clamped.ty <= 48, "bounded pan failed upper clamp");
+  const focusDesk = practiceMod.computeFocusCameraTransform(600, 400, 1280, 800);
+  assert.equal(focusDesk.isPortrait, false);
+  assert.ok(Math.abs(focusDesk.tx + 600 * focusDesk.scale - 1280 * 0.32) <= 2);
+  const focusMob = practiceMod.computeFocusCameraTransform(300, 500, 390, 844);
+  assert.equal(focusMob.isPortrait, true);
+  assert.ok(Math.abs(focusMob.tx + 300 * focusMob.scale - 390 * 0.5) <= 2);
+
+  const testNodes = rockyLayout.nodes.slice(0, 4).map((n, i) => ({
+    ...n,
+    wx: i * 100,
+    wy: 200,
+    status: i === 1 ? "cleared" : i === 2 ? "collapsed" : "idle",
+  }));
+  const nearest = practiceMod.findNearestActiveNode(testNodes[0], testNodes);
+  assert.equal(nearest?.id, testNodes[3].id, "findNearestActiveNode must skip cleared and collapsed nodes");
+});
+
+// ============================================================================
+// Fase B: Remnant SVGs, Orbit Failure State, Sleek Recon Probe Kinematics & Lite Mode
+// ============================================================================
+
+test("practiceSector Fase B: Remnant SVGs, orbit stability rules, shortest-angle probe rotation & rear-axis recoil", () => {
+  // 1. Remnant SVGs for all 4 archetypes in Dark & Light themes (strict XML, zero heavy filters, distinct from intact)
+  const types = ["rocky_planet", "gas_planet", "black_hole", "ai_planet"];
+  const expectedBadges = {
+    rocky_planet: "Puing",
+    gas_planet: "Inti",
+    black_hole: "Retakan",
+    ai_planet: "Offline",
+  };
+  const allocator = practiceBiomesMod.createSectorBiomeAllocator(909);
+  for (const vt of types) {
+    const pal = allocator(vt);
+    const traits = practiceBiomesMod.buildPlanetVisualTraits(vt, 12345, pal);
+    const remDark = practiceBiomesMod.renderRemnantCosmicNodeSvg(`rem_${vt}_d`, vt, traits, true);
+    const remLight = practiceBiomesMod.renderRemnantCosmicNodeSvg(`rem_${vt}_l`, vt, traits, false);
+    assertCleanSvg(remDark, `remnant dark ${vt}`);
+    assertCleanSvg(remLight, `remnant light ${vt}`);
+    assert.ok(remDark.includes("is-remnant-svg"));
+    assert.ok(!/feTurbulence|feDisplacementMap|feGaussianBlur/.test(remDark));
+    assert.equal(practiceBiomesMod.getRemnantBadgeLabel(vt), expectedBadges[vt]);
+  }
+
+  // 2. Sleek Sci-Fi Recon Ship SVG (viewBox 0 0 64 40, facing +X, Dark & Light, zero feGaussianBlur)
+  const probeDark = practiceMod.renderProbeSvg(true);
+  const probeLight = practiceMod.renderProbeSvg(false);
+  assertCleanSvg(probeDark, "sleek probe dark");
+  assertCleanSvg(probeLight, "sleek probe light");
+  assert.ok(probeDark.includes('viewBox="0 0 64 40"'));
+  assert.ok(probeDark.includes("probe-ion-plume") && probeDark.includes("probe-scanner-cone"));
+  assert.ok(!/feGaussianBlur|feTurbulence/.test(probeDark));
+
+  // 3. Shortest-angle accumulation across +-180 deg wrap
+  assert.equal(practiceMod.normalizeShortestAngle(170, -170), 190);
+  assert.equal(practiceMod.normalizeShortestAngle(-170, 170), -190);
+  assert.equal(practiceMod.normalizeShortestAngle(10, 350), -10);
+
+  // 4. Probe dock always aims straight at planet center, and backward offset pushes strictly along rear axis
+  const dock = practiceMod.computeProbeDockPosition(500, 400, 46, 1280, 760);
+  const expectedFace = (Math.atan2(400 - dock.y, 500 - dock.x) * 180) / Math.PI;
+  assert.ok(Math.abs(dock.faceAngleDeg - expectedFace) < 1e-6);
+
+  const back0 = practiceMod.computeProbeBackwardOffset(0, 28);
+  assert.ok(Math.abs(back0.dx - -28) < 1e-4 && Math.abs(back0.dy) < 1e-4);
+  const back90 = practiceMod.computeProbeBackwardOffset(90, 8);
+  assert.ok(Math.abs(back90.dx) < 1e-4 && Math.abs(back90.dy - -8) < 1e-4);
+
+  // 5. Orbit failure rules for orbital, circumbinary, and dual_hub
+  const orbFail = practiceMod.computeOrbitFailureState("orbital", [
+    { ringIndex: 0, hubIndex: 0, status: "collapsed" },
+    { ringIndex: 1, hubIndex: 0, status: "idle" },
+  ]);
+  assert.deepEqual(orbFail.brokenHubRings, [0]);
+
+  const dualOneFail = practiceMod.computeOrbitFailureState("dual_hub", [
+    { ringIndex: 0, hubIndex: 0, status: "collapsed" },
+    { ringIndex: 0, hubIndex: 1, status: "idle" },
+    { ringIndex: 1, hubIndex: 0, status: "idle" },
+    { ringIndex: 1, hubIndex: 1, status: "idle" },
+  ]);
+  assert.deepEqual(dualOneFail.brokenHubRings, [0]);
+  assert.equal(dualOneFail.brokenBridge, true);
+
+  const circumOneFail = practiceMod.computeOrbitFailureState("circumbinary", [
+    { ringIndex: 0, hubIndex: 0, status: "collapsed" },
+    { ringIndex: 0, hubIndex: 1, status: "idle" },
+    { ringIndex: 1, hubIndex: 0, status: "idle" },
+  ]);
+  assert.deepEqual(circumOneFail.brokenHubRings, [], "outer ring stays intact while 1 circumbinary hub is still alive");
+  assert.equal(circumOneFail.brokenBinaryCoupler, true);
+
+  const circumBothFail = practiceMod.computeOrbitFailureState("circumbinary", [
+    { ringIndex: 0, hubIndex: 0, status: "collapsed" },
+    { ringIndex: 0, hubIndex: 1, status: "collapsed" },
+    { ringIndex: 1, hubIndex: 0, status: "idle" },
+  ]);
+  assert.deepEqual(circumBothFail.brokenHubRings, [0]);
+});
+
+// ============================================================================
+// Fase C1 (Gelombang 2): Arketipe Bintang & Gugus Asteroid, Urutan 3 Cincin, Star Hub & Remnant
+// ============================================================================
+
+test("practiceSector Fase C1: Wave 2 topics, Star/Asteroid SVGs, Nebula/Tersebar remnants, 3-ring order & Star-as-center", () => {
+  // 1. All 12 topics registered with proper Wave 2 massRanks and archetypes
+  assert.equal(practiceMod.DEFAULT_GENERATOR_TOPICS.length, 12);
+  assert.equal(practiceMod.getTopicArchetype("integral_dasar").visualType, "blue_giant");
+  assert.equal(practiceMod.getTopicMassRank("integral_dasar"), 80);
+  assert.equal(practiceMod.getTopicArchetype("matriks_det").visualType, "yellow_pulsar");
+  assert.equal(practiceMod.getTopicMassRank("matriks_det"), 65);
+  assert.equal(practiceMod.getTopicArchetype("kombinatorika").visualType, "red_dwarf");
+  assert.equal(practiceMod.getTopicMassRank("kombinatorika"), 50);
+  assert.equal(practiceMod.getTopicArchetype("statistika_dasar").visualType, "asteroid_cluster");
+  assert.equal(practiceMod.getTopicMassRank("statistika_dasar"), 10);
+
+  // 2. Wave 2 intact SVGs, remnants (Nebula / Tersebar), bursts (Supernova / Pecah Buyar), zero moons & zero heavy filters
+  const wave2Types = ["blue_giant", "yellow_pulsar", "red_dwarf", "asteroid_cluster"];
+  const expectedWave2Badges = {
+    blue_giant: "Nebula",
+    yellow_pulsar: "Nebula",
+    red_dwarf: "Nebula",
+    asteroid_cluster: "Tersebar",
+  };
+  const allocator = practiceBiomesMod.createSectorBiomeAllocator(4242);
+  for (const vt of wave2Types) {
+    const pal = allocator(vt);
+    const traits = practiceBiomesMod.buildPlanetVisualTraits(vt, 54321, pal);
+    assert.equal(traits.moonCount, 0, `${vt} must not spawn orbiting moons`);
+
+    const intactDark = practiceBiomesMod.renderProceduralCosmicNodeSvg(`w2_${vt}_d`, vt, traits, true);
+    const intactLight = practiceBiomesMod.renderProceduralCosmicNodeSvg(`w2_${vt}_l`, vt, traits, false);
+    assertCleanSvg(intactDark, `wave2 intact dark ${vt}`);
+    assertCleanSvg(intactLight, `wave2 intact light ${vt}`);
+    assert.ok(!/feTurbulence|feDisplacementMap|feGaussianBlur/.test(intactDark));
+    assert.ok(intactDark.includes(`planet-glow-w2_${vt}_d`), `unique radialGradient corona ID missing for ${vt}`);
+
+    const remDark = practiceBiomesMod.renderRemnantCosmicNodeSvg(`w2rem_${vt}_d`, vt, traits, true);
+    const remLight = practiceBiomesMod.renderRemnantCosmicNodeSvg(`w2rem_${vt}_l`, vt, traits, false);
+    assertCleanSvg(remDark, `wave2 remnant dark ${vt}`);
+    assertCleanSvg(remLight, `wave2 remnant light ${vt}`);
+    assert.ok(remDark.includes("is-remnant-svg"));
+    assert.ok(!/feTurbulence|feDisplacementMap|feGaussianBlur/.test(remDark));
+    assert.equal(practiceBiomesMod.getRemnantBadgeLabel(vt), expectedWave2Badges[vt]);
+
+    const burst = practiceBiomesMod.renderDestructionBurstMarkup(vt, pal.accent);
+    if (vt === "asteroid_cluster") {
+      assert.ok(burst.includes("is-scatter"), "asteroid_cluster burst must render scatter shards");
+    } else {
+      assert.ok(burst.includes("is-supernova") && burst.includes("practice-burst-ray"), `${vt} burst must render supernova`);
+    }
+  }
+
+  // 3. Round-robin biome cycle exhausts all 4 blue_giant biomes before repeating
+  const starLayout = practiceMod.generateSectorLayout(
+    { topicIds: ["integral_dasar"], difficulty: "medium", nodeCount: 8, defaultMode: "multiple_choice" },
+    888,
+    1280,
+    760,
+  );
+  const firstFourStarBiomes = new Set(starLayout.nodes.slice(0, 4).map((n) => n.traits.biomeId));
+  assert.equal(firstFourStarBiomes.size, practiceBiomesMod.BLUE_GIANT_BIOMES.length);
+
+  // 4. Formation selector supports Star-as-center Orbital when no Black Hole is present
+  assert.equal(practiceMod.selectSectorFormation([100, 80, 65, 30, 10], 5), "orbital");
+  assert.equal(practiceMod.selectSectorFormation([80, 65, 50, 30, 10], 5), "orbital");
+  assert.equal(practiceMod.selectSectorFormation([65, 30, 30, 10], 4), "orbital");
+  assert.equal(practiceMod.selectSectorFormation([50, 30, 30, 10], 4), "orbital");
+  assert.equal(practiceMod.selectSectorFormation([80, 80, 30, 10], 4), "circumbinary");
+  assert.equal(practiceMod.selectSectorFormation([80, 80, 50, 30, 30, 30, 10, 10, 10, 10, 10, 10], 12), "dual_hub");
+
+  // 5. Strict 3-ring ordering (Inner Stars -> Middle Planets -> Outer Asteroid Clusters) in mixed Orbital sessions
+  let verifiedThreeRing = false;
+  for (let seed = 1; seed <= 50; seed++) {
+    const layout = practiceMod.generateSectorLayout(
+      { topicIds: [], difficulty: "mixed", nodeCount: 16, defaultMode: "multiple_choice" },
+      seed * 73,
+      1280,
+      760,
+    );
+    if (layout.formation !== "orbital") continue;
+    const center = layout.nodes.find((n) => n.ringIndex === 0);
+    assert.ok(center && center.massRank === 100);
+    const orbiters = layout.nodes.filter((n) => n.ringIndex > 0);
+    const starRings = orbiters
+      .filter((n) => practiceBiomesMod.isStarVisualType(n.visualType))
+      .map((n) => n.ringIndex);
+    const planetRings = orbiters
+      .filter((n) => !practiceBiomesMod.isStarVisualType(n.visualType) && n.visualType !== "asteroid_cluster")
+      .map((n) => n.ringIndex);
+    const asteroidRings = orbiters
+      .filter((n) => n.visualType === "asteroid_cluster")
+      .map((n) => n.ringIndex);
+
+    assert.ok(starRings.length > 0 && planetRings.length > 0 && asteroidRings.length > 0, "mixed 16-node orbital must include stars, planets, and asteroids");
+    assert.ok(Math.max(...starRings) < Math.min(...planetRings), "Stars must sit strictly inside Planet ring");
+    assert.ok(Math.max(...planetRings) < Math.min(...asteroidRings), "Planets must sit strictly inside Asteroid ring");
+    verifiedThreeRing = true;
+    break;
+  }
+  assert.ok(verifiedThreeRing, "expected at least one 3-ring Orbital sector across seeds");
+
+  // 6. Star-as-center system (no Black Hole filter) puts Star at ringIndex 0 and breaks orbits when Star fails
+  const starSystem = practiceMod.generateSectorLayout(
+    {
+      topicIds: ["integral_dasar", "kombinatorika", "linear", "kabataku", "statistika_dasar"],
+      difficulty: "mixed",
+      nodeCount: 12,
+      defaultMode: "multiple_choice",
+    },
+    303,
+    1280,
+    760,
+  );
+  assert.ok(
+    starSystem.formation === "orbital" || starSystem.formation === "dual_hub",
+    `Star system without BH should form orbital or dual_hub, got ${starSystem.formation}`,
+  );
+  const starHubs = starSystem.nodes.filter((n) => n.ringIndex === 0);
+  assert.ok(starHubs.length >= 1 && starHubs.every((h) => practiceBiomesMod.isStarVisualType(h.visualType)));
+
+  const starHubFail = practiceMod.computeOrbitFailureState(
+    starSystem.formation,
+    starSystem.nodes.map((n) => (n.ringIndex === 0 ? { ...n, status: "collapsed" } : n)),
+  );
+  assert.ok(starHubFail.brokenHubRings.includes(0), "failing Star center must mark orbit rings broken");
+});
+
+// ============================================================================
+// Fase C2: Dual-Hub Bridge Corridor Guard, Local Mastery Store & Remedial Mode
+// ============================================================================
+
+test("practiceMastery & Fase C2: weak-topic scoring, safe storage sanitization, remedial preset, and Dual-Hub corridor guard", () => {
+  // 1. Storage persistence, corruption recovery, schema version guard & reset
+  const backing = new Map();
+  const mockStorage = {
+    getItem: (k) => (backing.has(k) ? backing.get(k) : null),
+    setItem: (k, v) => {
+      backing.set(k, String(v));
+    },
+    removeItem: (k) => {
+      backing.delete(k);
+    },
+  };
+
+  // Corrupt JSON and wrong schema version recover cleanly to empty store
+  mockStorage.setItem(practiceMasteryMod.PRACTICE_MASTERY_STORAGE_KEY, "{broken-json");
+  assert.deepEqual(practiceMasteryMod.loadMasteryStore(mockStorage).topics, {});
+
+  mockStorage.setItem(
+    practiceMasteryMod.PRACTICE_MASTERY_STORAGE_KEY,
+    JSON.stringify({ version: 99, updatedAt: 1, topics: { kabataku: { attempts: 3 } } }),
+  );
+  assert.deepEqual(practiceMasteryMod.loadMasteryStore(mockStorage).topics, {});
+
+  // Sanitizes invalid fields and caps recentMistakes at 3 unique non-empty strings
+  const sanitized = practiceMasteryMod.sanitizeMasteryStore({
+    version: 1,
+    updatedAt: 1000,
+    topics: {
+      "bad topic!": { attempts: 5, clearedCount: 2, collapsedCount: 3, totalShieldLost: 9 },
+      pecahan: {
+        attempts: 2,
+        clearedCount: 1,
+        collapsedCount: 1,
+        totalShieldLost: 4,
+        lastSeenAt: 999,
+        recentMistakes: ["  Hint A  ", "", "Hint A", "Hint B", "Hint C", "Hint D"],
+      },
+    },
+  });
+  assert.equal(Object.keys(sanitized.topics).length, 1);
+  assert.deepEqual(sanitized.topics.pecahan.recentMistakes, ["Hint A", "Hint B", "Hint C"]);
+
+  // 2. Outcome recording & deterministic computeWeakTopics ranking
+  let store = practiceMasteryMod.createEmptyMasteryStore(100);
+  // Flawless topic (0 shield lost, 0 collapsed) must NOT appear in weak list
+  store = practiceMasteryMod.recordTopicOutcome(store, {
+    topicId: "kabataku",
+    outcome: "cleared",
+    shieldsLost: 0,
+    nowMs: 1000,
+  });
+  // Mild weakness: cleared with 1 shield lost
+  store = practiceMasteryMod.recordTopicOutcome(store, {
+    topicId: "linear",
+    outcome: "cleared",
+    shieldsLost: 1,
+    mistakeHints: ["Lupa membalik tanda saat pindah ruas."],
+    nowMs: 2000,
+  });
+  // Heavy weakness: collapsed 2x with 3 shields lost each
+  store = practiceMasteryMod.recordTopicOutcome(store, {
+    topicId: "integral_dasar",
+    outcome: "collapsed",
+    shieldsLost: 3,
+    mistakeHints: ["Lupa menaikkan pangkat sebelum membagi.", "Salah urutan batas atas dan bawah."],
+    nowMs: 3000,
+  });
+  store = practiceMasteryMod.recordTopicOutcome(store, {
+    topicId: "integral_dasar",
+    outcome: "collapsed",
+    shieldsLost: 3,
+    mistakeHints: ["Lupa konstanta koefisien x.", "Salah substitusi batas bawah."],
+    nowMs: 4000,
+  });
+  // Medium weakness: 1 collapsed + 1 cleared
+  store = practiceMasteryMod.recordTopicOutcome(store, {
+    topicId: "eksponen_log",
+    outcome: "collapsed",
+    shieldsLost: 3,
+    mistakeHints: ["Pangkat penjumlahan bukan perkalian eksponen."],
+    nowMs: 3500,
+  });
+  store = practiceMasteryMod.recordTopicOutcome(store, {
+    topicId: "eksponen_log",
+    outcome: "cleared",
+    shieldsLost: 0,
+    nowMs: 3600,
+  });
+
+  assert.equal(practiceMasteryMod.saveMasteryStore(store, mockStorage), true);
+  const reloaded = practiceMasteryMod.loadMasteryStore(mockStorage);
+  assert.equal(reloaded.topics.integral_dasar.recentMistakes.length, 3, "recentMistakes capped at 3");
+
+  const weak = practiceMasteryMod.computeWeakTopics(reloaded);
+  assert.deepEqual(
+    weak.map((w) => w.topicId),
+    ["integral_dasar", "eksponen_log", "linear"],
+    "weak topics must rank strictly by collapsed ratio & shield loss, excluding flawless topics",
+  );
+
+  // 3. Remedial preset builder respects priority topics, empty state, and Heavy Cap on 12-node sectors
+  const emptyPreset = practiceMod.buildRemedialSectorConfig(
+    { topicIds: [], difficulty: "mixed", nodeCount: 12, defaultMode: "multiple_choice" },
+    practiceMasteryMod.createEmptyMasteryStore(),
+    practiceMod.DEFAULT_GENERATOR_TOPICS,
+  );
+  assert.equal(emptyPreset, null, "empty history must yield null remedial preset");
+
+  const remedial = practiceMod.buildRemedialSectorConfig(
+    { topicIds: [], difficulty: "mixed", nodeCount: 12, defaultMode: "multiple_choice" },
+    reloaded,
+    practiceMod.DEFAULT_GENERATOR_TOPICS,
+    ["matriks_det"],
+  );
+  assert.ok(remedial !== null);
+  assert.deepEqual(remedial.topicIds, ["matriks_det", "integral_dasar", "eksponen_log", "linear"]);
+
+  // Remedial 12-node sector containing Black Hole + Stars + Planet must preserve Orbital/Dual-Hub via Heavy Cap
+  const remLayout = practiceMod.generateSectorLayout(remedial.config, 515, 1280, 760);
+  assert.ok(
+    remLayout.formation === "orbital" || remLayout.formation === "dual_hub",
+    `remedial 12-node layout should stay orbital/dual_hub, got ${remLayout.formation}`,
+  );
+
+  // Reset clears storage completely
+  const afterReset = practiceMasteryMod.resetMasteryStore(mockStorage);
+  assert.equal(practiceMasteryMod.hasRecordedMasteryHistory(afterReset), false);
+  assert.equal(mockStorage.getItem(practiceMasteryMod.PRACTICE_MASTERY_STORAGE_KEY), null);
+
+  // 4. Dual-Hub Middle Bridge Corridor Guard (Landscape & Portrait, 12 & 16 objects)
+  let checkedLandscape = 0;
+  let checkedPortrait = 0;
+  for (const [viewW, viewH, portraitFlag] of [
+    [1280, 760, false],
+    [390, 844, true],
+  ]) {
+    for (const nodeCount of [12, 16]) {
+      for (let seed = 1; seed <= 30; seed++) {
+        const layout = practiceMod.generateSectorLayout(
+          { topicIds: [], difficulty: "mixed", nodeCount, defaultMode: "multiple_choice" },
+          seed * 131 + nodeCount,
+          viewW,
+          viewH,
+        );
+        if (layout.formation !== "dual_hub") continue;
+        if (portraitFlag) checkedPortrait += 1;
+        else checkedLandscape += 1;
+
+        const hubA = layout.nodes.find((n) => n.ringIndex === 0 && n.hubIndex === 0);
+        const hubB = layout.nodes.find((n) => n.ringIndex === 0 && n.hubIndex === 1);
+        assert.ok(hubA && hubB, "dual_hub must have Hub A and Hub B");
+
+        const orbA = layout.nodes.filter((n) => n.ringIndex > 0 && n.hubIndex === 0);
+        const orbB = layout.nodes.filter((n) => n.ringIndex > 0 && n.hubIndex === 1);
+
+        // Every orbiter must lie strictly outside +-25 deg facing-partner corridor
+        for (const n of orbA) {
+          const angle = Math.atan2(n.y - hubA.y, n.x - hubA.x);
+          assert.equal(
+            practiceMod.isInsideDualHubForbiddenCone(angle, 0, portraitFlag, 25),
+            false,
+            `Hub A orbiter invaded bridge corridor (portrait=${portraitFlag}, seed=${seed}, angle=${((angle * 180) / Math.PI).toFixed(1)}deg)`,
+          );
+        }
+        for (const n of orbB) {
+          const angle = Math.atan2(n.y - hubB.y, n.x - hubB.x);
+          assert.equal(
+            practiceMod.isInsideDualHubForbiddenCone(angle, 1, portraitFlag, 25),
+            false,
+            `Hub B orbiter invaded bridge corridor (portrait=${portraitFlag}, seed=${seed}, angle=${((angle * 180) / Math.PI).toFixed(1)}deg)`,
+          );
+        }
+
+        // Cross-hub inter-node minimum pixel distance must keep bridge corridor wide open
+        for (const a of orbA) {
+          for (const b of orbB) {
+            const distPx = Math.hypot(a.wx - b.wx, a.wy - b.wy);
+            assert.ok(
+              distPx >= 120,
+              `Dual-Hub cross-corridor nodes too close (${distPx.toFixed(1)}px) on portrait=${portraitFlag}, count=${nodeCount}, seed=${seed}`,
+            );
+          }
+        }
+      }
+    }
+  }
+  assert.ok(checkedLandscape >= 10 && checkedPortrait >= 10, "expected >=10 Dual-Hub layouts verified in both orientations");
+
+  // 5. KaTeX Font-Scale Zoom bounds, cycle, storage persistence & Quick Inspect Esc priority
+  assert.deepEqual([...practiceMod.PRACTICE_MATH_SCALE_STEPS], [1, 1.25, 1.45]);
+  assert.equal(practiceMod.sanitizePracticeMathScale(undefined), 1);
+  assert.equal(practiceMod.sanitizePracticeMathScale("invalid"), 1);
+  assert.equal(practiceMod.sanitizePracticeMathScale(-2), 1);
+  assert.equal(practiceMod.sanitizePracticeMathScale("1.25"), 1.25);
+  assert.equal(practiceMod.sanitizePracticeMathScale(9), 1.45);
+  assert.equal(practiceMod.sanitizePracticeMathScale(1.05), 1);
+
+  // Step bounds clamping [1, 1.45]
+  assert.equal(practiceMod.stepPracticeMathScale(1, -1), 1);
+  assert.equal(practiceMod.stepPracticeMathScale(1, 1), 1.25);
+  assert.equal(practiceMod.stepPracticeMathScale(1.25, 1), 1.45);
+  assert.equal(practiceMod.stepPracticeMathScale(1.45, 1), 1.45);
+  assert.equal(practiceMod.stepPracticeMathScale(1.45, -1), 1.25);
+
+  // Cycle 1 -> 1.25 -> 1.45 -> 1
+  assert.equal(practiceMod.cyclePracticeMathScale(1), 1.25);
+  assert.equal(practiceMod.cyclePracticeMathScale(1.25), 1.45);
+  assert.equal(practiceMod.cyclePracticeMathScale(1.45), 1);
+
+  // localStorage persistence roundtrip & corrupt recovery
+  assert.equal(practiceMod.loadPracticeMathScale(mockStorage), 1);
+  assert.equal(practiceMod.savePracticeMathScale(1.45, mockStorage), true);
+  assert.equal(practiceMod.loadPracticeMathScale(mockStorage), 1.45);
+  mockStorage.setItem(practiceMod.PRACTICE_MATH_SCALE_KEY, "NaN");
+  assert.equal(practiceMod.loadPracticeMathScale(mockStorage), 1);
+
+  // Esc priority: 1st Esc closes Quick Inspect only, 2nd Esc exits Focus Zoom
+  assert.equal(
+    practiceMod.resolvePracticeEscapeAction({
+      isInspectOpen: true,
+      isConfigOpen: true,
+      isKeypadOpen: true,
+      hasActiveNode: true,
+    }),
+    "close_inspect",
+    "1st Esc must close Quick Inspect without leaving Focus Zoom",
+  );
+  assert.equal(
+    practiceMod.resolvePracticeEscapeAction({
+      isInspectOpen: false,
+      isConfigOpen: false,
+      isKeypadOpen: false,
+      hasActiveNode: true,
+    }),
+    "exit_focus",
+    "2nd Esc after Quick Inspect closes must exit Focus Zoom to Overview",
+  );
+  assert.equal(
+    practiceMod.resolvePracticeEscapeAction({
+      isInspectOpen: false,
+      isConfigOpen: false,
+      isKeypadOpen: true,
+      hasActiveNode: true,
+    }),
+    "close_keypad",
+  );
+  assert.equal(
+    practiceMod.resolvePracticeEscapeAction({
+      isInspectOpen: false,
+      isConfigOpen: false,
+      isKeypadOpen: false,
+      hasActiveNode: false,
+    }),
+    "none",
+  );
 });
 
 test.after(() => {

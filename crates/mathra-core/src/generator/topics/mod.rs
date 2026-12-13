@@ -1,0 +1,12 @@
+pub mod biner_bitwise;
+pub mod eksponen_log;
+pub mod integral_dasar;
+pub mod kabataku;
+pub mod kombinatorika;
+pub mod kuadrat;
+pub mod linear;
+pub mod matriks_det;
+pub mod pecahan;
+pub mod spldv;
+pub mod statistika_dasar;
+pub mod turunan_dasar;

@@ -1,3 +1,5 @@
+mod generator_cmd;
+
 use std::collections::BTreeMap;
 use std::str::FromStr;
 use std::sync::Mutex;
@@ -1940,6 +1942,9 @@ pub fn run() {
             compute_regression,
             compute_t_test,
             compute_normal_prob,
+            generator_cmd::list_generator_topics,
+            generator_cmd::generate_question,
+            generator_cmd::evaluate_generated_answer,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mathra");

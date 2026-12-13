@@ -19,6 +19,19 @@ export interface MathraSettings {
   showBranchLinks: boolean;
   skinMotion: SkinMotionMode;
   skinCardPlacement: CardCraftPlacement;
+  liteMode: boolean;
+}
+
+function detectInitialLiteMode(): boolean {
+  try {
+    return Boolean(
+      typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    );
+  } catch {
+    return false;
+  }
 }
 
 export const DEFAULT_SETTINGS: MathraSettings = {
@@ -35,6 +48,7 @@ export const DEFAULT_SETTINGS: MathraSettings = {
   showBranchLinks: true,
   skinMotion: "live",
   skinCardPlacement: "top-left",
+  liteMode: false,
 };
 
 export const STEP_SPEED_MS: Record<StepSpeedKey, number> = {
@@ -46,9 +60,10 @@ export const STEP_SPEED_MS: Record<StepSpeedKey, number> = {
 const SETTINGS_STORAGE_KEY = "mathra-settings-v1";
 
 export function loadMathraSettings(): MathraSettings {
+  const defaultLite = detectInitialLiteMode();
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS };
+    if (!raw) return { ...DEFAULT_SETTINGS, liteMode: defaultLite };
     const parsed = JSON.parse(raw) as Partial<MathraSettings>;
     return {
       stepOpenMode:
@@ -118,9 +133,10 @@ export function loadMathraSettings(): MathraSettings {
         parsed.skinCardPlacement === "bottom"
           ? parsed.skinCardPlacement
           : DEFAULT_SETTINGS.skinCardPlacement,
+      liteMode: typeof parsed.liteMode === "boolean" ? parsed.liteMode : defaultLite,
     };
   } catch {
-    return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, liteMode: defaultLite };
   }
 }
 
