@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.2.0%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
+  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.2.5%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-GPL--3.0-10b981?style=flat-square" alt="Lisensi GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Offline-100%25%20Lokal-f59e0b?style=flat-square" alt="Offline" />
@@ -42,6 +42,15 @@ Mathra dirancang sebagai ruang belajar matematika visual tempat pengguna bisa be
 | Vektor & Geometri 2D | Grid Luas Perkalian Pecahan | Perkalian Bersusun Per Digit | Katalog Rumus Siap Pakai |
 | :---: | :---: | :---: | :---: |
 | <img src="preview/photo_51545.png" alt="Widget Vektor dan Geometri 2D" width="185" /> | <img src="preview/photo_51546.png" alt="Perkalian Pecahan Grid Luas" width="185" /> | <img src="preview/photo_51544.png" alt="Perkalian Bersusun Spotlight" width="185" /> | <img src="preview/photo_51541.png" alt="Katalog Rumus Mathra" width="185" /> |
+
+## Pembaruan v0.2.5 · Sektor Latihan Orbital & Remedial
+
+Lihat catatan lengkap seluruh versi di [CHANGELOG.md](CHANGELOG.md).
+
+- **Tab Sektor Latihan (12 Topik Eksak Deterministik):** Latihan soal offline tanpa AI yang langsung terhubung ke mesin `mathra-core` dengan opsi Pilihan Ganda instan dan Mode Isian Eksak. Mencakup 12 topik dari SD sampai Kuliah: Kabataku, Pecahan, Linear 1 Variabel, Kuadrat, SPLDV, Statistika Deskriptif (Mean), Eksponen & Logaritma, Turunan Dasar, Integral Dasar, Determinan Matriks, Kombinatorika & Faktorial, serta Biner & Bitwise. Setiap soal punya tombol **`Buka di Papan ↗`** untuk membedah langkah penyelesaiannya.
+- **Tata Letak Orbital Berbasis Massa & Arketipe Kosmik:** Objek latihan otomatis membentuk sistem **Orbital** (3 cincin: Bintang, Planet, Gugus Asteroid), **Circumbinary**, **Dual-Hub** (dengan koridor jembatan tengah yang lega), atau **Jittered Grid** untuk sesi `4 | 6 | 8 | 12 | 16` objek. Tersedia 8 arketipe visual dengan bioma prosedural, pesawat probe **Recon Ship** berotasi dinamis, 6 wujud **remnant** permanen (*Puing*, *Inti*, *Retakan*, *Offline*, *Nebula*, *Tersebar*), dan **Kotak Hitam Evaluasi** untuk meninjau kesalahan.
+- **Mode Remedial (`Pindai Titik Lemah`) & Zoom Rumus Soal:** Riwayat latihan tersimpan lokal secara offline untuk mengurutkan topik prioritas remedial lewat tombol **`Pindai Titik Lemah`** di konfigurasi sektor maupun **`Latih Titik Lemah`** pada banner `Sektor Tuntas`. Panel soal dilengkapi kontrol skala font KaTeX tajam (`A− / 1× / A+`) tanpa blur dan mode **Quick Inspect (`⤢`)** skala besar.
+- **Mode Ringan & Optimasi 60fps:** Saklar **Mode Ringan** di Pengaturan mematikan animasi berat untuk perangkat hemat daya, dilengkapi palet tinta astronomi Tema Terang dan optimasi viewport culling di Papan Utama.
 
 ## Pembaruan v0.2.0 · Cosmos
 

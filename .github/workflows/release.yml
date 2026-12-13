@@ -12,9 +12,9 @@ on:
         default: false
         type: boolean
       release_tag:
-        description: "Release tag name (used only when publish_release is checked, e.g. v0.1.1)"
+        description: "Release tag name (used only when publish_release is checked, e.g. v0.2.5)"
         required: false
-        default: "v0.1.1"
+        default: "v0.2.5"
         type: string
 
 permissions:
@@ -63,14 +63,17 @@ jobs:
       - name: Run mathra-core unit, PBT, hardening & adversarial tests
         run: cargo test -p mathra-core
 
-      - name: Run Tauri IPC contract tests
-        run: cargo test -p mathra-app --lib ipc_contract_tests
+      - name: Run Tauri IPC & generator command tests
+        run: cargo test -p mathra-app --lib
 
       - name: Run 733-check Independent Python Differential Oracle
         run: python3 scripts/verify_differential_oracle.py
 
       - name: Run frontend unit, strict SVG XML & WCAG contrast tests
         run: npm --prefix app run test:unit
+
+      - name: Run frontend UI smoke & 80-card 60fps benchmark
+        run: npm --prefix app run smoke
 
       - name: Build TypeScript & Vite production bundle
         run: npm --prefix app run build
@@ -317,6 +320,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
       - name: Download all platform artifacts
         uses: actions/download-artifact@v7
         with:
@@ -365,11 +371,26 @@ jobs:
             exit 1
           fi
 
+          VER="${TAG#v}"
+          CHANGELOG_SECTION=""
+          if [ -f CHANGELOG.md ]; then
+            CHANGELOG_SECTION="$(awk -v ver="$VER" '
+              index($0, "## [" ver "]") == 1 { capture=1; next }
+              capture && /^## \[/ { exit }
+              capture { print }
+            ' CHANGELOG.md)"
+          fi
+
           {
             echo "## Mathra ${TAG}"
             echo ""
-            echo "Build otomatis lintas platform (**Windows**, **Linux**, dan **Android ARM64**) dilengkapi verifikasi integritas \`SHA256SUMS.txt\`."
-            echo ""
+            if [ -n "$CHANGELOG_SECTION" ]; then
+              printf '%s\n' "$CHANGELOG_SECTION"
+              echo ""
+            else
+              echo "Build otomatis lintas platform (**Windows**, **Linux**, dan **Android ARM64**) dilengkapi verifikasi integritas \`SHA256SUMS.txt\`."
+              echo ""
+            fi
             echo "### Verifikasi Checksum"
             echo "- **Linux/macOS:** \`sha256sum -c SHA256SUMS.txt\`"
             echo "- **Windows (PowerShell):** \`Get-FileHash <nama-file> -Algorithm SHA256\`"
