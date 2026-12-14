@@ -4027,6 +4027,154 @@ fn build_derivative_tangent_visual(
     })
 }
 
+/// Builds 1-level flat `sub_steps` explaining how `f'(x) = 0` is solved for critical points.
+fn build_stationary_solve_sub_steps(outcome: &EquationOutcome, var: &str) -> Vec<LinearStep> {
+    let fmt_atom = |v: &ExactValue| -> String {
+        let t = v.to_latex();
+        if v.is_negative() || t.contains(r"\frac") {
+            format!(r"\left({t}\right)")
+        } else {
+            t
+        }
+    };
+
+    match outcome {
+        EquationOutcome::Linear { trace } => {
+            let filtered: Vec<LinearStep> = trace
+                .steps
+                .iter()
+                .filter(|s| s.kind != LinearStepKind::Initial)
+                .take(6)
+                .map(|s| {
+                    let mut flat = s.clone();
+                    flat.sub_steps.clear();
+                    flat
+                })
+                .collect();
+            if !filtered.is_empty() {
+                filtered
+            } else {
+                trace
+                    .steps
+                    .iter()
+                    .take(6)
+                    .map(|s| {
+                        let mut flat = s.clone();
+                        flat.sub_steps.clear();
+                        flat
+                    })
+                    .collect()
+            }
+        }
+        EquationOutcome::Quadratic {
+            variable,
+            a,
+            b,
+            c,
+            discriminant,
+            roots,
+            ..
+        } => {
+            let a_tex = a.to_latex();
+            let b_tex = b.to_latex();
+            let c_tex = c.to_latex();
+            let a_p = fmt_atom(a);
+            let b_p = fmt_atom(b);
+            let c_p = fmt_atom(c);
+            let disc_tex = discriminant.to_latex();
+            let coeff_eq = format!(r"a = {a_tex},\; b = {b_tex},\; c = {c_tex}");
+            let disc_eq = format!(r"D = {b_p}^2 - 4 \cdot {a_p} \cdot {c_p} = {disc_tex}");
+
+            let mut subs = vec![
+                LinearStep::new(
+                    LinearStepKind::Initial,
+                    format!("Identifikasi koefisien persamaan kuadrat $f'({var}) = 0$"),
+                    coeff_eq.clone(),
+                    coeff_eq,
+                ),
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Hitung diskriminan $D = b^2 - 4ac$",
+                    disc_eq.clone(),
+                    disc_eq,
+                ),
+            ];
+
+            let two = ExactValue::from_int(2);
+            let neg_b = b.checked_neg();
+            if roots.is_empty() {
+                let empty_eq = format!(r"{variable} \in \emptyset");
+                subs.push(LinearStep::new(
+                    LinearStepKind::Conclude,
+                    format!("Karena $D < 0$, persamaan $f'({var}) = 0$ tidak punya akar real"),
+                    empty_eq.clone(),
+                    empty_eq,
+                ));
+            } else if roots.len() == 1 {
+                let r0_tex = roots[0].to_latex();
+                let eq = if let Ok(denom) = two.checked_mul(a) {
+                    format!(
+                        r"{variable} = \frac{{-{b_p}}}{{2 \cdot {a_p}}} = \frac{{{}}}{{{}}} = {r0_tex}",
+                        neg_b.to_latex(),
+                        denom.to_latex()
+                    )
+                } else {
+                    format!(r"{variable} = {r0_tex}")
+                };
+                subs.push(LinearStep::new(
+                    LinearStepKind::DivideByCoefficient,
+                    format!("Karena $D = 0$, cari satu akar kembar lewat ${variable} = \\frac{{-b}}{{2a}}$"),
+                    eq.clone(),
+                    eq,
+                ));
+            } else {
+                let abc_eq = match (two.checked_mul(a), discriminant.checked_sqrt()) {
+                    (Ok(denom), Ok(sqrt_d)) => format!(
+                        r"{variable} = \frac{{-{b_p} \pm \sqrt{{{disc_tex}}}}}{{2 \cdot {a_p}}} = \frac{{{} \pm {}}}{{{}}}",
+                        neg_b.to_latex(),
+                        sqrt_d.to_latex(),
+                        denom.to_latex()
+                    ),
+                    _ => format!(r"{variable} = \frac{{-{b_p} \pm \sqrt{{{disc_tex}}}}}{{2 \cdot {a_p}}}"),
+                };
+                subs.push(LinearStep::new(
+                    LinearStepKind::DivideByCoefficient,
+                    format!("Masukkan $a, b,$ dan $D$ ke rumus ABC"),
+                    abc_eq.clone(),
+                    abc_eq,
+                ));
+                let split_eq = format!(
+                    r"{variable}_1 = {},\; {variable}_2 = {}",
+                    roots[0].to_latex(),
+                    roots[1].to_latex()
+                );
+                subs.push(LinearStep::new(
+                    LinearStepKind::Conclude,
+                    "Pisahkan dua akar sebagai calon titik stasioner",
+                    split_eq.clone(),
+                    split_eq,
+                ));
+            }
+            subs
+        }
+        EquationOutcome::NumericRoots { variable, roots } if !roots.is_empty() => roots
+            .iter()
+            .take(6)
+            .enumerate()
+            .map(|(i, &r)| {
+                let eq = format!(r"{variable}_{{{}}} \approx {}", i + 1, format_clean_f64(r));
+                LinearStep::new(
+                    LinearStepKind::Conclude,
+                    format!("Hampiri akar numerik $f'({var}) = 0$"),
+                    eq.clone(),
+                    eq,
+                )
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// Finds stationary points (`f'(x) = 0`) and classifies local min/max via second derivative test `f''(x)`.
 pub fn generate_stationary_points_steps(
     expr_str: &str,
@@ -4039,28 +4187,29 @@ pub fn generate_stationary_points_steps(
     let eq_src = format!("{} = 0", d1.to_plain_string());
     let outcome = solve_equation_str(&eq_src, env)?;
 
+    let d1_subs = build_derivative_sub_steps(&ast, var, &d1);
+    let solve_subs = build_stationary_solve_sub_steps(&outcome, var);
     let mut steps = vec![
-        LinearStep {
-            kind: LinearStepKind::Initial,
-            description: "Cari turunan pertama f'(x)".into(),
-            left_latex: format!("f'({var})"),
-            right_latex: d1.to_latex(),
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: "Syarat stasioner: f'(x) = 0".into(),
-            left_latex: d1.to_latex(),
-            right_latex: "0".into(),
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::DivideByCoefficient,
-            description: "Selesaikan persamaan f'(x) = 0".into(),
-            left_latex: outcome.to_latex(),
-            right_latex: outcome.to_latex(),
-            sub_steps: Vec::new(),
-        },
+        LinearStep::new(
+            LinearStepKind::Initial,
+            format!("Cari turunan pertama $f'({var})$"),
+            format!("f'({var})"),
+            d1.to_latex(),
+        )
+        .with_sub_steps(d1_subs),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Atur syarat stasioner $f'({var}) = 0$"),
+            d1.to_latex(),
+            "0",
+        ),
+        LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            format!("Selesaikan persamaan $f'({var}) = 0$ untuk mencari titik kritis"),
+            outcome.to_latex(),
+            outcome.to_latex(),
+        )
+        .with_sub_steps(solve_subs),
     ];
 
     // Classify exact critical points using second derivative test f''(x).
@@ -4075,13 +4224,16 @@ pub fn generate_stationary_points_steps(
 
     let mut markers = Vec::new();
     if !crit_vals.is_empty() {
-        steps.push(LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: "Uji turunan kedua f''(x)".into(),
-            left_latex: format!("f''({var})"),
-            right_latex: d2.to_latex(),
-            sub_steps: Vec::new(),
-        });
+        let d2_subs = build_derivative_sub_steps(&d1, var, &d2);
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Cari turunan kedua $f''({var})$ untuk uji ekstrem"),
+                format!("f''({var})"),
+                d2.to_latex(),
+            )
+            .with_sub_steps(d2_subs),
+        );
         for x0 in &crit_vals {
             let mut local = env.clone();
             local.insert(var.to_string(), x0.clone());
@@ -4096,44 +4248,95 @@ pub fn generate_stationary_points_steps(
                 let step_idx = steps.len();
                 let xf = x0.to_f64();
                 let yf = y0.to_f64();
+                let x0_tex = x0.to_latex();
+                let y0_tex = y0.to_latex();
+                let c2_tex = c2.to_latex();
                 if xf.is_finite() && yf.is_finite() {
                     markers.push(StationaryMarker {
                         x: xf,
                         y: yf,
-                        x_latex: x0.to_latex(),
-                        y_latex: y0.to_latex(),
+                        x_latex: x0_tex.clone(),
+                        y_latex: y0_tex.clone(),
                         kind: kind_tag.to_string(),
                         label: format!("{short_label} ({x0}, {y0})"),
                         step_idx,
                     });
                 }
-                steps.push(LinearStep {
-                    kind: LinearStepKind::Conclude,
-                    description: format!(
-                        "Pada {var} = {x0}: f''({x0}) = {c2} → {kind_label}"
+
+                // Show-Before-Eval sub_steps for f(x0) and f''(x0)
+                let x0_expr = Expr::Literal(x0.clone());
+                let y0_raw = substitute_unevaluated(&ast, var, &x0_expr).to_latex();
+                let c2_raw = substitute_unevaluated(&d2, var, &x0_expr).to_latex();
+                let y0_eq = if y0_raw == y0_tex {
+                    format!(r"f\left({x0_tex}\right) = {y0_tex}")
+                } else {
+                    format!(r"f\left({x0_tex}\right) = {y0_raw} = {y0_tex}")
+                };
+                let c2_eq = if c2_raw == c2_tex {
+                    format!(r"f''\left({x0_tex}\right) = {c2_tex}")
+                } else {
+                    format!(r"f''\left({x0_tex}\right) = {c2_raw} = {c2_tex}")
+                };
+                let (verdict_desc, verdict_eq) = if c2.is_zero() {
+                    (
+                        format!(
+                            "Karena $f''({x0_tex}) = 0$, uji turunan kedua belum memastikan jenis ekstrem"
+                        ),
+                        format!(r"f''\left({x0_tex}\right) = 0 \implies \text{{perlu uji tanda }} f'({var})"),
+                    )
+                } else if c2.is_negative() {
+                    (
+                        format!("Karena $f''({x0_tex}) = {c2_tex} < 0$, kurva cekung ke bawah"),
+                        format!(r"f''\left({x0_tex}\right) < 0 \implies \text{{maksimum lokal}}"),
+                    )
+                } else {
+                    (
+                        format!("Karena $f''({x0_tex}) = {c2_tex} > 0$, kurva cekung ke atas"),
+                        format!(r"f''\left({x0_tex}\right) > 0 \implies \text{{minimum lokal}}"),
+                    )
+                };
+                let crit_subs = vec![
+                    LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!("Hitung ordinat dengan mengganti ${var} = {x0_tex}$ ke $f({var})$"),
+                        y0_eq.clone(),
+                        y0_eq,
                     ),
-                    left_latex: format!(
-                        r"\left({}, {}\right) \;\rightarrow\; \text{{{kind_label}}}",
-                        x0.to_latex(),
-                        y0.to_latex()
+                    LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!("Uji kelengkungan dengan mengganti ${var} = {x0_tex}$ ke $f''({var})$"),
+                        c2_eq.clone(),
+                        c2_eq,
                     ),
-                    right_latex: format!(
-                        r"\left({}, {}\right) \;\rightarrow\; \text{{{kind_label}}}",
-                        x0.to_latex(),
-                        y0.to_latex()
+                    LinearStep::new(
+                        LinearStepKind::Conclude,
+                        verdict_desc,
+                        verdict_eq.clone(),
+                        verdict_eq,
                     ),
-                    sub_steps: Vec::new(),
-                });
+                ];
+
+                let pt_eq = format!(
+                    r"\left({x0_tex}, {y0_tex}\right) \;\rightarrow\; \text{{{kind_label}}}"
+                );
+                steps.push(
+                    LinearStep::new(
+                        LinearStepKind::Conclude,
+                        format!("Pada ${var} = {x0_tex}$, nilai $f''({x0_tex}) = {c2_tex}$ ({kind_label})"),
+                        pt_eq.clone(),
+                        pt_eq,
+                    )
+                    .with_sub_steps(crit_subs),
+                );
             }
         }
     } else {
-        steps.push(LinearStep {
-            kind: LinearStepKind::Conclude,
-            description: "Hasil titik stasioner".into(),
-            left_latex: r"\text{Hasil}".into(),
-            right_latex: outcome.to_latex(),
-            sub_steps: Vec::new(),
-        });
+        steps.push(LinearStep::new(
+            LinearStepKind::Conclude,
+            "Hasil titik stasioner",
+            r"\text{Hasil}",
+            outcome.to_latex(),
+        ));
     }
 
     let summary_latex = outcome.to_latex();
@@ -6614,5 +6817,70 @@ mod tests {
             lhop_step.sub_steps[2]
         );
         assert!(lhop_step.sub_steps.iter().all(|sub| sub.sub_steps.is_empty()));
+    }
+
+    #[test]
+    fn wave4_stationary_points_attach_solve_and_show_before_eval_sub_steps() {
+        let env = BTreeMap::new();
+        // f(x) = x^3 - 3x^2 + 2 -> f'(x) = 3x^2 - 6x = 0 -> x = 0 (max, y=2), x = 2 (min, y=-2)
+        let out = generate_stationary_points_steps("x^3 - 3*x^2 + 2", "x", &env).unwrap();
+        let steps = match out {
+            MethodStepsOutput::IntegralVisual { steps, .. }
+            | MethodStepsOutput::StepsList { steps, .. } => steps,
+            other => panic!("unexpected stationary output: {other:?}"),
+        };
+        assert!(steps.len() >= 6);
+        for st in &steps {
+            assert_eq!(st.description.matches('$').count() % 2, 0, "unbalanced `$` in {}", st.description);
+            assert!(
+                !st.description.contains('→'),
+                "ASCII arrow leaked into description: {}",
+                st.description
+            );
+            assert!(st.sub_steps.len() <= 8, "sub_steps exceed cap: {}", st.sub_steps.len());
+            for sub in &st.sub_steps {
+                assert!(sub.sub_steps.is_empty(), "sub_steps must stay 1-level flat");
+                assert_eq!(sub.description.matches('$').count() % 2, 0);
+            }
+        }
+        // Step 2 solves f'(x) = 0 with quadratic sub_steps (a,b,c + D + ABC + roots)
+        assert!(
+            steps[2].sub_steps.len() >= 3,
+            "f'(x)=0 step must expose solving sub_steps: {:?}",
+            steps[2].sub_steps
+        );
+        assert!(
+            steps[2].sub_steps.iter().any(|s| s.left_latex.contains("D =")),
+            "expected discriminant sub_step in f'(x)=0: {:?}",
+            steps[2].sub_steps
+        );
+        // Critical point steps expose Show-Before-Eval f(x0) and f''(x0)
+        let crit_steps: Vec<&LinearStep> = steps
+            .iter()
+            .filter(|s| s.kind == LinearStepKind::Conclude)
+            .collect();
+        assert_eq!(crit_steps.len(), 2);
+        for cs in crit_steps {
+            assert_eq!(cs.sub_steps.len(), 3);
+            assert!(
+                cs.sub_steps[0].left_latex.contains(r"f\left("),
+                "expected Show-Before-Eval f(x0): {:?}",
+                cs.sub_steps[0]
+            );
+            assert!(
+                cs.sub_steps[1].left_latex.contains(r"f''\left("),
+                "expected Show-Before-Eval f''(x0): {:?}",
+                cs.sub_steps[1]
+            );
+        }
+
+        // Also test linear f'(x) = 0 case: f(x) = x^2 - 4x + 5 -> f'(x) = 2x - 4 = 0 -> x = 2
+        let out_lin = generate_stationary_points_steps("x^2 - 4*x + 5", "x", &env).unwrap();
+        let lin_steps = match out_lin {
+            MethodStepsOutput::IntegralVisual { steps, .. }
+            | MethodStepsOutput::StepsList { steps, .. } => steps,
+            other => panic!("unexpected stationary output: {other:?}"),
+        };
+        assert!(!lin_steps[2].sub_steps.is_empty(), "linear f'(x)=0 must expose isolation sub_steps");
     }
 }

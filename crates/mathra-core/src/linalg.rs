@@ -343,34 +343,30 @@ pub fn generate_lu_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathErro
     let summary_latex = format!("L = {l_tex},\\ U = {u_tex}");
 
     let steps = vec![
-        LinearStep {
-            kind: LinearStepKind::Initial,
-            description: "Matriks awal A".into(),
-            left_latex: "A".into(),
-            right_latex: val.to_latex(),
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: "Matriks permutasi baris P (pivoting parsial)".into(),
-            left_latex: "P".into(),
-            right_latex: p_tex,
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: "Matriks segitiga bawah L".into(),
-            left_latex: "L".into(),
-            right_latex: l_tex,
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::Conclude,
-            description: "Matriks segitiga atas U (memenuhi P·A = L·U)".into(),
-            left_latex: "U".into(),
-            right_latex: u_tex,
-            sub_steps: Vec::new(),
-        },
+        LinearStep::new(
+            LinearStepKind::Initial,
+            "Matriks awal $A$",
+            "A",
+            val.to_latex(),
+        ),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Matriks permutasi baris $P$ (pivoting parsial)",
+            "P",
+            p_tex,
+        ),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Matriks segitiga bawah $L$",
+            "L",
+            l_tex,
+        ),
+        LinearStep::new(
+            LinearStepKind::Conclude,
+            "Matriks segitiga atas $U$ yang memenuhi $PA = LU$",
+            "U",
+            u_tex,
+        ),
     ];
 
     Ok(MethodStepsOutput::StepsList {
@@ -393,7 +389,9 @@ pub fn generate_svd_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathErr
         .copied()
         .filter(|&s| s > eps)
         .fold(f64::INFINITY, f64::min);
-    let cond_tex = if rank == dm.nrows().min(dm.ncols()) && s_min.is_finite() && s_min > 0.0 {
+    let is_well_conditioned =
+        rank == dm.nrows().min(dm.ncols()) && s_min.is_finite() && s_min > 0.0;
+    let cond_tex = if is_well_conditioned {
         fmt_f64_clean(s_max / s_min)
     } else {
         r"\infty\ (\text{singular})".to_string()
@@ -407,47 +405,75 @@ pub fn generate_svd_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathErr
         .join(r",\ ");
 
     let mut steps = vec![
-        LinearStep {
-            kind: LinearStepKind::Initial,
-            description: "Faktorisasi nilai singular A = U·Σ·Vᵀ".into(),
-            left_latex: "A".into(),
-            right_latex: val.to_latex(),
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: "Nilai singular (σ₁ ≥ σ₂ ≥ ...)".into(),
-            left_latex: sigma_list.clone(),
-            right_latex: sigma_list.clone(),
-            sub_steps: Vec::new(),
-        },
+        LinearStep::new(
+            LinearStepKind::Initial,
+            r"Faktorisasi nilai singular $A = U \Sigma V^{\mathsf{T}}$",
+            "A",
+            val.to_latex(),
+        ),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            r"Nilai singular ($\sigma_1 \ge \sigma_2 \ge \dots$)",
+            sigma_list.clone(),
+            sigma_list.clone(),
+        ),
     ];
     if let Some(u) = &svd.u {
-        steps.push(LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: "Matriks ortogonal kiri U".into(),
-            left_latex: "U".into(),
-            right_latex: fmt_dmatrix_latex(u),
-            sub_steps: Vec::new(),
-        });
+        steps.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Matriks ortogonal kiri $U$",
+            "U",
+            fmt_dmatrix_latex(u),
+        ));
     }
     if let Some(vt) = &svd.v_t {
-        steps.push(LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: "Matriks ortogonal kanan Vᵀ".into(),
-            left_latex: r"V^{\mathsf{T}}".into(),
-            right_latex: fmt_dmatrix_latex(vt),
-            sub_steps: Vec::new(),
-        });
+        steps.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            r"Matriks ortogonal kanan $V^{\mathsf{T}}$",
+            r"V^{\mathsf{T}}",
+            fmt_dmatrix_latex(vt),
+        ));
     }
+    let cond_subs = if is_well_conditioned {
+        let s_max_tex = fmt_f64_clean(s_max);
+        let s_min_tex = fmt_f64_clean(s_min);
+        let ext_eq = format!(r"\sigma_{{\max}} = {s_max_tex},\; \sigma_{{\min}} = {s_min_tex}");
+        let ratio_eq = format!(
+            r"\kappa(A) = \frac{{\sigma_{{\max}}}}{{\sigma_{{\min}}}} = \frac{{{s_max_tex}}}{{{s_min_tex}}} = {cond_tex}"
+        );
+        vec![
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                r"Ambil nilai singular terbesar dan terkecil yang tak nol",
+                ext_eq.clone(),
+                ext_eq,
+            ),
+            LinearStep::new(
+                LinearStepKind::DivideByCoefficient,
+                r"Bagi $\sigma_{\max}$ dengan $\sigma_{\min}$ untuk bilangan kondisi",
+                ratio_eq.clone(),
+                ratio_eq,
+            ),
+        ]
+    } else {
+        let sing_eq = r"\sigma_{\min} = 0 \implies \kappa(A) = \infty".to_string();
+        vec![LinearStep::new(
+            LinearStepKind::Conclude,
+            r"Ada nilai singular yang nol sehingga matriks singular",
+            sing_eq.clone(),
+            sing_eq,
+        )]
+    };
     let summary_latex = format!(r"\operatorname{{rank}}(A) = {rank},\ \kappa(A) = {cond_tex}");
-    steps.push(LinearStep {
-        kind: LinearStepKind::Conclude,
-        description: "Rank numerik dan bilangan kondisi κ(A) = σ_max / σ_min".into(),
-        left_latex: summary_latex.clone(),
-        right_latex: summary_latex.clone(),
-        sub_steps: Vec::new(),
-    });
+    steps.push(
+        LinearStep::new(
+            LinearStepKind::Conclude,
+            r"Rank numerik dan bilangan kondisi $\kappa(A) = \frac{\sigma_{\max}}{\sigma_{\min}}$",
+            summary_latex.clone(),
+            summary_latex.clone(),
+        )
+        .with_sub_steps(cond_subs),
+    );
 
     Ok(MethodStepsOutput::StepsList {
         method_title: "Dekomposisi SVD, Rank & Kondisi".into(),
@@ -461,46 +487,158 @@ pub fn generate_gram_schmidt_steps(val: &ExactValue) -> Result<MethodStepsOutput
     let dm = exact_matrix_to_dmatrix(val)?;
     let m = dm.nrows();
     let n = dm.ncols();
+    let fmt_col = |vals: &[f64]| -> String {
+        format!(
+            r"\begin{{pmatrix}} {} \end{{pmatrix}}",
+            vals.iter()
+                .map(|&v| fmt_f64_clean(v))
+                .collect::<Vec<_>>()
+                .join(r" \\ ")
+        )
+    };
     let mut q_cols: Vec<Vec<f64>> = Vec::new();
-    let mut steps = vec![LinearStep {
-        kind: LinearStepKind::Initial,
-        description: format!("Ortogonalisasi {n} vektor kolom berdimensi {m}"),
-        left_latex: "A".into(),
-        right_latex: val.to_latex(),
-        sub_steps: Vec::new(),
-    }];
+    let mut steps = vec![LinearStep::new(
+        LinearStepKind::Initial,
+        format!("Ortogonalisasi ${n}$ vektor kolom berdimensi ${m}$"),
+        "A",
+        val.to_latex(),
+    )];
 
     for j in 0..n {
         let mut u: Vec<f64> = (0..m).map(|r| dm[(r, j)]).collect();
-        for q in &q_cols {
+        let mut gs_subs: Vec<LinearStep> = Vec::new();
+        let mut proj_terms: Vec<String> = Vec::new();
+
+        for (k, q) in q_cols.iter().enumerate() {
             let dot: f64 = u.iter().zip(q.iter()).map(|(a, b)| a * b).sum();
             for (ui, qi) in u.iter_mut().zip(q.iter()) {
                 *ui -= dot * qi;
             }
+            let dot_tex = fmt_f64_clean(dot);
+            if gs_subs.len() < 4 {
+                let dot_eq = format!(r"\langle v_{{{}}}, e_{{{}}} \rangle = {dot_tex}", j + 1, k + 1);
+                gs_subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Hitung hasil kali titik kolom $v_{{{}}}$ pada $e_{{{}}}$", j + 1, k + 1),
+                    dot_eq.clone(),
+                    dot_eq,
+                ));
+            }
+            if dot.abs() > 1e-10 {
+                if dot < 0.0 {
+                    proj_terms.push(format!(r"+ {} e_{{{}}}", fmt_f64_clean(-dot), k + 1));
+                } else {
+                    proj_terms.push(format!(r"- {dot_tex} e_{{{}}}", k + 1));
+                }
+            } else {
+                proj_terms.push(format!(r"- 0 \cdot e_{{{}}}", k + 1));
+            }
         }
-        let norm = u.iter().map(|x| x * x).sum::<f64>().sqrt();
+
+        if !q_cols.is_empty() {
+            let proj_rhs = if proj_terms.len() <= 3 {
+                format!(
+                    r"u_{{{}}} = v_{{{}}} {} = {}",
+                    j + 1,
+                    j + 1,
+                    proj_terms.join(" "),
+                    fmt_col(&u)
+                )
+            } else {
+                format!(
+                    r"u_{{{}}} = v_{{{}}} - \sum_{{k=1}}^{{{}}} \langle v_{{{}}}, e_k \rangle e_k = {}",
+                    j + 1,
+                    j + 1,
+                    q_cols.len(),
+                    j + 1,
+                    fmt_col(&u)
+                )
+            };
+            gs_subs.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Kurangi proyeksi dari $v_{{{}}}$ untuk mendapat vektor ortogonal $u_{{{}}}$", j + 1, j + 1),
+                proj_rhs.clone(),
+                proj_rhs,
+            ));
+        }
+
+        let norm_sq: f64 = u.iter().map(|x| x * x).sum();
+        let norm = norm_sq.sqrt();
         if norm < 1e-10 {
-            steps.push(LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: format!("Kolom v{} bergantung linear (dilewati)", j + 1),
-                left_latex: format!("u_{{{}}}", j + 1),
-                right_latex: r"\vec{0}".into(),
-                sub_steps: Vec::new(),
-            });
+            steps.push(
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Kolom $v_{{{}}}$ bergantung linear sehingga dilewati", j + 1),
+                    format!("u_{{{}}}", j + 1),
+                    r"\vec{0}",
+                )
+                .with_sub_steps(gs_subs),
+            );
             continue;
         }
+
+        let norm_tex = fmt_f64_clean(norm);
+        let norm_sq_tex = fmt_f64_clean(norm_sq);
+        let norm_eq = if m <= 4 {
+            let sq_sum = u
+                .iter()
+                .map(|&x| {
+                    let t = fmt_f64_clean(x);
+                    if x < 0.0 {
+                        format!(r"\left({t}\right)^2")
+                    } else {
+                        format!("{t}^2")
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" + ");
+            format!(
+                r"\|u_{{{}}}\| = \sqrt{{{sq_sum}}} = \sqrt{{{norm_sq_tex}}} = {norm_tex}",
+                j + 1
+            )
+        } else {
+            format!(r"\|u_{{{}}}\| = \sqrt{{{norm_sq_tex}}} = {norm_tex}", j + 1)
+        };
+        gs_subs.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Hitung panjang vektor $\\|u_{{{}}}\\|$", j + 1),
+            norm_eq.clone(),
+            norm_eq,
+        ));
+
         let e: Vec<f64> = u.iter().map(|x| x / norm).collect();
-        let vec_tex = format!(
-            r"\begin{{pmatrix}} {} \end{{pmatrix}}",
-            e.iter().map(|&v| fmt_f64_clean(v)).collect::<Vec<_>>().join(r" \\ ")
+        let vec_tex = fmt_col(&e);
+        let e_idx = q_cols.len() + 1;
+        let norm_div_eq = format!(
+            r"e_{{{e_idx}}} = \frac{{u_{{{}}}}}{{\|u_{{{}}}\|}} = \frac{{1}}{{{norm_tex}}} {} = {vec_tex}",
+            j + 1,
+            j + 1,
+            fmt_col(&u)
         );
-        steps.push(LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Kurangi proyeksi lalu normalisasi kolom ke-{}", j + 1),
-            left_latex: format!("e_{{{}}}", q_cols.len() + 1),
-            right_latex: vec_tex,
-            sub_steps: Vec::new(),
-        });
+        gs_subs.push(LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            format!("Bagi $u_{{{}}}$ dengan panjangnya agar bernorma $1$", j + 1),
+            norm_div_eq.clone(),
+            norm_div_eq,
+        ));
+
+        let col_desc = if q_cols.is_empty() {
+            format!("Normalisasi kolom pertama $v_1$ menjadi $e_{{{e_idx}}}$")
+        } else {
+            format!(
+                "Kurangi proyeksi lalu normalisasi kolom $v_{{{}}}$ menjadi $e_{{{e_idx}}}$",
+                j + 1
+            )
+        };
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                col_desc,
+                format!("e_{{{e_idx}}}"),
+                vec_tex,
+            )
+            .with_sub_steps(gs_subs),
+        );
         q_cols.push(e);
     }
 
@@ -512,13 +650,15 @@ pub fn generate_gram_schmidt_steps(val: &ExactValue) -> Result<MethodStepsOutput
     } else {
         fmt_dmatrix_latex(&q_mat)
     };
-    steps.push(LinearStep {
-        kind: LinearStepKind::Conclude,
-        description: format!("Matriks basis ortonormal Q ({} vektor bebas linear)", q_cols.len()),
-        left_latex: "Q".into(),
-        right_latex: summary_latex.clone(),
-        sub_steps: Vec::new(),
-    });
+    steps.push(LinearStep::new(
+        LinearStepKind::Conclude,
+        format!(
+            "Matriks basis ortonormal $Q$ (${}$ vektor bebas linear)",
+            q_cols.len()
+        ),
+        "Q",
+        summary_latex.clone(),
+    ));
 
     Ok(MethodStepsOutput::StepsList {
         method_title: "Ortogonalisasi Gram-Schmidt".into(),
@@ -583,5 +723,70 @@ mod tests {
         assert!(steps[2].sub_steps.iter().any(|s| s.left_latex.contains("49 - 40 = 9")));
         assert!(steps[3].sub_steps.iter().any(|s| s.left_latex.contains(r"\lambda_1 = \frac{7 - 3}{2} = 2")));
         assert!(steps[3].sub_steps.iter().any(|s| s.left_latex.contains(r"\lambda_2 = \frac{7 + 3}{2} = 5")));
+    }
+
+    #[test]
+    fn wave4_gram_schmidt_and_svd_attach_sub_steps_and_clean_inline_katex() {
+        let m3 = eval_str(r"\begin{pmatrix}2 & 1 & 0 \\ 1 & 3 & 1 \\ 0 & 1 & 2\end{pmatrix}").unwrap();
+
+        // 1. Gram-Schmidt: dot products, projection subtraction, norm, and normalization
+        let MethodStepsOutput::StepsList { steps: gs_steps, .. } =
+            generate_gram_schmidt_steps(&m3).unwrap()
+        else {
+            panic!("expected StepsList for Gram-Schmidt");
+        };
+        for st in &gs_steps {
+            assert_eq!(st.description.matches('$').count() % 2, 0);
+            assert!(st.sub_steps.len() <= 8);
+            for sub in &st.sub_steps {
+                assert!(sub.sub_steps.is_empty());
+                assert_eq!(sub.description.matches('$').count() % 2, 0);
+            }
+        }
+        // Column 2 (step index 2) has dot product, projection subtraction, norm, and normalization
+        assert!(
+            gs_steps[2].sub_steps.iter().any(|s| s.left_latex.contains(r"\langle v_{2}, e_{1} \rangle")),
+            "expected dot product sub_step in Gram-Schmidt col 2: {:?}",
+            gs_steps[2].sub_steps
+        );
+        assert!(
+            gs_steps[2].sub_steps.iter().any(|s| s.left_latex.contains(r"\|u_{2}\|")),
+            "expected norm sub_step in Gram-Schmidt col 2: {:?}",
+            gs_steps[2].sub_steps
+        );
+
+        // 2. SVD: clean inline KaTeX and condition number sub_steps
+        let MethodStepsOutput::StepsList { steps: svd_steps, .. } =
+            generate_svd_steps(&m3).unwrap()
+        else {
+            panic!("expected StepsList for SVD");
+        };
+        for st in &svd_steps {
+            assert_eq!(st.description.matches('$').count() % 2, 0);
+            assert!(st.sub_steps.len() <= 8);
+            for sub in &st.sub_steps {
+                assert!(sub.sub_steps.is_empty());
+                assert_eq!(sub.description.matches('$').count() % 2, 0);
+            }
+        }
+        let last_svd = svd_steps.last().unwrap();
+        assert!(last_svd.description.contains(r"\kappa(A)"));
+        assert_eq!(last_svd.sub_steps.len(), 2);
+        assert!(
+            last_svd.sub_steps[1].left_latex.contains(r"\kappa(A) = \frac{\sigma_{\max}}{\sigma_{\min}}"),
+            "expected condition number ratio sub_step: {:?}",
+            last_svd.sub_steps[1]
+        );
+
+        // 3. LU: clean inline KaTeX descriptions
+        let MethodStepsOutput::StepsList { steps: lu_steps, .. } =
+            generate_lu_steps(&m3).unwrap()
+        else {
+            panic!("expected StepsList for LU");
+        };
+        for st in &lu_steps {
+            assert_eq!(st.description.matches('$').count() % 2, 0);
+            assert!(st.description.contains('$'));
+        }
     }
 }

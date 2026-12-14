@@ -185,18 +185,25 @@ pub fn generate_ode_rk4_steps(
     let f64_env: BTreeMap<String, f64> = env.iter().map(|(k, v)| (k.clone(), v.to_f64())).collect();
     let h = (q.x_end - q.x0) / (q.steps as f64);
 
-    let mut steps = vec![LinearStep {
-        kind: LinearStepKind::Initial,
-        description: format!(
-            "Kondisi awal y({}) = {}, ukuran langkah h = {}",
+    let mut steps = vec![LinearStep::new(
+        LinearStepKind::Initial,
+        format!(
+            "Kondisi awal $y({}) = {}$ dengan langkah $h = {}$",
             fmt_num(q.x0),
             fmt_num(q.y0),
             fmt_num(h)
         ),
-        left_latex: format!("y' = {}", ast.to_latex()),
-        right_latex: format!("y' = {}", ast.to_latex()),
-        sub_steps: Vec::new(),
-    }];
+        format!("y' = {}", ast.to_latex()),
+        format!("y' = {}", ast.to_latex()),
+    )];
+
+    let fmt_p4 = |v: f64| -> String {
+        if v < 0.0 {
+            format!(r"\left({v:.4}\right)")
+        } else {
+            format!("{v:.4}")
+        }
+    };
 
     let mut x = q.x0;
     let mut y = q.y0;
@@ -206,22 +213,46 @@ pub fn generate_ode_rk4_steps(
         y,
     }];
     for i in 1..=q.steps {
+        let x_mid = x + 0.5 * h;
         let k1 = eval_ode_rhs(&ast, x, y, &f64_env);
-        let k2 = eval_ode_rhs(&ast, x + 0.5 * h, y + 0.5 * h * k1, &f64_env);
-        let k3 = eval_ode_rhs(&ast, x + 0.5 * h, y + 0.5 * h * k2, &f64_env);
-        let k4 = eval_ode_rhs(&ast, x + h, y + h * k3, &f64_env);
-        let y_next = y + (h / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4);
+        let y_k2 = y + 0.5 * h * k1;
+        let k2 = eval_ode_rhs(&ast, x_mid, y_k2, &f64_env);
+        let y_k3 = y + 0.5 * h * k2;
+        let k3 = eval_ode_rhs(&ast, x_mid, y_k3, &f64_env);
         let x_next = x + h;
+        let y_k4 = y + h * k3;
+        let k4 = eval_ode_rhs(&ast, x_next, y_k4, &f64_env);
+        let y_next = y + (h / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4);
         let step_idx = steps.len();
-        steps.push(LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: format!(
-                "Langkah {i}: k₁={k1:.4}, k₂={k2:.4}, k₃={k3:.4}, k₄={k4:.4}"
-            ),
-            left_latex: format!("y({:.2})", x_next),
-            right_latex: format!("{y_next:.6}"),
-            sub_steps: Vec::new(),
-        });
+
+        let k1_eq = format!(r"k_1 = f({x:.4}, {y:.4}) = {k1:.6}");
+        let k2_eq = format!(r"k_2 = f({x_mid:.4}, {y_k2:.4}) = {k2:.6}");
+        let k3_eq = format!(r"k_3 = f({x_mid:.4}, {y_k3:.4}) = {k3:.6}");
+        let k4_eq = format!(r"k_4 = f({x_next:.4}, {y_k4:.4}) = {k4:.6}");
+        let avg_eq = format!(
+            r"y_{{{i}}} = {y:.6} + \frac{{{}}}{{6}}\left({k1:.4} + 2 \cdot {} + 2 \cdot {} + {}\right) = {y_next:.6}",
+            fmt_num(h),
+            fmt_p4(k2),
+            fmt_p4(k3),
+            fmt_p4(k4)
+        );
+        let rk4_subs = vec![
+            LinearStep::new(LinearStepKind::CombineLikeTerms, "Gradien awal", k1_eq.clone(), k1_eq),
+            LinearStep::new(LinearStepKind::CombineLikeTerms, "Gradien tengah ke-1", k2_eq.clone(), k2_eq),
+            LinearStep::new(LinearStepKind::CombineLikeTerms, "Gradien tengah ke-2", k3_eq.clone(), k3_eq),
+            LinearStep::new(LinearStepKind::CombineLikeTerms, "Gradien ujung", k4_eq.clone(), k4_eq),
+            LinearStep::new(LinearStepKind::Conclude, "Rata-rata tertimbang RK4", avg_eq.clone(), avg_eq),
+        ];
+
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Langkah {i} dari $x = {}$ ke $x = {}$", fmt_num(x), fmt_num(x_next)),
+                format!("y({:.2})", x_next),
+                format!("{y_next:.6}"),
+            )
+            .with_sub_steps(rk4_subs),
+        );
         if x_next.is_finite() && y_next.is_finite() {
             trajectory.push(OdeStepPoint {
                 step_idx,
@@ -388,20 +419,18 @@ pub fn generate_newton_raphson_steps(
     let df_tex = df_ast.to_latex();
     let step0_tex = format!(r"f({var}) = {f_tex},\quad f'({var}) = {df_tex}");
     let mut steps = vec![
-        LinearStep {
-            kind: LinearStepKind::Initial,
-            description: format!("Ubah ke f({var}) = 0 dan hitung turunan f'({var})"),
-            left_latex: step0_tex.clone(),
-            right_latex: step0_tex,
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Tebakan awal {var}₀ = {x:.4}"),
-            left_latex: format!("{var}_0"),
-            right_latex: format!("{x:.6}"),
-            sub_steps: Vec::new(),
-        },
+        LinearStep::new(
+            LinearStepKind::Initial,
+            format!("Ubah ke $f({var}) = 0$ dan cari turunan $f'({var})$"),
+            step0_tex.clone(),
+            step0_tex,
+        ),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Tebakan awal ${var}_0 = {x:.4}$"),
+            format!("{var}_0"),
+            format!("{x:.6}"),
+        ),
     ];
 
     let mut iterations = Vec::new();
@@ -414,13 +443,23 @@ pub fn generate_newton_raphson_steps(
         let x_next = x - fx / dfx;
         let delta = (x_next - x).abs();
         let step_idx = steps.len();
-        steps.push(LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Iterasi {iter}: f(x) = {fx:.6}, |Δx| = {delta:.2e}"),
-            left_latex: format!("{var}_{{{iter}}}"),
-            right_latex: format!("{x_next:.8}"),
-            sub_steps: Vec::new(),
-        });
+        let fx_eq = format!(r"f({x:.6}) = {fx:.6}");
+        let dfx_eq = format!(r"f'({x:.6}) = {dfx:.6}");
+        let upd_eq = format!(r"{var}_{{{iter}}} = {x:.6} - \frac{{{fx:.6}}}{{{dfx:.6}}} = {x_next:.8}");
+        let nr_subs = vec![
+            LinearStep::new(LinearStepKind::CombineLikeTerms, "Nilai fungsi", fx_eq.clone(), fx_eq),
+            LinearStep::new(LinearStepKind::CombineLikeTerms, "Nilai turunan", dfx_eq.clone(), dfx_eq),
+            LinearStep::new(LinearStepKind::DivideByCoefficient, "Substitusi rumus Newton", upd_eq.clone(), upd_eq),
+        ];
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Iterasi {iter} ($|\\Delta {var}| = {delta:.2e}$)"),
+                format!("{var}_{{{iter}}}"),
+                format!("{x_next:.8}"),
+            )
+            .with_sub_steps(nr_subs),
+        );
         if x_next.is_finite() {
             iterations.push(NewtonIterPoint {
                 iter,
@@ -658,5 +697,66 @@ mod tests {
         assert!((tt.t_stat - 2.8284271247).abs() < 1e-6);
         assert!((tt.p_value_two_tailed - 0.047420655).abs() < 1e-5);
         assert!(tt.significant_005);
+    }
+
+    #[test]
+    fn wave4_rk4_and_newton_raphson_attach_compact_iteration_sub_steps() {
+        let empty = BTreeMap::new();
+
+        // 1. RK4: each iteration step exposes exactly 5 compact sub_steps (k1..k4 + weighted average)
+        let ode_out = generate_ode_rk4_steps("y' = -y", &empty).unwrap();
+        let ode_steps = match ode_out {
+            MethodStepsOutput::IntegralVisual { steps, .. }
+            | MethodStepsOutput::StepsList { steps, .. } => steps,
+            other => panic!("unexpected ODE output: {other:?}"),
+        };
+        let iter_steps: Vec<&LinearStep> = ode_steps
+            .iter()
+            .filter(|s| s.kind == LinearStepKind::CombineLikeTerms)
+            .collect();
+        assert!(!iter_steps.is_empty());
+        for st in &ode_steps {
+            assert_eq!(st.description.matches('$').count() % 2, 0);
+            assert!(st.sub_steps.len() <= 5, "RK4 sub_steps must be <= 5: {}", st.sub_steps.len());
+            for sub in &st.sub_steps {
+                assert!(sub.sub_steps.is_empty());
+                assert_eq!(sub.description.matches('$').count() % 2, 0);
+            }
+        }
+        for st in iter_steps {
+            assert_eq!(st.sub_steps.len(), 5);
+            assert!(st.sub_steps[0].left_latex.starts_with("k_1 ="));
+            assert!(st.sub_steps[1].left_latex.starts_with("k_2 ="));
+            assert!(st.sub_steps[2].left_latex.starts_with("k_3 ="));
+            assert!(st.sub_steps[3].left_latex.starts_with("k_4 ="));
+            assert!(st.sub_steps[4].left_latex.contains(r"\frac{"));
+        }
+
+        // 2. Newton-Raphson: each iteration step exposes 3 compact sub_steps (<= 4)
+        let nr_out = generate_newton_raphson_steps("cos(x) = x", &empty).unwrap();
+        let nr_steps = match nr_out {
+            MethodStepsOutput::IntegralVisual { steps, .. }
+            | MethodStepsOutput::StepsList { steps, .. } => steps,
+            other => panic!("unexpected Newton-Raphson output: {other:?}"),
+        };
+        for st in &nr_steps {
+            assert_eq!(st.description.matches('$').count() % 2, 0);
+            assert!(st.sub_steps.len() <= 4, "Newton sub_steps must be <= 4: {}", st.sub_steps.len());
+            for sub in &st.sub_steps {
+                assert!(sub.sub_steps.is_empty());
+                assert_eq!(sub.description.matches('$').count() % 2, 0);
+            }
+        }
+        let nr_iters: Vec<&LinearStep> = nr_steps
+            .iter()
+            .filter(|s| s.description.starts_with("Iterasi "))
+            .collect();
+        assert!(nr_iters.len() >= 2);
+        for st in nr_iters {
+            assert_eq!(st.sub_steps.len(), 3);
+            assert!(st.sub_steps[0].left_latex.starts_with("f("));
+            assert!(st.sub_steps[1].left_latex.starts_with("f'("));
+            assert!(st.sub_steps[2].left_latex.contains(r"\frac{"));
+        }
     }
 }

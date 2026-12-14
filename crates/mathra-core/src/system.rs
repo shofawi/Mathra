@@ -1138,43 +1138,157 @@ pub fn generate_substitution_steps(
     let p = c1 / a1;
     let q = -b1 / a1;
     let u_expr_tex = fmt_const_plus_var(&p, &q, v);
-    steps.push(LinearStep {
-        kind: LinearStepKind::MoveConstantTerm,
-        description: format!("Nyatakan ${u}$ dalam ${v}$ dari pers. ({})", src_idx + 1),
-        left_latex: u.clone(),
-        right_latex: u_expr_tex.clone(),
-        sub_steps: Vec::new(),
-    });
+    let src_eq_tex = fmt_single_eq_latex(&sys.vars, &sys.matrix[src_idx], &sys.rhs[src_idx]);
+    let mut iso_subs = vec![LinearStep::new(
+        LinearStepKind::Initial,
+        format!("Mulai dari persamaan ({})", src_idx + 1),
+        src_eq_tex.clone(),
+        src_eq_tex,
+    )];
+    if !b1.is_zero() {
+        let rhs_moved = fmt_const_plus_var(c1, &(-b1), v);
+        let moved_eq = format!("{} = {rhs_moved}", fmt_coeff_var(a1, u));
+        iso_subs.push(LinearStep::new(
+            LinearStepKind::MoveConstantTerm,
+            format!("Pindahkan suku ${v}$ ke ruas kanan"),
+            moved_eq.clone(),
+            moved_eq,
+        ));
+    }
+    if *a1 != RBig::ONE {
+        let div_eq = format!("{u} = {u_expr_tex}");
+        iso_subs.push(LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            format!("Bagi kedua ruas dengan ${}$", fmt_rbig(a1)),
+            div_eq.clone(),
+            div_eq,
+        ));
+    }
+    steps.push(
+        LinearStep::new(
+            LinearStepKind::MoveConstantTerm,
+            format!("Nyatakan ${u}$ dalam ${v}$ dari pers. ({})", src_idx + 1),
+            u.clone(),
+            u_expr_tex.clone(),
+        )
+        .with_sub_steps(iso_subs),
+    );
 
     // Substitute into second equation: a2*(p + q*v) + b2*v = c2
-    let coeff_v = a2 * &q + b2;
-    let rhs_v = c2 - a2 * &p;
+    let a2_p = a2 * &p;
+    let a2_q = a2 * &q;
+    let coeff_v = &a2_q + b2;
+    let rhs_v = c2 - &a2_p;
     let subst_lhs = fmt_subst_eq_lhs(a2, &u_expr_tex, b2, v);
     let subst_rhs = fmt_rbig(c2);
-    steps.push(LinearStep {
-        kind: LinearStepKind::CombineLikeTerms,
-        description: format!("Substitusikan ${u}$ ke pers. ({})", dst_idx + 1),
-        left_latex: subst_lhs.clone(),
-        right_latex: subst_rhs.clone(),
-        sub_steps: Vec::new(),
-    });
+    steps.push(LinearStep::new(
+        LinearStepKind::CombineLikeTerms,
+        format!("Substitusikan ${u}$ ke pers. ({})", dst_idx + 1),
+        subst_lhs.clone(),
+        subst_rhs.clone(),
+    ));
 
-    steps.push(LinearStep {
-        kind: LinearStepKind::CombineLikeTerms,
-        description: format!("Sederhanakan suku sejenis untuk ${v}$"),
-        left_latex: fmt_coeff_var(&coeff_v, v),
-        right_latex: fmt_rbig(&rhs_v),
-        sub_steps: Vec::new(),
-    });
+    // Build expansion + combine-like-terms sub_steps for a2*(p + q*v) + b2*v = c2
+    let mut expand_subs = Vec::new();
+    let append_term = |acc: &mut String, coeff: &RBig, var_opt: Option<&str>| {
+        if coeff.is_zero() {
+            return;
+        }
+        let abs_c = coeff.clone().abs();
+        let term = match var_opt {
+            Some(vr) => fmt_coeff_var(&abs_c, vr),
+            None => fmt_rbig(&abs_c),
+        };
+        if acc.is_empty() {
+            if *coeff < RBig::ZERO {
+                acc.push_str(&format!("-{term}"));
+            } else {
+                acc.push_str(&term);
+            }
+        } else if *coeff < RBig::ZERO {
+            acc.push_str(&format!(" - {term}"));
+        } else {
+            acc.push_str(&format!(" + {term}"));
+        }
+    };
+    let mut expanded_lhs = String::new();
+    append_term(&mut expanded_lhs, &a2_p, None);
+    append_term(&mut expanded_lhs, &a2_q, Some(v));
+    append_term(&mut expanded_lhs, b2, Some(v));
+    if expanded_lhs.is_empty() {
+        expanded_lhs = "0".to_string();
+    }
+    let expanded_eq = format!("{expanded_lhs} = {subst_rhs}");
+    let dist_desc = if *a2 == RBig::ONE {
+        format!("Buka kurung hasil substitusi $({u_expr_tex})$")
+    } else {
+        format!(
+            "Kalikan ${}$ ke setiap suku di dalam $({u_expr_tex})$",
+            fmt_rbig(a2)
+        )
+    };
+    expand_subs.push(LinearStep::new(
+        LinearStepKind::CombineLikeTerms,
+        dist_desc,
+        expanded_eq.clone(),
+        expanded_eq,
+    ));
+
+    if !a2_q.is_zero() && !b2.is_zero() {
+        let sign_b2 = if *b2 < RBig::ZERO { "-" } else { "+" };
+        let abs_b2 = b2.clone().abs();
+        let comb_eq = format!(
+            r"\left({} {sign_b2} {}\right){v} = {}",
+            fmt_rbig(&a2_q),
+            fmt_rbig(&abs_b2),
+            fmt_coeff_var(&coeff_v, v)
+        );
+        expand_subs.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Gabungkan koefisien suku ${v}$"),
+            comb_eq.clone(),
+            comb_eq,
+        ));
+    }
+
+    if !a2_p.is_zero() {
+        let (move_op, abs_const) = if a2_p < RBig::ZERO {
+            ("+", a2_p.clone().abs())
+        } else {
+            ("-", a2_p.clone())
+        };
+        let move_eq = format!(
+            "{} = {} {move_op} {} = {}",
+            fmt_coeff_var(&coeff_v, v),
+            fmt_rbig(c2),
+            fmt_rbig(&abs_const),
+            fmt_rbig(&rhs_v)
+        );
+        expand_subs.push(LinearStep::new(
+            LinearStepKind::MoveConstantTerm,
+            format!("Pindahkan konstanta ${}$ ke ruas kanan", fmt_rbig(&a2_p)),
+            move_eq.clone(),
+            move_eq,
+        ));
+    }
+
+    steps.push(
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Sederhanakan suku sejenis untuk ${v}$"),
+            fmt_coeff_var(&coeff_v, v),
+            fmt_rbig(&rhs_v),
+        )
+        .with_sub_steps(expand_subs),
+    );
 
     if coeff_v.is_zero() {
-        steps.push(LinearStep {
-            kind: LinearStepKind::Conclude,
-            description: "Sistem tidak memiliki solusi tunggal".into(),
-            left_latex: r"\text{Hasil}".into(),
-            right_latex: sol.to_latex(),
-            sub_steps: Vec::new(),
-        });
+        steps.push(LinearStep::new(
+            LinearStepKind::Conclude,
+            "Sistem tidak memiliki solusi tunggal",
+            r"\text{Hasil}",
+            sol.to_latex(),
+        ));
         return Ok(MethodStepsOutput::StepsList {
             method_title: "Metode Substitusi".into(),
             summary_latex: sol.to_latex(),
@@ -1184,20 +1298,91 @@ pub fn generate_substitution_steps(
 
     let v_val = &rhs_v / &coeff_v;
     let u_val = &p + &q * &v_val;
-    steps.push(LinearStep {
-        kind: LinearStepKind::DivideByCoefficient,
-        description: format!("Didapat nilai ${v}$"),
-        left_latex: v.clone(),
-        right_latex: fmt_rbig(&v_val),
-        sub_steps: Vec::new(),
-    });
-    steps.push(LinearStep {
-        kind: LinearStepKind::Conclude,
-        description: format!("Substitusi balik ${v} = {}$ untuk mencari ${u}$", fmt_rbig(&v_val)),
-        left_latex: u.clone(),
-        right_latex: fmt_rbig(&u_val),
-        sub_steps: Vec::new(),
-    });
+    let v_div_subs = if coeff_v != RBig::ONE {
+        let eq = format!(
+            r"{v} = \frac{{{}}}{{{}}} = {}",
+            fmt_rbig(&rhs_v),
+            fmt_rbig(&coeff_v),
+            fmt_rbig(&v_val)
+        );
+        vec![LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            format!("Bagi kedua ruas dengan ${}$", fmt_rbig(&coeff_v)),
+            eq.clone(),
+            eq,
+        )]
+    } else {
+        Vec::new()
+    };
+    steps.push(
+        LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            format!("Didapat nilai ${v}$"),
+            v.clone(),
+            fmt_rbig(&v_val),
+        )
+        .with_sub_steps(v_div_subs),
+    );
+
+    // Back-substitution sub_steps: u = p + q*v_val
+    let mut back_subs = Vec::new();
+    if !q.is_zero() {
+        let qv = &q * &v_val;
+        let v_paren = fmt_rbig_paren(&v_val);
+        let raw_sub = if p.is_zero() {
+            if q == RBig::ONE {
+                format!("{u} = {}", fmt_rbig(&v_val))
+            } else if q == -RBig::ONE {
+                format!("{u} = -{v_paren}")
+            } else {
+                format!(r"{u} = {} \cdot {v_paren}", fmt_rbig(&q))
+            }
+        } else {
+            let sign = if q < RBig::ZERO { "-" } else { "+" };
+            let abs_q = q.clone().abs();
+            if abs_q == RBig::ONE {
+                format!("{u} = {} {sign} {v_paren}", fmt_rbig(&p))
+            } else {
+                format!(r"{u} = {} {sign} {} \cdot {v_paren}", fmt_rbig(&p), fmt_rbig(&abs_q))
+            }
+        };
+        back_subs.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Ganti ${v} = {}$ ke ${u} = {u_expr_tex}$", fmt_rbig(&v_val)),
+            raw_sub.clone(),
+            raw_sub,
+        ));
+        let eval_eq = if p.is_zero() {
+            format!("{u} = {}", fmt_rbig(&u_val))
+        } else {
+            let sign_qv = if qv < RBig::ZERO { "-" } else { "+" };
+            let abs_qv = qv.clone().abs();
+            format!(
+                "{u} = {} {sign_qv} {} = {}",
+                fmt_rbig(&p),
+                fmt_rbig(&abs_qv),
+                fmt_rbig(&u_val)
+            )
+        };
+        back_subs.push(LinearStep::new(
+            LinearStepKind::Conclude,
+            "Hitung hasil kali lalu jumlahkan",
+            eval_eq.clone(),
+            eval_eq,
+        ));
+    }
+    steps.push(
+        LinearStep::new(
+            LinearStepKind::Conclude,
+            format!(
+                "Substitusi balik ${v} = {}$ untuk mencari ${u}$",
+                fmt_rbig(&v_val)
+            ),
+            u.clone(),
+            fmt_rbig(&u_val),
+        )
+        .with_sub_steps(back_subs),
+    );
 
     let eq1_latex = fmt_single_eq_latex(&sys.vars, &sys.matrix[0], &sys.rhs[0]);
     let eq2_latex = fmt_single_eq_latex(&sys.vars, &sys.matrix[1], &sys.rhs[1]);
@@ -2291,5 +2476,43 @@ mod tests {
         };
         assert_flat_bounded(&obe6_steps, 6, "obe_6x6_cap");
         assert!(obe6_steps.iter().any(|s| !s.sub_steps.is_empty()));
+    }
+
+    #[test]
+    fn wave4_spldv_substitution_attaches_isolation_expansion_and_backsub_sub_steps() {
+        let env = BTreeMap::new();
+        let out = generate_substitution_steps("2x + 3y = 12 ; x - y = 1", &env).unwrap();
+        let MethodStepsOutput::AlgebraVisual {
+            summary_latex,
+            steps,
+            ..
+        } = out
+        else {
+            panic!("expected AlgebraVisual for SPLDV substitution");
+        };
+        assert!(summary_latex.contains("3") && summary_latex.contains("2"));
+        for st in &steps {
+            assert_eq!(st.description.matches('$').count() % 2, 0, "unbalanced `$`: {}", st.description);
+            assert!(st.sub_steps.len() <= 8, "sub_steps exceed cap: {}", st.sub_steps.len());
+            for sub in &st.sub_steps {
+                assert!(sub.sub_steps.is_empty(), "sub_steps must stay 1-level flat");
+                assert_eq!(sub.description.matches('$').count() % 2, 0);
+            }
+        }
+        // Step 1: isolation x = 1 + y has sub_steps
+        assert!(steps[1].sub_steps.len() >= 2, "isolation step needs sub_steps: {:?}", steps[1].sub_steps);
+        // Step 3: simplify like terms for y has distribution + combine + move constant sub_steps
+        assert!(
+            steps[3].sub_steps.len() >= 2,
+            "expansion/combine step needs sub_steps: {:?}",
+            steps[3].sub_steps
+        );
+        // Step 5: back-substitution for x has raw substitution + eval sub_steps
+        assert_eq!(
+            steps[5].sub_steps.len(),
+            2,
+            "back-substitution step needs 2 sub_steps: {:?}",
+            steps[5].sub_steps
+        );
     }
 }
