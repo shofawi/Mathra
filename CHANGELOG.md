@@ -2,6 +2,21 @@
 
 Seluruh perubahan penting pada Mathra dicatat di berkas ini.
 
+## [0.2.8] - 2026-12-14 (Mathra-Cosmos-v0.2.8)
+
+### Perluasan bedah langkah `Dari mana?` di seluruh materi utama
+- Persamaan kuadrat kini menguraikan langkah di balik pemfaktoran (cek $p + q = b$ dan $p \cdot q = ac$ beserta pemecahan suku tengah saat $a \neq 1$), melengkapkan kuadrat ($\frac{b}{2a}$ dan penjumlahan eksak ruas kanan), serta rumus ABC (substitusi mentah diskriminan, penyederhanaan akar, dan pemisahan $x_1, x_2$).
+- Sistem persamaan linear melengkapi seluruh metodenya: Eliminasi dan Campuran menampilkan persamaan hasil kali beserta alasan pengalinya, Substitusi menjabarkan isolasi variabel, distribusi kurung, dan substitusi balik, Aturan Cramer menguraikan hitungan determinan $2 \times 2$ dan Sarrus $3 \times 3$, serta Eliminasi Gauss-Jordan memecah operasi baris per kolom.
+- Pada urutan operasi `KABATAKU`, langkah yang melibatkan pecahan kini membuka rincian penyederhanaan FPB dan penyamaan penyebut KPK sebelum hasil akhirnya keluar, sementara hitungan bilangan bulat biasa tetap ringkas tanpa tambahan baris.
+- Kalkulus memperluas `Dari mana?` ke Limit L'Hôpital (bukti substitusi $\frac{0}{0}$ dan turunan pembilang serta penyebut) dan Titik Stasioner (rincian penyelesaian $f'(x) = 0$ serta substitusi mentah $f(x_0)$ dan $f''(x_0)$ sebelum menentukan puncak, lembah, atau titik belok).
+- Aljabar linear dan pertidaksamaan kini menjabarkan perkalian tiap diagonal Sarrus $3 \times 3$, hitungan determinan serta perkalian skalar tiap elemen Invers Adjoin $2 \times 2$, penelusuran trace, determinan, diskriminan, dan akar pada Nilai Eigen $2 \times 2$, proyeksi dan panjang vektor pada Gram-Schmidt, rasio bilangan kondisi $\kappa(A)$ pada SVD, serta substitusi titik uji tiap selang pada Pertidaksamaan Kuadrat.
+- Metode numerik Runge-Kutta RK4 dan Newton-Raphson tetap menjaga baris utama tiap iterasi ringkas, lalu menyediakan rincian $k_1$ sampai $k_4$ beserta rata-rata tertimbangnya (RK4) dan nilai $f(x_n)$, $f'(x_n)$, serta rumus pembaruan akar (Newton-Raphson) di balik `Dari mana?`.
+- Penutup materi teori bilangan, akar/pangkat/logaritma, dan SMA: Algoritma Euclid Diperluas kini menguraikan substitusi balik hingga koefisien Bézout; Program Linear menampilkan uji tiap titik pojok fungsi tujuan; Fungsi Komposisi dan Invers memperlihatkan substitusi dan isolasi variabelnya; pembagian Bilangan Kompleks menampilkan perkalian sekawan; Distribusi Binomial dan Teorema Bayes menguraikan perkalian cabang peluangnya; dan penyederhanaan akar, pangkat, serta logaritma menyertakan pemecahan faktornya.
+
+### Perapian notasi dan kemudahan input
+- Menempel atau mengetik limit dalam format teks polos seperti `lim_{x -> 2} (x^2 - 4)/(x - 2)` kini otomatis dikenali sebagai $\lim_{x \to 2}$ tanpa mengganggu sintaks panah pada perbandingan senilai atau pengamanan tempel JSON ke kartu catatan.
+- Seluruh teks penjelasan yang disentuh pada pembaruan ini sudah dibersihkan dari rumus ASCII polos sehingga tampil seragam memakai KaTeX.
+
 ## [0.2.7] - 2026-12-14
 
 ### Bedah langkah dan penjelasan kalkulus

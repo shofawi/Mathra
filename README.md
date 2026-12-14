@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.2.7%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
+  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.2.8%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-GPL--3.0-10b981?style=flat-square" alt="Lisensi GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Offline-100%25%20Lokal-f59e0b?style=flat-square" alt="Offline" />
@@ -43,9 +43,15 @@ Mathra dirancang sebagai ruang belajar matematika visual tempat pengguna bisa be
 | :---: | :---: | :---: | :---: |
 | <img src="preview/photo_51545.png" alt="Widget Vektor dan Geometri 2D" width="185" /> | <img src="preview/photo_51546.png" alt="Perkalian Pecahan Grid Luas" width="185" /> | <img src="preview/photo_51544.png" alt="Perkalian Bersusun Spotlight" width="185" /> | <img src="preview/photo_51541.png" alt="Katalog Rumus Mathra" width="185" /> |
 
-## Pembaruan v0.2.7 · Bedah Langkah, Mode Penuh, & Kerapian Notasi
+## Pembaruan v0.2.8 · Mathra-Cosmos-v0.2.8
 
 Lihat catatan lengkap seluruh versi di [CHANGELOG.md](CHANGELOG.md).
+
+- Bedah langkah `Dari mana?` di hampir seluruh materi: tombol rincian satu tingkat kini tersedia meluas di luar kalkulus dasar, mencakup persamaan kuadrat (pemfaktoran, melengkapkan kuadrat, rumus ABC), seluruh metode SPLDV/SPLTV (eliminasi, substitusi, campuran, Cramer, dan operasi baris Gauss-Jordan), pecahan di dalam `KABATAKU`, limit L'Hôpital, titik stasioner, matriks (Sarrus $3 \times 3$, invers adjoin $2 \times 2$, nilai eigen $2 \times 2$, Gram-Schmidt, dan bilangan kondisi SVD), pertidaksamaan kuadrat, metode numerik (RK4 dan Newton-Raphson), substitusi balik Euclid Diperluas (Bézout), hingga materi SMA (program linear, komposisi/invers fungsi, pembagian bilangan kompleks dengan sekawan, binomial, dan Bayes).
+- Input limit teks polos lebih praktis: menempel atau mengetik bentuk seperti `lim_{x -> 2} (x^2 - 4)/(x - 2)` langsung terbaca sebagai $\lim_{x \to 2}$ tanpa mengganggu sintaks panah perbandingan senilai maupun pengamanan tempel catatan JSON.
+- Teks penjelasan lebih seragam: sisa rumus ASCII polos pada materi aljabar, matriks, kalkulus, teori bilangan, dan SMA sudah dirapikan ke KaTeX.
+
+## Pembaruan v0.2.7 · Bedah Langkah, Mode Penuh, & Kerapian Notasi
 
 - Bedah langkah `Dari mana?` dan kalkulus lebih jelas: baris langkah tertentu kini bisa dibuka satu tingkat untuk melihat asal hitungannya tanpa memenuhi tampilan utama. Pada integral tentu, Mathra menampilkan alasan metode, pergeseran batas $x \to u$, serta bentuk substitusi mentah sebelum angka akhir; aturan pembagian turunan menyederhanakan faktor polinomial secara eksak, dan integral parsial merapikan hasil kali $uv$ serta menjabarkan $\int v\,du$ sebelum difaktorkan.
 - Mode `Penuh` yang lebih lega dan ringan: rumus langkah utama memakai tampilan besar (display style) yang otomatis membesar di layar penuh, lengkap dengan tombol zoom `A−` / `A+` (`90%` sampai `150%`) yang tersimpan otomatis. Latar modal juga tidak lagi memakai blur berat sehingga buka-tutup `Dari mana?` lebih responsif dan tidak menggeser posisi gulir.
