@@ -1042,7 +1042,25 @@ async function runRealChromiumLayoutGuard(chromeBin) {
       await cdp("Page.navigate", { url: baseUrl });
       await new Promise((r) => setTimeout(r, 450));
 
-      const metrics = await evalJs(`(() => {
+      const metrics = await evalJs(`(async () => {
+        const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const waitForTransformTransition = (el, fallbackMs = 320) =>
+          new Promise((resolve) => {
+            if (!el) { resolve(); return; }
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              el.removeEventListener("transitionend", onEnd);
+              clearTimeout(timer);
+              resolve();
+            };
+            const onEnd = (ev) => {
+              if (ev.target === el && ev.propertyName === "transform") finish();
+            };
+            el.addEventListener("transitionend", onEnd);
+            const timer = setTimeout(finish, fallbackMs);
+          });
         const checkVisibleRects = (selectors) => {
           const issues = [];
           for (const sel of selectors) {
@@ -1060,12 +1078,16 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         };
         const boardOverflow = document.documentElement.scrollWidth - window.innerWidth;
         const boardIssues = checkVisibleRects([".topbar", ".mode-tabs", "#board-tools-dock"]);
-        // Open Keypad (if auto-hidden) & activate Templat tab, then check tabs, overflow, & insertion
+        // Open Keypad via real mobile toggle (if auto-hidden) and wait for slide transition to finish
         const keypadSidebar = document.getElementById("keypad-sidebar");
         if (keypadSidebar && keypadSidebar.classList.contains("auto-hide") && !keypadSidebar.classList.contains("peek-open")) {
+          const waitOpen = waitForTransformTransition(keypadSidebar, 360);
           document.getElementById("edge-reveal-tab")?.click();
+          await waitOpen;
+          await nextFrame();
         }
         document.querySelector('.keypad-tab[data-kpad="templates"]')?.click();
+        await nextFrame();
         const keypadOverflow = document.documentElement.scrollWidth - window.innerWidth;
         const keypadIssues = checkVisibleRects(["#keypad-sidebar", ".keypad-tabs", "#keypad-tpl-search", "#keypad-tpl-list"]);
         document.querySelectorAll(".keypad-tab").forEach((tabEl, idx) => {
@@ -1081,12 +1103,15 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         const firstTplCard = document.querySelector("#keypad-tpl-list .keypad-tpl-card");
         firstTplCard?.click();
         const insertedTplVal = document.getElementById("math-input")?.value || "";
-        // Close peek keypad before switching to Latihan
-        if (keypadSidebar && keypadSidebar.classList.contains("peek-open")) {
-          keypadSidebar.classList.remove("peek-open");
+        // Close peek keypad via real toggle before switching to Latihan
+        if (keypadSidebar && keypadSidebar.classList.contains("auto-hide") && keypadSidebar.classList.contains("peek-open")) {
+          const waitClose = waitForTransformTransition(keypadSidebar, 360);
+          document.getElementById("edge-reveal-tab")?.click();
+          await waitClose;
         }
         // Switch to Latihan tab and check overflow & HUD rects
         document.querySelector('.mode-tab[data-tab="practice"]')?.click();
+        await nextFrame();
         const practiceOverflow = document.documentElement.scrollWidth - window.innerWidth;
         const practiceIssues = checkVisibleRects([".topbar", ".practice-hud", "#practice-sector-progress"]);
         const katexErrs = document.querySelectorAll(".katex-error").length;
