@@ -48,6 +48,8 @@ const cosmicMod = await bundleModule("src/ui/cosmicBackdrop.ts", "cosmicBackdrop
 const domUtilsMod = await bundleModule("src/ui/domUtils.ts", "domUtils.mjs");
 const stepPlayerMod = await bundleModule("src/ui/stepPlayer.ts", "stepPlayer.mjs");
 const clipboardMod = await bundleModule("src/io/clipboardAndExport.ts", "clipboardAndExport.mjs");
+const keypadTplMod = await bundleModule("src/ui/keypadTemplates.ts", "keypadTemplates.mjs");
+const appTplMod = await bundleModule("src/ui/appTemplate.ts", "appTemplate.mjs");
 
 function assertCleanSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.includes("<svg") && svg.includes("</svg>"), `${label}: missing <svg>...</svg>`);
@@ -3364,6 +3366,140 @@ test("wave3: normalizePlainLimitSyntax converts lim_{x -> a} safely without brea
   const jsonLim = clipboardMod.classifyBoardPasteText('{"expr": "lim_{x -> 2} x"}');
   assert.equal(jsonLim.kind, "note");
   assert.equal(jsonLim.text, '{"expr": "lim_{x -> 2} x"}');
+});
+
+test("v0.2.9 tahap2: convertCasesEnvToSystem & infinity limit syntax normalization with strict negative guards", () => {
+  // 2-equation SPLDV cases
+  assert.equal(
+    clipboardMod.convertCasesEnvToSystem("\\begin{cases} 2x + y = 10 \\\\ x - y = 2 \\end{cases}"),
+    "2x + y = 10 ; x - y = 2",
+  );
+  // 2-equation cases with `&` alignment markers
+  assert.equal(
+    clipboardMod.convertCasesEnvToSystem("\\begin{cases} 2x &+ y &= 10 \\\\ x &- y &= 2 \\end{cases}"),
+    "2x + y = 10 ; x - y = 2",
+  );
+  // 3-equation SPLTV cases with mixed `\\` and `\cr`, pasted across multiple lines without `$`
+  const multilineCases = "\\begin{cases}\nx + y + z = 6 \\\\\n2x - y + z = 3 \\cr\nx + 2y - z = 2\n\\end{cases}";
+  const classifiedCases = clipboardMod.classifyBoardPasteText(multilineCases);
+  assert.equal(classifiedCases.kind, "formula");
+  assert.equal(classifiedCases.text, "x + y + z = 6 ; 2x - y + z = 3 ; x + 2y - z = 2");
+
+  // Negative guards for cases: JSON payload and single-line cases must stay untouched
+  const jsonCases = '{"raw": "\\\\begin{cases} x = 1 \\\\\\\\ y = 2 \\\\end{cases}"}';
+  const classifiedJson = clipboardMod.classifyBoardPasteText(jsonCases);
+  assert.equal(classifiedJson.kind, "note");
+  assert.equal(classifiedJson.text, jsonCases);
+  assert.equal(
+    clipboardMod.convertCasesEnvToSystem("\\begin{cases} x + 1 = 2 \\end{cases}"),
+    "\\begin{cases} x + 1 = 2 \\end{cases}",
+  );
+
+  // Infinity limit plain-text variants
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim_{x -> inf} (3x^2 + 1)/x^2"),
+    "\\lim_{x \\to \\infty} (3x^2 + 1)/x^2",
+  );
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim_{x->+inf} 1/x"),
+    "\\lim_{x \\to \\infty} 1/x",
+  );
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim_{x -> -inf} (5x^3 - x)/(2x^3 + 7)"),
+    "\\lim_{x \\to -\\infty} (5x^3 - x)/(2x^3 + 7)",
+  );
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim(x->inf) (2x + 1)/(x - 3)"),
+    "\\lim_{x \\to \\infty} (2x + 1)/(x - 3)",
+  );
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim(x -> -inf) 1/x"),
+    "\\lim_{x \\to -\\infty} 1/x",
+  );
+  assert.equal(
+    clipboardMod.normalizePastedMathLatex("$lim(x->inf) \\frac{3x^2 + 1}{x^2}$"),
+    "\\lim_{x \\to \\infty} \\frac{3x^2 + 1}{x^2}",
+  );
+
+  // Negative guards for arrows outside limits
+  assert.equal(
+    clipboardMod.normalizeBoardExpressionInput("senilai(3 -> 12000, 5 -> ?)"),
+    "senilai(3 -> 12000, 5 -> ?)",
+  );
+  assert.equal(
+    clipboardMod.normalizeBoardExpressionInput("sebangun(6 -> 9, 4 -> ?)"),
+    "sebangun(6 -> 9, 4 -> ?)",
+  );
+  assert.equal(
+    clipboardMod.normalizeBoardExpressionInput("(p AND q) -> r"),
+    "(p AND q) -> r",
+  );
+});
+
+test("v0.2.9 tahap2: keypad custom templates cover 15+ domains without duplicates and core keypad buttons exist", () => {
+  const templates = keypadTplMod.KEYPAD_CUSTOM_TEMPLATES;
+  assert.ok(templates.length >= 20, `Expected >= 20 custom templates, got ${templates.length}`);
+
+  const requiredKeys = [
+    "proglin",
+    "komposisi",
+    "invers",
+    "kompleks",
+    "binomial",
+    "bayes",
+    "aritmetika",
+    "geometri",
+    "deret",
+    "horner",
+    "himpunan",
+    "translasi",
+    "sudutlingkaran",
+    "sebangun",
+    "senilai",
+    "skala",
+    "jam",
+    "diagram",
+    "kisi",
+    "truth_table",
+  ];
+  const ids = new Set();
+  const patterns = new Set();
+  const keys = new Set();
+  const validLevels = new Set(["SD", "SMP", "SMA", "Kuliah"]);
+
+  for (const tpl of templates) {
+    assert.ok(tpl.id.trim().length > 0, "Template id must be non-empty");
+    assert.ok(tpl.title.trim().length > 0, `Template ${tpl.id} title must be non-empty`);
+    assert.ok(tpl.hint.trim().length > 0, `Template ${tpl.id} hint must be non-empty`);
+    assert.ok(tpl.pattern.trim().length > 0, `Template ${tpl.id} pattern must be non-empty`);
+    assert.ok(validLevels.has(tpl.level), `Invalid level ${tpl.level} on ${tpl.id}`);
+    assert.ok(!ids.has(tpl.id), `Duplicate template id: ${tpl.id}`);
+    assert.ok(!patterns.has(tpl.pattern), `Duplicate template pattern: ${tpl.pattern}`);
+    ids.add(tpl.id);
+    patterns.add(tpl.pattern);
+    keys.add(tpl.key);
+  }
+
+  for (const rk of requiredKeys) {
+    assert.ok(keys.has(rk), `Missing required custom template domain: ${rk}`);
+  }
+
+  // Search & level filtering
+  assert.ok(keypadTplMod.filterKeypadTemplates("proglin", "Semua").some((t) => t.key === "proglin"));
+  assert.ok(keypadTplMod.filterKeypadTemplates("venn", "SMP").some((t) => t.key === "himpunan"));
+  assert.equal(keypadTplMod.filterKeypadTemplates("proglin", "SD").length, 0);
+
+  // Core missing keypad buttons added in appTemplate
+  const html = appTplMod.appTemplate();
+  assert.ok(html.includes('data-kpad="templates"'), "Keypad must include Templat tab");
+  assert.ok(html.includes('data-kpane="templates"'), "Keypad must include Templat pane");
+  assert.ok(html.includes('data-tap="\\int #0\\,dx"'), "Calculus tab must include indefinite integral");
+  assert.ok(html.includes('data-tap="\\infty"'), "Calculus tab must include infinity symbol");
+  assert.ok(html.includes('data-tap="y\' = #0"'), "Calculus tab must include ODE template");
+  assert.ok(html.includes('data-tap="!"'), "f(x) tab must include factorial");
+  assert.ok(html.includes('data-tap="ncr(#0, #?)"'), "f(x) tab must include nCr");
+  assert.ok(html.includes('data-tap="npr(#0, #?)"'), "f(x) tab must include nPr");
+  assert.ok(html.includes('data-tap="egcd(#0, #?)"'), "f(x) tab must include egcd");
 });
 
 test.after(() => {

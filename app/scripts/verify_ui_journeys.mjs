@@ -799,6 +799,33 @@ const afterOpenBoard = ipcCalls.filter((c) => c.cmd === "upsert_board_block").le
 assert.equal(afterOpenBoard, beforeOpenBoard + 1, "Journey 3: Buka di Papan must upsert question card onto board");
 assertZeroKatexErrors("Journey 3: Return to Board from Sektor Latihan");
 
+// ---------------------------------------------------------------------------
+// GOLDEN JOURNEY 4: Keypad -> Tab Templat -> cari & klik templat -> isi math-input
+// ---------------------------------------------------------------------------
+const tplTabBtn = doc.querySelector('.keypad-tab[data-kpad="templates"]');
+assert.ok(tplTabBtn, "Journey 4: Keypad Templat tab button must exist");
+tplTabBtn.click();
+const tplPane = doc.querySelector('.keypad-pane[data-kpane="templates"]');
+assert.ok(tplPane?.classList.contains("active"), "Journey 4: Templat pane must activate on tab click");
+const allTplCards = doc.querySelectorAll("#keypad-tpl-list .keypad-tpl-card");
+assert.ok(allTplCards.length >= 20, `Journey 4: expected >= 20 template cards, got ${allTplCards.length}`);
+
+const tplSearch = doc.getElementById("keypad-tpl-search");
+assert.ok(tplSearch, "Journey 4: Templat search input must exist");
+tplSearch.value = "proglin";
+tplSearch.dispatchEvent(new MockEvent("input"));
+const filteredTplCards = doc.querySelectorAll("#keypad-tpl-list .keypad-tpl-card");
+assert.equal(filteredTplCards.length, 1, `Journey 4: search 'proglin' should match 1 card, got ${filteredTplCards.length}`);
+filteredTplCards[0].click();
+const mathInputEl = doc.getElementById("math-input");
+assert.ok(
+  String(mathInputEl?.value || "").startsWith("proglin("),
+  `Journey 4: clicking proglin template must populate math-input, got: ${mathInputEl?.value}`,
+);
+tplSearch.value = "";
+tplSearch.dispatchEvent(new MockEvent("input"));
+assertZeroKatexErrors("Journey 4: Keypad Templat insertion");
+
 assert.equal(consoleErrors.length, 0, `Console errors during Golden Journeys: ${consoleErrors.join(" | ")}`);
 
 // ---------------------------------------------------------------------------
@@ -810,6 +837,8 @@ assert.ok(/@media\s*\(\s*max-width:\s*(?:768|640|600|520|480)px\s*\)/.test(cssTe
 assert.ok(/env\(safe-area-inset-bottom/.test(cssText), "Mobile safe-area-inset-bottom padding must exist in styles.css");
 assert.ok(/\.step-float-card\.is-fullscreen/.test(cssText), "Fullscreen Penuh modal layout rules must exist in styles.css");
 assert.ok(/\.practice-callout-overlay/.test(cssText), "Practice callout responsive overlay rules must exist in styles.css");
+assert.ok(/\.keypad-pane-templates/.test(cssText), "Keypad Templat pane responsive styles must exist in styles.css");
+assert.ok(/\.keypad-tpl-list/.test(cssText), "Keypad Templat scrollable list styles must exist in styles.css");
 
 // Verify practiceSector framing at both 1280x800 and 360x800 without clipping or overflow
 const { generateSectorLayout, computeOverviewCameraTransform } = await (async () => {
@@ -1031,16 +1060,55 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         };
         const boardOverflow = document.documentElement.scrollWidth - window.innerWidth;
         const boardIssues = checkVisibleRects([".topbar", ".mode-tabs", "#board-tools-dock"]);
+        // Open Keypad (if auto-hidden) & activate Templat tab, then check tabs, overflow, & insertion
+        const keypadSidebar = document.getElementById("keypad-sidebar");
+        if (keypadSidebar && keypadSidebar.classList.contains("auto-hide") && !keypadSidebar.classList.contains("peek-open")) {
+          document.getElementById("edge-reveal-tab")?.click();
+        }
+        document.querySelector('.keypad-tab[data-kpad="templates"]')?.click();
+        const keypadOverflow = document.documentElement.scrollWidth - window.innerWidth;
+        const keypadIssues = checkVisibleRects(["#keypad-sidebar", ".keypad-tabs", "#keypad-tpl-search", "#keypad-tpl-list"]);
+        document.querySelectorAll(".keypad-tab").forEach((tabEl, idx) => {
+          const r = tabEl.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) {
+            keypadIssues.push("keypad-tab[" + idx + "]: collapsed");
+          } else if (r.right > window.innerWidth + 2 || r.left < -2) {
+            keypadIssues.push("keypad-tab[" + idx + "]: clipped [" + Math.round(r.left) + ".." + Math.round(r.right) + "] vs " + window.innerWidth);
+          }
+        });
+        const tplListEl = document.getElementById("keypad-tpl-list");
+        const tplListOverflow = tplListEl ? tplListEl.scrollWidth - tplListEl.clientWidth : 0;
+        const firstTplCard = document.querySelector("#keypad-tpl-list .keypad-tpl-card");
+        firstTplCard?.click();
+        const insertedTplVal = document.getElementById("math-input")?.value || "";
+        // Close peek keypad before switching to Latihan
+        if (keypadSidebar && keypadSidebar.classList.contains("peek-open")) {
+          keypadSidebar.classList.remove("peek-open");
+        }
         // Switch to Latihan tab and check overflow & HUD rects
         document.querySelector('.mode-tab[data-tab="practice"]')?.click();
         const practiceOverflow = document.documentElement.scrollWidth - window.innerWidth;
         const practiceIssues = checkVisibleRects([".topbar", ".practice-hud", "#practice-sector-progress"]);
         const katexErrs = document.querySelectorAll(".katex-error").length;
-        return { boardOverflow, boardIssues, practiceOverflow, practiceIssues, katexErrs };
+        return {
+          boardOverflow,
+          boardIssues,
+          keypadOverflow,
+          keypadIssues,
+          tplListOverflow,
+          insertedTplVal,
+          practiceOverflow,
+          practiceIssues,
+          katexErrs,
+        };
       })()`);
 
       assert.ok(metrics.boardOverflow <= 1, `[${vp.name}] Board horizontal overflow: +${metrics.boardOverflow}px`);
       assert.deepEqual(metrics.boardIssues, [], `[${vp.name}] Board layout issues: ${metrics.boardIssues.join("; ")}`);
+      assert.ok(metrics.keypadOverflow <= 1, `[${vp.name}] Keypad Templat horizontal overflow: +${metrics.keypadOverflow}px`);
+      assert.deepEqual(metrics.keypadIssues, [], `[${vp.name}] Keypad Templat layout issues: ${metrics.keypadIssues.join("; ")}`);
+      assert.ok(metrics.tplListOverflow <= 1, `[${vp.name}] Keypad Templat list internal overflow: +${metrics.tplListOverflow}px`);
+      assert.ok(metrics.insertedTplVal.length > 0, `[${vp.name}] Clicking a Keypad Templat card must fill math-input`);
       assert.ok(metrics.practiceOverflow <= 1, `[${vp.name}] Practice horizontal overflow: +${metrics.practiceOverflow}px`);
       assert.deepEqual(metrics.practiceIssues, [], `[${vp.name}] Practice layout issues: ${metrics.practiceIssues.join("; ")}`);
       assert.equal(metrics.katexErrs, 0, `[${vp.name}] Found ${metrics.katexErrs} .katex-error elements`);
@@ -1065,5 +1133,5 @@ if (chromeBin) {
 console.error = origErr;
 const elapsedMs = (performance.now() - tStart).toFixed(0);
 console.log(
-  `[Layer 3] Golden User Journeys (3/3) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
+  `[Layer 3] Golden User Journeys (4/4) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
 );

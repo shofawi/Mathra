@@ -179,22 +179,76 @@ export const convertArrayMatricesToLatex = (input: string): string => {
 };
 
 /**
- * Safely converts plain-text limit notation (`lim_{x -> 2}`, `lim_{x->0}`, or `\lim_{x -> 2}`)
- * into canonical LaTeX `\lim_{x \to 2}` without affecting unrelated expressions or JSON text.
+ * Safely converts LaTeX `\begin{cases} ... \end{cases}` systems (2+ equations, optional `&`
+ * alignment markers, `\\` or `\cr` line breaks) into Mathra's semicolon format `eq1 ; eq2`.
+ * Leaves JSON payloads, quoted strings, malformed blocks, or single-line blocks untouched.
  */
-export const normalizePlainLimitSyntax = (input: string): string => {
-  if (!input.includes("lim_")) return input;
+export const convertCasesEnvToSystem = (input: string): string => {
+  if (!input.includes("\\begin{cases}")) return input;
+  if (/"[^"\n]*"/.test(input) && /^\s*[\[{]/.test(input)) return input;
+
   return input.replace(
-    /(^|[^\\A-Za-z])(\\?)lim_\{([^{}]*)\}/g,
-    (_m, lead: string, _slash: string, sub: string) => {
-      const cleanSub = sub
-        .replace(/\s*(?:->|→)\s*/g, " \\to ")
-        .replace(/\s+/g, " ")
-        .trim();
-      return `${lead}\\lim_{${cleanSub}}`;
+    /\\begin\{cases\}([\s\S]*?)\\end\{cases\}/g,
+    (fullMatch: string, body: string) => {
+      if (/"[^"\n]*"/.test(body)) return fullMatch;
+      const rawLines = body
+        .split(/\\\\(?:\s*\[[^\]]*\])?|\\cr\b/)
+        .map((line) =>
+          line
+            .replace(/&/g, " ")
+            .replace(/\s+/g, " ")
+            .trim(),
+        )
+        .filter((line) => line.length > 0);
+
+      if (rawLines.length < 2 || rawLines.length > 6) return fullMatch;
+      const looksLikeProse = rawLines.some(
+        (line) => line.split(/\s+/).filter((w) => /^[A-Za-z]{4,}$/.test(w)).length >= 4,
+      );
+      if (looksLikeProse) return fullMatch;
+      return rawLines.join(" ; ");
     },
   );
 };
+
+const normalizeLimitSubscript = (sub: string): string =>
+  sub
+    .replace(/\s*(?:->|→|\\to)\s*/g, " \\to ")
+    .replace(/\\to\s*\+\s*(?:inf(?:inity)?|∞|\\infty)(?![A-Za-z0-9_])/gi, "\\to \\infty")
+    .replace(/\\to\s*-\s*(?:inf(?:inity)?|∞|\\infty)(?![A-Za-z0-9_])/gi, "\\to -\\infty")
+    .replace(/\\to\s*(?:inf(?:inity)?|∞)(?![A-Za-z0-9_])/gi, "\\to \\infty")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Safely converts plain-text limit notation (`lim_{x -> 2}`, `lim_{x -> inf}`,
+ * `lim_{x -> -inf}`, `lim(x->inf) ...`, or `\lim_{x -> +inf}`) into canonical LaTeX
+ * `\lim_{x \to ...}` without affecting unrelated arrows (e.g. `senilai(3 -> 12000, 5 -> ?)`)
+ * or JSON text.
+ */
+export const normalizePlainLimitSyntax = (input: string): string => {
+  if (!input.includes("lim")) return input;
+  if (/"[^"\n]*"/.test(input) && /^\s*[\[{]/.test(input)) return input;
+
+  const withBraced = input.replace(
+    /(^|[^\\A-Za-z])(\\?)lim_\{([^{}]*(?:->|→|\\to)[^{}]*)\}/g,
+    (_m, lead: string, _slash: string, sub: string) =>
+      `${lead}\\lim_{${normalizeLimitSubscript(sub)}}`,
+  );
+
+  return withBraced.replace(
+    /(^|[^\\A-Za-z])(\\?)lim\s*\(\s*([A-Za-z]\s*(?:->|→|\\to)\s*[^()]+?)\s*\)/g,
+    (_m, lead: string, _slash: string, sub: string) =>
+      `${lead}\\lim_{${normalizeLimitSubscript(sub)}}`,
+  );
+};
+
+/**
+ * Applies safe structural normalizations for direct MathLive / board input (`cases` systems,
+ * 2D array matrices, and plain-text limit syntax).
+ */
+export const normalizeBoardExpressionInput = (raw: string): string =>
+  normalizePlainLimitSyntax(convertCasesEnvToSystem(convertArrayMatricesToLatex(raw)));
 
 /**
  * Normalizes pasted LaTeX / math expressions from browsers, PDFs, or AI chats for direct board
@@ -255,7 +309,7 @@ export const normalizePastedMathLatex = (raw: string): string => {
     .replace(/\s+/g, " ")
     .trim();
 
-  return normalizePlainLimitSyntax(convertArrayMatricesToLatex(normalized));
+  return normalizeBoardExpressionInput(normalized);
 };
 
 export type BoardPasteKind = "formula" | "note" | "ignore";
@@ -321,10 +375,14 @@ export const classifyBoardPasteText = (raw: string): { kind: BoardPasteKind; tex
   return { kind: "formula", text: cleaned };
 };
 
+const isStandaloneLatexEnv = (s: string): boolean =>
+  /^\\begin\{(cases|[pbvBV]?matrix)\}[\s\S]*\\end\{\1\}$/.test(s);
+
 export const isProseOrStepsText = (raw: string): boolean => {
   const trimmed = raw.trim();
   if (!trimmed) return false;
   if (isWrappedMathDelimiter(trimmed)) return false;
+  if (isStandaloneLatexEnv(trimmed)) return false;
   if (trimmed.includes("\n")) return true;
   if (/^\d+\.\s+[A-Za-z]/.test(trimmed)) return true;
   const words = trimmed.split(/\s+/).filter((w) => /^[A-Za-z]{3,}$/.test(w));

@@ -205,13 +205,13 @@ import {
 import {
   type AndroidClipboardGlobal,
   classifyBoardPasteText,
-  convertArrayMatricesToLatex,
   copyTextToClipboard,
   exportStepCardSvgToPng,
+  normalizeBoardExpressionInput,
   normalizePastedMathLatex,
-  normalizePlainLimitSyntax,
   readTextFromClipboard,
 } from "./io/clipboardAndExport";
+import { filterKeypadTemplates, type KeypadTemplateLevel } from "./ui/keypadTemplates";
 
 const CURVE_PALETTE = ["#22308C", "#0E9FE0", "#0F8B6D", "#D9483B", "#7C3AED"];
 
@@ -927,7 +927,7 @@ async function bootstrap(): Promise<void> {
 
   applyAutoHide(isAutoHide);
 
-  // Keypad category tab switching (`123`, `f(x)`, `Matriks`, `Deret`).
+  // Keypad category tab switching (`123`, `f(x)`, `Matriks`, `Kalkulus`, `Satuan`, `Templat`).
   keypadSidebar.querySelectorAll<HTMLButtonElement>(".keypad-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       const target = tab.dataset.kpad;
@@ -939,6 +939,65 @@ async function bootstrap(): Promise<void> {
         ?.classList.add("active");
     });
   });
+
+  // Tab `Templat`: searchable & level-filtered quick templates for 15+ custom functions.
+  const keypadTplSearch = document.getElementById("keypad-tpl-search") as HTMLInputElement | null;
+  const keypadTplLevels = document.getElementById("keypad-tpl-levels");
+  const keypadTplList = document.getElementById("keypad-tpl-list");
+  let activeKeypadTplLevel: KeypadTemplateLevel | "Semua" = "Semua";
+
+  const renderKeypadTemplatesList = () => {
+    if (!keypadTplList) return;
+    const query = keypadTplSearch?.value ?? "";
+    const items = filterKeypadTemplates(query, activeKeypadTplLevel);
+    keypadTplList.innerHTML = "";
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "keypad-tpl-empty";
+      empty.textContent = "Tidak ada templat yang cocok. Coba kata kunci lain.";
+      keypadTplList.appendChild(empty);
+      return;
+    }
+    for (const item of items) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "keypad-tpl-card";
+      btn.dataset.tplId = item.id;
+      btn.dataset.tplPattern = item.pattern;
+      btn.setAttribute("role", "listitem");
+      btn.title = `Isi kolom dengan pola ${item.title}`;
+      btn.innerHTML = `
+        <span class="keypad-tpl-head">
+          <span class="keypad-tpl-title">${escapeHtml(item.title)}</span>
+          <span class="formula-level-badge is-lvl-${item.level.toLowerCase()}">${escapeHtml(item.level)}</span>
+        </span>
+        <span class="keypad-tpl-hint">${escapeHtml(item.hint)}</span>
+        <code class="keypad-tpl-code">${escapeHtml(item.pattern)}</code>
+      `;
+      btn.addEventListener("click", () => {
+        const targetMf = activeInlineMathField ?? mf;
+        if (targetMf) {
+          targetMf.value = item.pattern;
+          targetMf.focus();
+        }
+        showToast(`Templat ${item.title} siap diubah`);
+      });
+      keypadTplList.appendChild(btn);
+    }
+  };
+
+  keypadTplSearch?.addEventListener("input", () => renderKeypadTemplatesList());
+  keypadTplLevels?.querySelectorAll<HTMLButtonElement>("[data-tpl-lvl]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const lvl = (btn.dataset.tplLvl ?? "Semua") as KeypadTemplateLevel | "Semua";
+      activeKeypadTplLevel = lvl;
+      keypadTplLevels
+        .querySelectorAll<HTMLButtonElement>("[data-tpl-lvl]")
+        .forEach((b) => b.classList.toggle("active", b === btn));
+      renderKeypadTemplatesList();
+    });
+  });
+  renderKeypadTemplatesList();
 
   btnAutoHide.addEventListener("click", () => applyAutoHide(!isAutoHide));
   edgeTab.addEventListener("click", () => {
@@ -2468,9 +2527,10 @@ async function bootstrap(): Promise<void> {
     activeInlineMathField = qmf;
 
     const submit = async () => {
-      const expr = (qmf.value ?? "").trim();
+      const rawExpr = (qmf.value ?? "").trim();
       closeOverlay();
-      if (!expr) return;
+      if (!rawExpr) return;
+      const expr = normalizeBoardExpressionInput(rawExpr);
       const next = await upsertBoardBlock({
         id: `blk_${Date.now()}`,
         x: wx,
@@ -2534,9 +2594,11 @@ async function bootstrap(): Promise<void> {
     activeInlineMathField = emf;
 
     const save = async () => {
-      const nextExpr = (emf.value ?? "").trim();
+      const rawNextExpr = (emf.value ?? "").trim();
       closeOverlay();
-      if (!nextExpr || nextExpr === block.expression) return;
+      if (!rawNextExpr) return;
+      const nextExpr = normalizeBoardExpressionInput(rawNextExpr);
+      if (nextExpr === block.expression) return;
       try {
         const next = await upsertBoardBlock({
           ...block,
@@ -6133,7 +6195,7 @@ async function bootstrap(): Promise<void> {
     const labelInput = document.getElementById("block-label") as HTMLInputElement;
     const rawExpr = (mf?.value ?? "").trim();
     if (!rawExpr) return;
-    const expr = normalizePlainLimitSyntax(convertArrayMatricesToLatex(rawExpr));
+    const expr = normalizeBoardExpressionInput(rawExpr);
     const label = labelInput.value.trim() || null;
     const countOnBoard = latestSnapshot?.blocks.filter((b) => b.on_board).length ?? 0;
     const baseScreenX = isNarrowScreen()

@@ -128,6 +128,7 @@ export function appTemplate(): string {
             <button class="keypad-tab" data-kpad="matrix" type="button">Matriks</button>
             <button class="keypad-tab" data-kpad="series" type="button">Kalkulus</button>
             <button class="keypad-tab" data-kpad="units" type="button">Satuan</button>
+            <button class="keypad-tab" data-kpad="templates" type="button">Templat</button>
           </div>
 
           <!-- TAB 1: DASAR -->
@@ -214,6 +215,16 @@ export function appTemplate(): string {
             </div>
 
             <div>
+              <div class="keypad-sublabel">Kombinatorika &amp; bilangan</div>
+              <div class="keypad-grid">
+                <button class="pad-key" data-seed="5!" data-tap="!" data-sym="!" type="button" title="Faktorial">n!</button>
+                <button class="pad-key mat" data-seed="ncr(10, 3)" data-tap="ncr(#0, #?)" data-sym="nCr" type="button" title="Kombinasi">nCr</button>
+                <button class="pad-key mat" data-seed="npr(10, 3)" data-tap="npr(#0, #?)" data-sym="nPr" type="button" title="Permutasi">nPr</button>
+                <button class="pad-key mat" data-seed="egcd(240, 46)" data-tap="egcd(#0, #?)" data-sym="egcd" type="button" title="FPB dan identitas Bezout">egcd</button>
+              </div>
+            </div>
+
+            <div>
               <div class="keypad-sublabel">Persamaan &amp; konstanta</div>
               <div class="keypad-grid cols-3">
                 <button class="pad-key mat" data-seed="x^2 - 5x + 6 = 0" data-sym="Kuadrat" type="button">Kuadrat</button>
@@ -262,8 +273,11 @@ export function appTemplate(): string {
               <div class="keypad-sublabel">Kalkulus &amp; deret</div>
               <div class="keypad-grid cols-3">
                 <button class="pad-key mat" data-seed="\\frac{d}{dx}(x^3 - 3x^2)" data-tap="\\frac{d}{dx}(#0)" data-sym="d/dx" type="button" title="Turunan">d/dx</button>
-                <button class="pad-key mat" data-seed="\\int_{0}^{2} (3x^2 + 2x) dx" data-tap="\\int_{#0}^{#?}#?\\,dx" data-sym="∫ dx" type="button" title="Integral tentu">∫ dx</button>
+                <button class="pad-key mat" data-seed="\\int (3x^2 + 2x) dx" data-tap="\\int #0\\,dx" data-sym="∫ dx" type="button" title="Integral tak tentu">∫ dx</button>
+                <button class="pad-key mat" data-seed="\\int_{0}^{2} (3x^2 + 2x) dx" data-tap="\\int_{#0}^{#?}#?\\,dx" data-sym="∫ₐᵇ" type="button" title="Integral tentu">∫ₐᵇ</button>
                 <button class="pad-key mat" data-seed="\\lim_{x \\to 0} \\frac{sin(x)}{x}" data-tap="\\lim_{x \\to #0}#?" data-sym="lim" type="button" title="Limit">lim</button>
+                <button class="pad-key" data-seed="\\infty" data-tap="\\infty" data-sym="∞" type="button" title="Tak hingga">∞</button>
+                <button class="pad-key mat" data-seed="y' = -y" data-tap="y' = #0" data-sym="y'=" type="button" title="Persamaan diferensial biasa">y' =</button>
                 <button class="pad-key mat" data-seed="\\sum_{\\placeholder{}}^{\\placeholder{}}\\placeholder{}" data-tap="\\sum_{#0}^{#?}#?" data-sym="∑ □" type="button" title="Sigma kosong">∑ □</button>
                 <button class="pad-key mat" data-seed="\\sum_{i=1}^{5} i^2" data-sym="∑ i²" type="button" title="Contoh sigma">∑ i²</button>
                 <button class="pad-key mat" data-seed="\\prod_{\\placeholder{}}^{\\placeholder{}}\\placeholder{}" data-tap="\\prod_{#0}^{#?}#?" data-sym="∏ □" type="button" title="Produk kosong">∏ □</button>
@@ -342,6 +356,21 @@ export function appTemplate(): string {
                 <button class="pad-key unit-key" data-unit="ton" data-tap="\\text{ton}" data-sym="ton" type="button" title="Ton (1.000 kg)">ton</button>
               </div>
             </div>
+          </div>
+
+          <!-- TAB 6: TEMPLAT FUNGSI KUSTOM -->
+          <div class="keypad-pane keypad-pane-templates" data-kpane="templates">
+            <div class="keypad-tpl-toolbar">
+              <input id="keypad-tpl-search" class="text-input keypad-tpl-search" type="search" placeholder="Cari templat (mis. proglin, jam, venn)..." aria-label="Cari templat fungsi" />
+              <div id="keypad-tpl-levels" class="keypad-tpl-levels" role="group" aria-label="Filter jenjang templat">
+                <button class="keypad-tpl-lvl active" data-tpl-lvl="Semua" type="button">Semua</button>
+                <button class="keypad-tpl-lvl" data-tpl-lvl="SD" type="button">SD</button>
+                <button class="keypad-tpl-lvl" data-tpl-lvl="SMP" type="button">SMP</button>
+                <button class="keypad-tpl-lvl" data-tpl-lvl="SMA" type="button">SMA</button>
+                <button class="keypad-tpl-lvl" data-tpl-lvl="Kuliah" type="button">Kuliah</button>
+              </div>
+            </div>
+            <div id="keypad-tpl-list" class="keypad-tpl-list" role="list" aria-label="Daftar templat fungsi cepat"></div>
           </div>
         </aside>
 

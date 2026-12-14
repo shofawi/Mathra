@@ -498,7 +498,7 @@ body.is-topbar-autohide-on .step-float-card.is-fullscreen {
 
 .keypad-tabs {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   border-radius: 9px;
@@ -510,20 +510,15 @@ body.is-topbar-autohide-on .step-float-card.is-fullscreen {
   border: none;
   background: transparent;
   color: var(--ink-muted);
-  font: 700 12px/1.1 var(--font-sans);
-  padding: 7px 6px;
+  font: 700 11.5px/1.1 var(--font-sans);
+  padding: 7px 4px;
   border-radius: 6px;
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
   transition: background 110ms ease, color 110ms ease;
-}
-
-.keypad-tab:nth-child(-n + 3) {
-  grid-column: span 2;
-}
-
-.keypad-tab:nth-child(n + 4) {
-  grid-column: span 3;
 }
 
 .keypad-tab:hover {
@@ -539,10 +534,152 @@ body.is-topbar-autohide-on .step-float-card.is-fullscreen {
   display: none;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 .keypad-pane.active {
   display: flex;
+}
+
+.keypad-pane-templates {
+  gap: 8px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.keypad-tpl-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.keypad-tpl-search {
+  width: 100%;
+  min-width: 0;
+  font-size: 12px;
+  padding: 7px 9px;
+}
+
+.keypad-tpl-levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.keypad-tpl-lvl {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-muted);
+  font: 700 10.5px/1.1 var(--font-sans);
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+.keypad-tpl-lvl:hover {
+  color: var(--ink-indigo);
+  border-color: var(--vector-cyan);
+}
+
+.keypad-tpl-lvl.active {
+  background: var(--vector-cyan);
+  border-color: var(--vector-cyan);
+  color: #0b0e22;
+}
+
+.keypad-tpl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-height: clamp(240px, 46dvh, 430px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+.keypad-tpl-list::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.keypad-tpl-list::-webkit-scrollbar-button {
+  display: none;
+}
+
+.keypad-tpl-list::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink-muted) 42%, transparent);
+  border-radius: 999px;
+}
+
+.keypad-tpl-card {
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-indigo);
+  border-radius: 9px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+  transition: border-color 110ms ease, background 110ms ease;
+}
+
+.keypad-tpl-card:hover,
+.keypad-tpl-card:focus-visible {
+  border-color: var(--vector-cyan);
+  background: rgba(29, 168, 235, 0.1);
+  outline: none;
+}
+
+.keypad-tpl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.keypad-tpl-title {
+  font: 700 12px/1.2 var(--font-sans);
+  color: var(--ink-indigo);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.keypad-tpl-hint {
+  font: 400 11px/1.3 var(--font-sans);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.keypad-tpl-code {
+  display: block;
+  margin-top: 2px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink-indigo) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  color: var(--ink-indigo);
+  font: 600 11px/1.3 var(--font-mono);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.keypad-tpl-empty {
+  padding: 14px 10px;
+  text-align: center;
+  font: 500 11.5px/1.4 var(--font-sans);
+  color: var(--ink-muted);
+  border: 1px dashed var(--line);
+  border-radius: 8px;
 }
 
 .keypad-grid {
