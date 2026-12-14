@@ -246,6 +246,56 @@ fn pick_nice_sample_pair(lo: Option<f64>, hi: Option<f64>) -> (f64, String) {
     (val, format_sample_num(val))
 }
 
+fn build_quad_sign_test_sub_step(
+    region_desc: &str,
+    var: &str,
+    a: &ExactValue,
+    b: &ExactValue,
+    c: &ExactValue,
+    sample_lbl: &str,
+    eval_lbl: &str,
+    sign_str: &str,
+) -> LinearStep {
+    let sample_p = if sample_lbl.starts_with('-') || sample_lbl.contains('.') {
+        format!(r"\left({sample_lbl}\right)")
+    } else {
+        sample_lbl.to_string()
+    };
+    let mut terms = String::new();
+    // Term a * x^2
+    if *a == ExactValue::one() {
+        terms.push_str(&format!("{sample_p}^2"));
+    } else if *a == ExactValue::from_int(-1) {
+        terms.push_str(&format!("-{sample_p}^2"));
+    } else {
+        terms.push_str(&format!(r"{} \cdot {sample_p}^2", a.to_latex()));
+    }
+    // Term b * x
+    if !b.is_zero() {
+        let abs_b = b.abs();
+        let sign = if b.is_negative() { " - " } else { " + " };
+        if abs_b == ExactValue::one() {
+            terms.push_str(&format!(r"{sign}\left({sample_lbl}\right)"));
+        } else {
+            terms.push_str(&format!(r"{sign}{}\left({sample_lbl}\right)", abs_b.to_latex()));
+        }
+    }
+    // Term c
+    if !c.is_zero() {
+        let sign = if c.is_negative() { " - " } else { " + " };
+        terms.push_str(&format!("{sign}{}", c.abs().to_latex()));
+    }
+
+    let cmp = if sign_str == "+" { "> 0" } else { "< 0" };
+    let eq = format!(r"{var} = {sample_lbl} \implies {terms} = {eval_lbl} {cmp}");
+    LinearStep::new(
+        LinearStepKind::CombineLikeTerms,
+        format!("Uji {region_desc} dengan titik ${var} = {sample_lbl}$"),
+        eq.clone(),
+        eq,
+    )
+}
+
 fn eval_ineq_sample_label(
     lhs_ast: &Expr,
     rhs_ast: &Expr,
@@ -494,8 +544,8 @@ pub fn solve_inequality_str(
         EquationOutcome::Quadratic {
             variable,
             a,
-            b: _,
-            c: _,
+            b,
+            c,
             roots,
             ..
         } => {
@@ -521,15 +571,28 @@ pub fn solve_inequality_str(
                     ("Tidak ada solusi real".to_string(), r"\emptyset".to_string())
                 };
                 let sign_str = if a_pos { "+" } else { "-" };
-                steps.push(LinearStep {
-                    kind: LinearStepKind::CombineLikeTerms,
-                    description: format!(
-                        "Tidak ada akar real (D < 0), jadi tanda selalu {sign_str} di seluruh garis bilangan"
-                    ),
-                    left_latex: format!(r"\text{{Tanda di semua }} {variable} \text{{ adalah }} {sign_str}"),
-                    right_latex: format!(r"\text{{Tanda di semua }} {variable} \text{{ adalah }} {sign_str}"),
-                    sub_steps: Vec::new(),
-                });
+                let eval0 = eval_ineq_sample_label(&lhs_ast, &rhs_ast, &variable, 0.0, env);
+                let zero_subs = vec![build_quad_sign_test_sub_step(
+                    "seluruh garis bilangan",
+                    &variable,
+                    &a,
+                    &b,
+                    &c,
+                    "0",
+                    &eval0,
+                    sign_str,
+                )];
+                steps.push(
+                    LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!(
+                            "Karena $D < 0$ (tidak ada akar real), tanda selalu ${sign_str}$ di seluruh garis bilangan"
+                        ),
+                        format!(r"\text{{Tanda di semua }} {variable} \text{{ adalah }} {sign_str}"),
+                        format!(r"\text{{Tanda di semua }} {variable} \text{{ adalah }} {sign_str}"),
+                    )
+                    .with_sub_steps(zero_subs),
+                );
                 steps.push(LinearStep {
                     kind: LinearStepKind::Conclude,
                     description: if holds {
@@ -541,7 +604,6 @@ pub fn solve_inequality_str(
                     right_latex: tex.clone(),
                     sub_steps: Vec::new(),
                 });
-                let eval0 = eval_ineq_sample_label(&lhs_ast, &rhs_ast, &variable, 0.0, env);
                 let visual = InequalityVisualTrace {
                     variable: variable.clone(),
                     kind: "quadratic".into(),
@@ -591,7 +653,7 @@ pub fn solve_inequality_str(
                 };
                 steps.push(LinearStep {
                     kind: LinearStepKind::CombineLikeTerms,
-                    description: format!("Cari akar kembar pembuat nol: {variable} = {r}"),
+                    description: format!("Cari akar kembar pembuat nol: ${variable} = {}$", r.to_latex()),
                     left_latex: format!("{variable} = {}", r.to_latex()),
                     right_latex: format!("{variable} = {}", r.to_latex()),
                     sub_steps: Vec::new(),
@@ -600,15 +662,21 @@ pub fn solve_inequality_str(
                 let (sr_x, sr_lbl) = pick_nice_sample_pair(Some(r.to_f64()), None);
                 let ev_l = eval_ineq_sample_label(&lhs_ast, &rhs_ast, &variable, sl_x, env);
                 let ev_r = eval_ineq_sample_label(&lhs_ast, &rhs_ast, &variable, sr_x, env);
-                steps.push(LinearStep {
-                    kind: LinearStepKind::CombineLikeTerms,
-                    description: format!(
-                        "Uji angka di kiri ({sl_lbl} → {ev_l}) dan kanan ({sr_lbl} → {ev_r}) — keduanya bertanda {sign_str}"
-                    ),
-                    left_latex: format!(r"\text{{Kiri: }} {sign_str}, \quad \text{{Kanan: }} {sign_str}"),
-                    right_latex: format!(r"\text{{Kiri: }} {sign_str}, \quad \text{{Kanan: }} {sign_str}"),
-                    sub_steps: Vec::new(),
-                });
+                let one_root_subs = vec![
+                    build_quad_sign_test_sub_step("selang kiri", &variable, &a, &b, &c, &sl_lbl, &ev_l, sign_str),
+                    build_quad_sign_test_sub_step("selang kanan", &variable, &a, &b, &c, &sr_lbl, &ev_r, sign_str),
+                ];
+                steps.push(
+                    LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!(
+                            "Uji titik di kiri (${sl_lbl} \\implies {ev_l}$) dan kanan (${sr_lbl} \\implies {ev_r}$), keduanya bertanda ${sign_str}$"
+                        ),
+                        format!(r"\text{{Kiri: }} {sign_str}, \quad \text{{Kanan: }} {sign_str}"),
+                        format!(r"\text{{Kiri: }} {sign_str}, \quad \text{{Kanan: }} {sign_str}"),
+                    )
+                    .with_sub_steps(one_root_subs),
+                );
                 steps.push(LinearStep {
                     kind: LinearStepKind::Conclude,
                     description: "Arsir daerah yang cocok pada garis bilangan".into(),
@@ -666,7 +734,11 @@ pub fn solve_inequality_str(
 
             steps.push(LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
-                description: format!("Cari akar pembuat nol untuk membagi garis bilangan: {variable}₁ = {r1} dan {variable}₂ = {r2}"),
+                description: format!(
+                    "Cari akar pembuat nol untuk membagi garis bilangan: ${variable}_1 = {}$ dan ${variable}_2 = {}$",
+                    r1.to_latex(),
+                    r2.to_latex()
+                ),
                 left_latex: format!("{variable}_1 = {},\\ {variable}_2 = {}", r1.to_latex(), r2.to_latex()),
                 right_latex: format!("{variable}_1 = {},\\ {variable}_2 = {}", r1.to_latex(), r2.to_latex()),
                 sub_steps: Vec::new(),
@@ -682,18 +754,25 @@ pub fn solve_inequality_str(
             let ev_m = eval_ineq_sample_label(&lhs_ast, &rhs_ast, &variable, sm_x, env);
             let ev_r = eval_ineq_sample_label(&lhs_ast, &rhs_ast, &variable, sr_x, env);
 
+            let sign_test_subs = vec![
+                build_quad_sign_test_sub_step("selang kiri", &variable, &a, &b, &c, &s_left, &ev_l, outer_sign),
+                build_quad_sign_test_sub_step("selang tengah", &variable, &a, &b, &c, &s_mid, &ev_m, inner_sign),
+                build_quad_sign_test_sub_step("selang kanan", &variable, &a, &b, &c, &s_right, &ev_r, outer_sign),
+            ];
             let sign_summary = format!(
                 r"\text{{Kiri ({variable}={s_left}): }} {outer_sign}, \quad \text{{Tengah ({variable}={s_mid}): }} {inner_sign}, \quad \text{{Kanan ({variable}={s_right}): }} {outer_sign}"
             );
-            steps.push(LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: format!(
-                    "Uji satu angka di tiap ruas ({s_left} → {ev_l}, {s_mid} → {ev_m}, {s_right} → {ev_r})"
-                ),
-                left_latex: sign_summary.clone(),
-                right_latex: sign_summary,
-                sub_steps: Vec::new(),
-            });
+            steps.push(
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!(
+                        "Uji satu titik di tiap selang (${s_left} \\implies {ev_l}$, ${s_mid} \\implies {ev_m}$, ${s_right} \\implies {ev_r}$)"
+                    ),
+                    sign_summary.clone(),
+                    sign_summary,
+                )
+                .with_sub_steps(sign_test_subs),
+            );
 
             let outer_holds = op.holds_for_f64(if a_pos { 1.0 } else { -1.0 });
             let inclusive = op.holds_for_zero();
@@ -938,5 +1017,42 @@ mod tests {
         // Method wrapper returns InequalityVisual
         let out = generate_inequality_steps("x^2 - 5x + 6 <= 0", &env).unwrap();
         assert!(matches!(out, MethodStepsOutput::InequalityVisual { .. }));
+    }
+
+    #[test]
+    fn wave3_quadratic_inequality_attaches_sign_test_sub_steps_and_linear_stays_empty() {
+        let env = BTreeMap::new();
+
+        // 1. Quadratic inequality with 2 roots: x^2 - 5x + 6 <= 0 -> 3 raw sign-test sub_steps
+        let q = solve_inequality_str("x^2 - 5x + 6 <= 0", &env).unwrap();
+        let sign_step = q
+            .steps
+            .iter()
+            .find(|s| s.description.contains("Uji satu titik"))
+            .expect("expected sign-test step for quadratic inequality");
+        assert_eq!(sign_step.sub_steps.len(), 3);
+        assert!(
+            sign_step.sub_steps[0].left_latex.contains(r"x = 0 \implies 0^2 - 5\left(0\right) + 6 = +6 > 0"),
+            "expected raw test-point substitution at x=0: {:?}",
+            sign_step.sub_steps[0]
+        );
+        assert!(
+            sign_step.sub_steps[1].left_latex.contains("x = 2.5") && sign_step.sub_steps[1].left_latex.contains("< 0"),
+            "expected middle interval negative test substitution: {:?}",
+            sign_step.sub_steps[1]
+        );
+        for st in &q.steps {
+            assert!(st.sub_steps.len() <= 8);
+            assert!(st.sub_steps.iter().all(|sub| sub.sub_steps.is_empty()));
+            assert_eq!(st.description.matches('$').count() % 2, 0);
+        }
+
+        // 2. Simple linear inequality `2x - 4 > 6` must stay clean with ZERO sub_steps
+        let lin = solve_inequality_str("2x - 4 > 6", &env).unwrap();
+        assert!(
+            lin.steps.iter().all(|s| s.sub_steps.is_empty()),
+            "simple linear inequality must keep sub_steps empty: {:?}",
+            lin.steps
+        );
     }
 }

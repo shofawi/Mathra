@@ -3339,6 +3339,33 @@ test("v0.2.7 hotfix: JSON paste guard, Dari mana toggle isolation, & FPB KaTeX l
   );
 });
 
+test("wave3: normalizePlainLimitSyntax converts lim_{x -> a} safely without breaking guards", () => {
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim_{x -> 2} (x^2 - 4)/(x - 2)"),
+    "\\lim_{x \\to 2} (x^2 - 4)/(x - 2)",
+  );
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim_{x->0} sin(x)/x"),
+    "\\lim_{x \\to 0} sin(x)/x",
+  );
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("\\lim_{x -> 3} (x - 3)/(x^2 - 9)"),
+    "\\lim_{x \\to 3} (x - 3)/(x^2 - 9)",
+  );
+  assert.equal(
+    clipboardMod.normalizePastedMathLatex("$lim_{x -> 2} (x^2 - 4) / (x - 2)$"),
+    "\\lim_{x \\to 2} (x^2 - 4) / (x - 2)",
+  );
+  // Negative guards: unrelated `->` syntax (senilai) and JSON objects remain untouched
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("senilai(3 -> 12000, 5 -> ?)"),
+    "senilai(3 -> 12000, 5 -> ?)",
+  );
+  const jsonLim = clipboardMod.classifyBoardPasteText('{"expr": "lim_{x -> 2} x"}');
+  assert.equal(jsonLim.kind, "note");
+  assert.equal(jsonLim.text, '{"expr": "lim_{x -> 2} x"}');
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

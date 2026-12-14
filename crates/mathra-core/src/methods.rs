@@ -3583,6 +3583,126 @@ fn generate_matrix_det_steps(
         ];
         let pos_products_latex = [p1.to_latex(), p2.to_latex(), p3.to_latex()];
         let neg_products_latex = [n1.to_latex(), n2.to_latex(), n3.to_latex()];
+        let fmt_mat_atom = |v: &ExactValue| -> String {
+            let t = v.to_latex();
+            if v.is_negative() || t.contains(r"\frac") {
+                format!(r"\left({t}\right)")
+            } else {
+                t
+            }
+        };
+        let pos_subs = vec![
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Diagonal utama ke-1",
+                format!(
+                    r"{} \cdot {} \cdot {} = {}",
+                    fmt_mat_atom(&m[0][0]),
+                    fmt_mat_atom(&m[1][1]),
+                    fmt_mat_atom(&m[2][2]),
+                    pos_products_latex[0]
+                ),
+                format!(
+                    r"{} \cdot {} \cdot {} = {}",
+                    fmt_mat_atom(&m[0][0]),
+                    fmt_mat_atom(&m[1][1]),
+                    fmt_mat_atom(&m[2][2]),
+                    pos_products_latex[0]
+                ),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Diagonal utama ke-2",
+                format!(
+                    r"{} \cdot {} \cdot {} = {}",
+                    fmt_mat_atom(&m[0][1]),
+                    fmt_mat_atom(&m[1][2]),
+                    fmt_mat_atom(&m[2][0]),
+                    pos_products_latex[1]
+                ),
+                format!(
+                    r"{} \cdot {} \cdot {} = {}",
+                    fmt_mat_atom(&m[0][1]),
+                    fmt_mat_atom(&m[1][2]),
+                    fmt_mat_atom(&m[2][0]),
+                    pos_products_latex[1]
+                ),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Diagonal utama ke-3",
+                format!(
+                    r"{} \cdot {} \cdot {} = {}",
+                    fmt_mat_atom(&m[0][2]),
+                    fmt_mat_atom(&m[1][0]),
+                    fmt_mat_atom(&m[2][1]),
+                    pos_products_latex[2]
+                ),
+                format!(
+                    r"{} \cdot {} \cdot {} = {}",
+                    fmt_mat_atom(&m[0][2]),
+                    fmt_mat_atom(&m[1][0]),
+                    fmt_mat_atom(&m[2][1]),
+                    pos_products_latex[2]
+                ),
+            ),
+        ];
+        let neg_subs = vec![
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Diagonal sekunder ke-1",
+                format!(
+                    r"{} \cdot {} \cdot {} = {}",
+                    fmt_mat_atom(&m[0][2]),
+                    fmt_mat_atom(&m[1][1]),
+                    fmt_mat_atom(&m[2][0]),
+                    neg_products_latex[0]
+                ),
+                format!(
+                    r"{} \cdot {} \cdot {} = {}",
+                    fmt_mat_atom(&m[0][2]),
+                    fmt_mat_atom(&m[1][1]),
+                    fmt_mat_atom(&m[2][0]),
+                    neg_products_latex[0]
+                ),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Diagonal sekunder ke-2",
+                format!(
+                    r"{} \cdot {} \cdot {} = {}",
+                    fmt_mat_atom(&m[0][0]),
+                    fmt_mat_atom(&m[1][2]),
+                    fmt_mat_atom(&m[2][1]),
+                    neg_products_latex[1]
+                ),
+                format!(
+                    r"{} \cdot {} \cdot {} = {}",
+                    fmt_mat_atom(&m[0][0]),
+                    fmt_mat_atom(&m[1][2]),
+                    fmt_mat_atom(&m[2][1]),
+                    neg_products_latex[1]
+                ),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Diagonal sekunder ke-3",
+                format!(
+                    r"{} \cdot {} \cdot {} = {}",
+                    fmt_mat_atom(&m[0][1]),
+                    fmt_mat_atom(&m[1][0]),
+                    fmt_mat_atom(&m[2][2]),
+                    neg_products_latex[2]
+                ),
+                format!(
+                    r"{} \cdot {} \cdot {} = {}",
+                    fmt_mat_atom(&m[0][1]),
+                    fmt_mat_atom(&m[1][0]),
+                    fmt_mat_atom(&m[2][2]),
+                    neg_products_latex[2]
+                ),
+            ),
+        ];
         let steps = vec![
             LinearStep {
                 kind: LinearStepKind::Initial,
@@ -3591,35 +3711,35 @@ fn generate_matrix_det_steps(
                 right_latex: r"\text{Susun kolom bantu Sarrus (3×5)}".into(),
                 sub_steps: Vec::new(),
             },
-            LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: "Kalikan 3 diagonal kanan bawah (hijau +) lalu jumlahkan".into(),
-                left_latex: r"S_+".into(),
-                right_latex: format!(
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Kalikan 3 diagonal kanan bawah ($+$) lalu jumlahkan",
+                r"S_+",
+                format!(
                     "{} + {} + {} = {}",
                     pos_products_latex[0],
                     fmt_sub_rhs_latex(&p2),
                     fmt_sub_rhs_latex(&p3),
                     pos_sum.to_latex()
                 ),
-                sub_steps: Vec::new(),
-            },
-            LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: "Kalikan 3 diagonal kiri bawah (merah −) lalu jumlahkan".into(),
-                left_latex: r"S_-".into(),
-                right_latex: format!(
+            )
+            .with_sub_steps(pos_subs),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Kalikan 3 diagonal kiri bawah ($-$) lalu jumlahkan",
+                r"S_-",
+                format!(
                     "{} + {} + {} = {}",
                     neg_products_latex[0],
                     fmt_sub_rhs_latex(&n2),
                     fmt_sub_rhs_latex(&n3),
                     neg_sum.to_latex()
                 ),
-                sub_steps: Vec::new(),
-            },
+            )
+            .with_sub_steps(neg_subs),
             LinearStep {
                 kind: LinearStepKind::Conclude,
-                description: "Kurangkan S₊ − S₋ untuk dapat determinan eksak".into(),
+                description: "Kurangkan $S_+ - S_-$ untuk memperoleh determinan eksak".into(),
                 left_latex: r"\det(A)".into(),
                 right_latex: format!(
                     "{} - {} = {}",
@@ -3682,19 +3802,68 @@ fn generate_matrix_adjoin_inv_steps(
         [adj_m[1][0].to_latex(), adj_m[1][1].to_latex()],
     ];
 
+    let fmt_inv_atom = |v: &ExactValue| -> String {
+        let t = v.to_latex();
+        if v.is_negative() || t.contains(r"\frac") {
+            format!(r"\left({t}\right)")
+        } else {
+            t
+        }
+    };
+    let det_subs = vec![
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Kalikan diagonal utama ($ad$) dan diagonal samping ($bc$)",
+            format!(
+                r"ad = {} \cdot {} = {},\; bc = {} \cdot {} = {}",
+                fmt_inv_atom(&m[0][0]),
+                fmt_inv_atom(&m[1][1]),
+                ad.to_latex(),
+                fmt_inv_atom(&m[0][1]),
+                fmt_inv_atom(&m[1][0]),
+                bc.to_latex()
+            ),
+            format!(
+                r"ad = {} \cdot {} = {},\; bc = {} \cdot {} = {}",
+                fmt_inv_atom(&m[0][0]),
+                fmt_inv_atom(&m[1][1]),
+                ad.to_latex(),
+                fmt_inv_atom(&m[0][1]),
+                fmt_inv_atom(&m[1][0]),
+                bc.to_latex()
+            ),
+        ),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Kurangkan $ad - bc$ untuk memperoleh determinan",
+            format!(
+                r"\det(A) = {} - {} = {}",
+                ad.to_latex(),
+                fmt_sub_rhs_latex(&bc),
+                det.to_latex()
+            ),
+            format!(
+                r"\det(A) = {} - {} = {}",
+                ad.to_latex(),
+                fmt_sub_rhs_latex(&bc),
+                det.to_latex()
+            ),
+        ),
+    ];
+
     // Failsafe: singular matrix (det == 0) explains clearly why no inverse exists instead of `1/0`.
     if det.is_zero() {
         let steps = vec![
-            LinearStep {
-                kind: LinearStepKind::Initial,
-                description: "Hitung determinan det(A) = ad − bc terlebih dulu".into(),
-                left_latex: r"\det(A)".into(),
-                right_latex: format!("{} - {} = 0", ad.to_latex(), fmt_sub_rhs_latex(&bc)),
-                sub_steps: Vec::new(),
-            },
+            LinearStep::new(
+                LinearStepKind::Initial,
+                "Hitung determinan $\\det(A) = ad - bc$ terlebih dulu",
+                r"\det(A)",
+                format!("{} - {} = 0", ad.to_latex(), fmt_sub_rhs_latex(&bc)),
+            )
+            .with_sub_steps(det_subs),
             LinearStep {
                 kind: LinearStepKind::Conclude,
-                description: "Determinan bernilai 0 (matriks singular), jadi matriks tidak memiliki invers".into(),
+                description: "Karena $\\det(A) = 0$ (matriks singular), matriks tidak memiliki invers".into(),
                 left_latex: r"A^{-1}".into(),
                 right_latex: r"\text{Tidak ada (singular)}".into(),
                 sub_steps: Vec::new(),
@@ -3716,9 +3885,26 @@ fn generate_matrix_adjoin_inv_steps(
         });
     }
 
-    let adj = ExactValue::Matrix(adj_m);
+    let inv_det = ExactValue::one().checked_div(&det)?;
+    let inv_det_tex = inv_det.to_latex();
     let inv = val.matrix_inverse()?;
+    let mut scale_subs = Vec::with_capacity(4);
     let inv_latex = if let ExactValue::Matrix(im) = &inv {
+        for r in 0..2 {
+            for c in 0..2 {
+                let eq = format!(
+                    r"{inv_det_tex} \cdot {} = {}",
+                    fmt_inv_atom(&adj_m[r][c]),
+                    im[r][c].to_latex()
+                );
+                scale_subs.push(LinearStep::new(
+                    LinearStepKind::DivideByCoefficient,
+                    format!("Elemen baris ${}$, kolom ${}$", r + 1, c + 1),
+                    eq.clone(),
+                    eq,
+                ));
+            }
+        }
         Some([
             [im[0][0].to_latex(), im[0][1].to_latex()],
             [im[1][0].to_latex(), im[1][1].to_latex()],
@@ -3726,34 +3912,35 @@ fn generate_matrix_adjoin_inv_steps(
     } else {
         None
     };
+    let adj = ExactValue::Matrix(adj_m);
 
     let steps = vec![
-        LinearStep {
-            kind: LinearStepKind::Initial,
-            description: "Hitung determinan det(A) = ad − bc".into(),
-            left_latex: r"\det(A)".into(),
-            right_latex: format!(
+        LinearStep::new(
+            LinearStepKind::Initial,
+            "Hitung determinan $\\det(A) = ad - bc$",
+            r"\det(A)",
+            format!(
                 "{} - {} = {}",
                 ad.to_latex(),
                 fmt_sub_rhs_latex(&bc),
                 det.to_latex()
             ),
-            sub_steps: Vec::new(),
-        },
+        )
+        .with_sub_steps(det_subs),
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
-            description: "Bentuk adjoin: tukar posisi a ⇄ d, lalu balik tanda b dan c".into(),
+            description: "Bentuk adjoin: tukar posisi $a$ dengan $d$, lalu balik tanda $b$ dan $c$".into(),
             left_latex: r"\operatorname{adj}(A)".into(),
             right_latex: adj.to_latex(),
             sub_steps: Vec::new(),
         },
-        LinearStep {
-            kind: LinearStepKind::DivideByCoefficient,
-            description: format!("Bagi semua elemen adjoin dengan $\\det(A) = {}$", det.to_latex()),
-            left_latex: r"A^{-1}".into(),
-            right_latex: format!(r"\frac{{1}}{{{}}} {}", det.to_latex(), adj.to_latex()),
-            sub_steps: Vec::new(),
-        },
+        LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            format!("Kalikan tiap elemen adjoin dengan $\\frac{{1}}{{\\det(A)}} = {inv_det_tex}$"),
+            r"A^{-1}",
+            format!(r"{inv_det_tex} {}", adj.to_latex()),
+        )
+        .with_sub_steps(scale_subs),
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: "Hasil invers matriks eksak".into(),
@@ -5517,6 +5704,80 @@ mod tests {
         assert!(
             int_steps.iter().all(|s| s.sub_steps.is_empty()),
             "plain integer KABATAKU must keep sub_steps empty: {int_steps:?}"
+        );
+    }
+
+    #[test]
+    fn wave3_sarrus_3x3_and_adjoin_2x2_attach_flat_sub_steps() {
+        let env = BTreeMap::new();
+
+        // 1. Determinan 3x3 Sarrus: [[2, 1, 3], [4, 2, 1], [1, 3, 2]] -> S_+ and S_- expose 3 diagonal products each
+        let expr3 = r"\begin{bmatrix} 2 & 1 & 3 \\ 4 & 2 & 1 \\ 1 & 3 & 2 \end{bmatrix}";
+        let out_sarrus = generate_steps_by_method(expr3, "mat_det_formula", &env).unwrap();
+        let MethodStepsOutput::MatrixVisual {
+            summary_latex,
+            steps: sarrus_steps,
+            ..
+        } = out_sarrus
+        else {
+            panic!("expected MatrixVisual for Sarrus 3x3");
+        };
+        assert_eq!(summary_latex, "25");
+        assert_eq!(sarrus_steps[1].sub_steps.len(), 3, "S_+ must expose 3 main diagonal products");
+        assert_eq!(sarrus_steps[2].sub_steps.len(), 3, "S_- must expose 3 secondary diagonal products");
+        assert!(
+            sarrus_steps[1]
+                .sub_steps
+                .iter()
+                .any(|s| s.left_latex.contains(r"2 \cdot 2 \cdot 2 = 8")),
+            "S_+ must show 2 * 2 * 2 = 8: {:?}",
+            sarrus_steps[1].sub_steps
+        );
+        assert!(
+            sarrus_steps[1]
+                .sub_steps
+                .iter()
+                .any(|s| s.left_latex.contains(r"3 \cdot 4 \cdot 3 = 36")),
+            "S_+ must show 3 * 4 * 3 = 36: {:?}",
+            sarrus_steps[1].sub_steps
+        );
+        assert!(
+            sarrus_steps
+                .iter()
+                .all(|st| st.sub_steps.len() <= 8 && st.sub_steps.iter().all(|sub| sub.sub_steps.is_empty()))
+        );
+
+        // 2. Invers Adjoin 2x2: [[4, 7], [2, 6]] -> det = 24 - 14 = 10, 4 element scaling sub_steps
+        let expr2 = r"\begin{bmatrix} 4 & 7 \\ 2 & 6 \end{bmatrix}";
+        let out_inv = generate_steps_by_method(expr2, "mat_inv_adjoin", &env).unwrap();
+        let MethodStepsOutput::MatrixVisual {
+            steps: inv_steps, ..
+        } = out_inv
+        else {
+            panic!("expected MatrixVisual for Inv Adjoin 2x2");
+        };
+        assert_eq!(inv_steps[0].sub_steps.len(), 2, "det(A) step must show ad, bc, and ad - bc");
+        assert!(
+            inv_steps[0]
+                .sub_steps
+                .iter()
+                .any(|s| s.left_latex.contains(r"4 \cdot 6 = 24") && s.left_latex.contains(r"7 \cdot 2 = 14")),
+            "det(A) sub_steps must show Show-Before-Eval ad and bc: {:?}",
+            inv_steps[0].sub_steps
+        );
+        assert_eq!(inv_steps[2].sub_steps.len(), 4, "scalar multiply step must show all 4 elements");
+        assert!(
+            inv_steps[2]
+                .sub_steps
+                .iter()
+                .any(|s| s.left_latex.contains(r"\frac{1}{10} \cdot 6 = \frac{3}{5}")),
+            "expected element (1,1) scaling 1/10 * 6 = 3/5: {:?}",
+            inv_steps[2].sub_steps
+        );
+        assert!(
+            inv_steps
+                .iter()
+                .all(|st| st.sub_steps.len() <= 8 && st.sub_steps.iter().all(|sub| sub.sub_steps.is_empty()))
         );
     }
 }

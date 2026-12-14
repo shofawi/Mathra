@@ -63,67 +63,208 @@ pub fn generate_eigen_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathE
     if r == 2
         && let ExactValue::Matrix(rows) = val
     {
+        let fmt_atom = |v: &ExactValue| -> String {
+            let t = v.to_latex();
+            if v.is_negative() || t.contains(r"\frac") {
+                format!(r"\left({t}\right)")
+            } else {
+                t
+            }
+        };
         let a = &rows[0][0];
+        let b = &rows[0][1];
+        let c_el = &rows[1][0];
         let d = &rows[1][1];
         let tr = a.checked_add(d)?;
-        let det = val.matrix_det()?;
+        let ad = a.checked_mul(d)?;
+        let bc = b.checked_mul(c_el)?;
+        let det = ad.checked_sub(&bc)?;
+        let tr_sq = tr.checked_mul(&tr)?;
         let four_det = ExactValue::from_int(4).checked_mul(&det)?;
-        let disc = tr.checked_mul(&tr)?.checked_sub(&four_det)?;
+        let disc = tr_sq.checked_sub(&four_det)?;
+
+        let tr_det_subs = vec![
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Jumlahkan elemen diagonal utama ($a_{11} + a_{22}$)",
+                format!(
+                    r"\operatorname{{tr}}(A) = {} + {} = {}",
+                    a.to_latex(),
+                    fmt_atom(d),
+                    tr.to_latex()
+                ),
+                format!(
+                    r"\operatorname{{tr}}(A) = {} + {} = {}",
+                    a.to_latex(),
+                    fmt_atom(d),
+                    tr.to_latex()
+                ),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Hitung determinan ($a_{11}a_{22} - a_{12}a_{21}$)",
+                format!(
+                    r"\det(A) = \left({} \cdot {}\right) - \left({} \cdot {}\right) = {} - {} = {}",
+                    fmt_atom(a),
+                    fmt_atom(d),
+                    fmt_atom(b),
+                    fmt_atom(c_el),
+                    ad.to_latex(),
+                    fmt_atom(&bc),
+                    det.to_latex()
+                ),
+                format!(
+                    r"\det(A) = \left({} \cdot {}\right) - \left({} \cdot {}\right) = {} - {} = {}",
+                    fmt_atom(a),
+                    fmt_atom(d),
+                    fmt_atom(b),
+                    fmt_atom(c_el),
+                    ad.to_latex(),
+                    fmt_atom(&bc),
+                    det.to_latex()
+                ),
+            ),
+        ];
+
+        let disc_subs = vec![
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Substitusi $\\operatorname{tr}(A)$ dan $\\det(A)$ ke rumus diskriminan",
+                format!(r"\Delta = {}^2 - 4 \cdot {}", fmt_atom(&tr), fmt_atom(&det)),
+                format!(r"\Delta = {}^2 - 4 \cdot {}", fmt_atom(&tr), fmt_atom(&det)),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Hitung kuadrat dan hasil kali lalu kurangkan",
+                format!(
+                    r"\Delta = {} - {} = {}",
+                    tr_sq.to_latex(),
+                    fmt_atom(&four_det),
+                    disc.to_latex()
+                ),
+                format!(
+                    r"\Delta = {} - {} = {}",
+                    tr_sq.to_latex(),
+                    fmt_atom(&four_det),
+                    disc.to_latex()
+                ),
+            ),
+        ];
 
         let mut steps = vec![
             LinearStep {
                 kind: LinearStepKind::Initial,
-                description: "Susun persamaan karakteristik det(A − λI) = 0".into(),
+                description: r"Susun persamaan karakteristik $\det(A - \lambda I) = 0$".into(),
                 left_latex: r"\lambda^2 - \operatorname{tr}(A)\lambda + \det(A)".into(),
                 right_latex: "0".into(),
                 sub_steps: Vec::new(),
             },
-            LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: format!("Hitung trace tr(A) = {tr} dan determinan det(A) = {det}"),
-                left_latex: format!(
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!(
+                    r"Hitung trace $\operatorname{{tr}}(A) = {}$ dan determinan $\det(A) = {}$",
+                    tr.to_latex(),
+                    det.to_latex()
+                ),
+                format!(
                     r"\lambda^2 - ({})\lambda + ({})",
                     tr.to_latex(),
                     det.to_latex()
                 ),
-                right_latex: "0".into(),
-                sub_steps: Vec::new(),
-            },
-            LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: "Hitung diskriminan Δ = tr(A)² − 4·det(A)".into(),
-                left_latex: r"\Delta".into(),
-                right_latex: disc.to_latex(),
-                sub_steps: Vec::new(),
-            },
+                "0",
+            )
+            .with_sub_steps(tr_det_subs),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                r"Hitung diskriminan karakteristik $\Delta = \operatorname{tr}(A)^2 - 4\det(A)$",
+                r"\Delta",
+                disc.to_latex(),
+            )
+            .with_sub_steps(disc_subs),
         ];
 
+        let mut eig_subs = Vec::new();
         let summary_latex = if disc.is_negative() {
             let re = tr.to_f64() * 0.5;
             let im = (-disc.to_f64()).sqrt() * 0.5;
-            format!(
+            let out_tex = format!(
                 r"\lambda_{{1,2}} = {} \pm {}i",
                 fmt_f64_clean(re),
                 fmt_f64_clean(im)
-            )
+            );
+            eig_subs.push(LinearStep::new(
+                LinearStepKind::DivideByCoefficient,
+                r"Karena $\Delta < 0$, nilai eigen berbentuk pasangan konjugat kompleks",
+                format!(
+                    r"\lambda_{{1,2}} = \frac{{{} \pm \sqrt{{{}}}}}{{2}} = {} \pm {}i",
+                    tr.to_latex(),
+                    disc.to_latex(),
+                    fmt_f64_clean(re),
+                    fmt_f64_clean(im)
+                ),
+                format!(
+                    r"\lambda_{{1,2}} = \frac{{{} \pm \sqrt{{{}}}}}{{2}} = {} \pm {}i",
+                    tr.to_latex(),
+                    disc.to_latex(),
+                    fmt_f64_clean(re),
+                    fmt_f64_clean(im)
+                ),
+            ));
+            out_tex
         } else if disc.is_zero() {
             let l = tr.checked_div(&ExactValue::from_int(2))?;
+            eig_subs.push(LinearStep::new(
+                LinearStepKind::DivideByCoefficient,
+                r"Karena $\Delta = 0$, kedua nilai eigen kembar",
+                format!(r"\lambda_1 = \lambda_2 = \frac{{{}}}{{2}} = {}", tr.to_latex(), l.to_latex()),
+                format!(r"\lambda_1 = \lambda_2 = \frac{{{}}}{{2}} = {}", tr.to_latex(), l.to_latex()),
+            ));
             format!(r"\lambda_1 = \lambda_2 = {}", l.to_latex())
         } else {
             let sqrt_d = disc.checked_sqrt()?;
             let two = ExactValue::from_int(2);
             let l1 = tr.checked_sub(&sqrt_d)?.checked_div(&two)?;
             let l2 = tr.checked_add(&sqrt_d)?.checked_div(&two)?;
+            let raw_sqrt = format!(r"\sqrt{{{}}}", disc.to_latex());
+            let sqrt_tex = sqrt_d.to_latex();
+            eig_subs.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                r"Substitusi ke rumus $\lambda_{1,2} = \frac{\operatorname{tr}(A) \pm \sqrt{\Delta}}{2}$",
+                format!(r"\lambda_{{1,2}} = \frac{{{} \pm {raw_sqrt}}}{{2}}", tr.to_latex()),
+                format!(r"\lambda_{{1,2}} = \frac{{{} \pm {raw_sqrt}}}{{2}}", tr.to_latex()),
+            ));
+            if sqrt_tex != raw_sqrt {
+                eig_subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Sederhanakan akar ${raw_sqrt}$"),
+                    format!("{raw_sqrt} = {sqrt_tex}"),
+                    format!("{raw_sqrt} = {sqrt_tex}"),
+                ));
+            }
+            eig_subs.push(LinearStep::new(
+                LinearStepKind::DivideByCoefficient,
+                r"Hitung cabang kurang untuk $\lambda_1$",
+                format!(r"\lambda_1 = \frac{{{} - {sqrt_tex}}}{{2}} = {}", tr.to_latex(), l1.to_latex()),
+                format!(r"\lambda_1 = \frac{{{} - {sqrt_tex}}}{{2}} = {}", tr.to_latex(), l1.to_latex()),
+            ));
+            eig_subs.push(LinearStep::new(
+                LinearStepKind::DivideByCoefficient,
+                r"Hitung cabang tambah untuk $\lambda_2$",
+                format!(r"\lambda_2 = \frac{{{} + {sqrt_tex}}}{{2}} = {}", tr.to_latex(), l2.to_latex()),
+                format!(r"\lambda_2 = \frac{{{} + {sqrt_tex}}}{{2}} = {}", tr.to_latex(), l2.to_latex()),
+            ));
             format!(r"\lambda_1 = {},\ \lambda_2 = {}", l1.to_latex(), l2.to_latex())
         };
 
-        steps.push(LinearStep {
-            kind: LinearStepKind::Conclude,
-            description: "Nilai eigen matriks A".into(),
-            left_latex: summary_latex.clone(),
-            right_latex: summary_latex.clone(),
-            sub_steps: Vec::new(),
-        });
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                "Nilai eigen matriks $A$",
+                summary_latex.clone(),
+                summary_latex.clone(),
+            )
+            .with_sub_steps(eig_subs),
+        );
 
         return Ok(MethodStepsOutput::StepsList {
             method_title: "Nilai Eigen (Karakteristik 2×2)".into(),
@@ -408,5 +549,39 @@ mod tests {
         let svd = generate_svd_steps(&m3).unwrap();
         assert!(matches!(svd, MethodStepsOutput::StepsList { summary_latex, .. } if summary_latex.contains("rank")));
         assert!(generate_gram_schmidt_steps(&m3).is_ok());
+    }
+
+    #[test]
+    fn wave3_eigen_2x2_attaches_trace_det_discriminant_and_lambda_sub_steps() {
+        let m2 = eval_str(r"\begin{pmatrix}4 & 2 \\ 1 & 3\end{pmatrix}").unwrap();
+        let eig = generate_eigen_steps(&m2).unwrap();
+        let MethodStepsOutput::StepsList {
+            summary_latex,
+            steps,
+            ..
+        } = eig
+        else {
+            panic!("expected StepsList for 2x2 eigen");
+        };
+        // tr = 7, det = 10, disc = 49 - 40 = 9, lambda = (7 ± 3)/2 -> 2 and 5
+        assert_eq!(summary_latex, r"\lambda_1 = 2,\ \lambda_2 = 5");
+        assert_eq!(steps.len(), 4);
+
+        // Inline KaTeX in descriptions (balanced `$`, no raw ASCII `det(A − λI)`)
+        for st in &steps {
+            assert_eq!(st.description.matches('$').count() % 2, 0);
+            assert!(st.sub_steps.len() <= 8);
+            for sub in &st.sub_steps {
+                assert!(sub.sub_steps.is_empty());
+                assert_eq!(sub.description.matches('$').count() % 2, 0);
+            }
+        }
+        assert!(steps[0].description.contains(r"$\det(A - \lambda I) = 0$"));
+        assert!(steps[1].sub_steps.iter().any(|s| s.left_latex.contains("4 + 3 = 7")));
+        assert!(steps[1].sub_steps.iter().any(|s| s.left_latex.contains("12 - 2 = 10")));
+        assert!(steps[2].sub_steps.iter().any(|s| s.left_latex.contains(r"7^2 - 4 \cdot 10")));
+        assert!(steps[2].sub_steps.iter().any(|s| s.left_latex.contains("49 - 40 = 9")));
+        assert!(steps[3].sub_steps.iter().any(|s| s.left_latex.contains(r"\lambda_1 = \frac{7 - 3}{2} = 2")));
+        assert!(steps[3].sub_steps.iter().any(|s| s.left_latex.contains(r"\lambda_2 = \frac{7 + 3}{2} = 5")));
     }
 }

@@ -179,6 +179,24 @@ export const convertArrayMatricesToLatex = (input: string): string => {
 };
 
 /**
+ * Safely converts plain-text limit notation (`lim_{x -> 2}`, `lim_{x->0}`, or `\lim_{x -> 2}`)
+ * into canonical LaTeX `\lim_{x \to 2}` without affecting unrelated expressions or JSON text.
+ */
+export const normalizePlainLimitSyntax = (input: string): string => {
+  if (!input.includes("lim_")) return input;
+  return input.replace(
+    /(^|[^\\A-Za-z])(\\?)lim_\{([^{}]*)\}/g,
+    (_m, lead: string, _slash: string, sub: string) => {
+      const cleanSub = sub
+        .replace(/\s*(?:->|→)\s*/g, " \\to ")
+        .replace(/\s+/g, " ")
+        .trim();
+      return `${lead}\\lim_{${cleanSub}}`;
+    },
+  );
+};
+
+/**
  * Normalizes pasted LaTeX / math expressions from browsers, PDFs, or AI chats for direct board
  * card creation without breaking plain text or unmatched `$`.
  */
@@ -237,7 +255,7 @@ export const normalizePastedMathLatex = (raw: string): string => {
     .replace(/\s+/g, " ")
     .trim();
 
-  return convertArrayMatricesToLatex(normalized);
+  return normalizePlainLimitSyntax(convertArrayMatricesToLatex(normalized));
 };
 
 export type BoardPasteKind = "formula" | "note" | "ignore";

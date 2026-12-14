@@ -209,6 +209,7 @@ import {
   copyTextToClipboard,
   exportStepCardSvgToPng,
   normalizePastedMathLatex,
+  normalizePlainLimitSyntax,
   readTextFromClipboard,
 } from "./io/clipboardAndExport";
 
@@ -6132,7 +6133,7 @@ async function bootstrap(): Promise<void> {
     const labelInput = document.getElementById("block-label") as HTMLInputElement;
     const rawExpr = (mf?.value ?? "").trim();
     if (!rawExpr) return;
-    const expr = convertArrayMatricesToLatex(rawExpr);
+    const expr = normalizePlainLimitSyntax(convertArrayMatricesToLatex(rawExpr));
     const label = labelInput.value.trim() || null;
     const countOnBoard = latestSnapshot?.blocks.filter((b) => b.on_board).length ?? 0;
     const baseScreenX = isNarrowScreen()
