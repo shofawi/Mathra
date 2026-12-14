@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.2.8%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
+  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.2.9%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-GPL--3.0-10b981?style=flat-square" alt="Lisensi GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Offline-100%25%20Lokal-f59e0b?style=flat-square" alt="Offline" />
@@ -43,9 +43,16 @@ Mathra dirancang sebagai ruang belajar matematika visual tempat pengguna bisa be
 | :---: | :---: | :---: | :---: |
 | <img src="preview/photo_51545.png" alt="Widget Vektor dan Geometri 2D" width="185" /> | <img src="preview/photo_51546.png" alt="Perkalian Pecahan Grid Luas" width="185" /> | <img src="preview/photo_51544.png" alt="Perkalian Bersusun Spotlight" width="185" /> | <img src="preview/photo_51541.png" alt="Katalog Rumus Mathra" width="185" /> |
 
-## Pembaruan v0.2.8 · Mathra-Cosmos-v0.2.8
+## Pembaruan v0.2.9 · Mathra-Cosmos-v0.2.9
 
 Lihat catatan lengkap seluruh versi di [CHANGELOG.md](CHANGELOG.md).
+
+- Pertidaksamaan berantai dan rasional: kini mendukung dua operator berantai sekaligus ($a < bx + c \le d$) beserta pembalikan tanda otomatis saat dibagi bilangan negatif, serta pertidaksamaan pecahan dengan syarat penyebut $\neq 0$, garis bilangan hingga 3+ titik kritis, dan rincian uji titik di `Dari mana?`.
+- Pemfaktoran polinomial derajat 3 dan 4 eksak: persamaan kubik dan kuartik yang punya akar rasional difaktorkan otomatis lewat Teorema Akar Rasional dan deflasi Horner, lengkap dengan uji $P(r) = 0$ serta baris hitung Horner di `Dari mana?`.
+- Sektor Latihan kini 14 topik: bertambah **Pertidaksamaan & Selang** dan **Limit Fungsi Dasar**, lengkap dengan umpan balik miskonsepsi, Mode Isian eksak, dan tombol `Buka di Papan ↗`.
+- Keypad lebih lengkap plus tab `Templat`: hadir tombol integral tak tentu (`∫ dx`), tak hingga (`∞`), ODE (`y' =`), faktorial (`n!`), `nCr`, `nPr`, dan `egcd`, tab ringkas **`Templat`** berisi pencarian dan filter jenjang untuk 23 perintah fungsi khusus, serta konversi otomatis saat menempel `\begin{cases}` dan `lim_{x -> inf}`.
+
+## Pembaruan v0.2.8 · Mathra-Cosmos-v0.2.8
 
 - Bedah langkah `Dari mana?` di hampir seluruh materi: tombol rincian satu tingkat kini tersedia meluas di luar kalkulus dasar, mencakup persamaan kuadrat (pemfaktoran, melengkapkan kuadrat, rumus ABC), seluruh metode SPLDV/SPLTV (eliminasi, substitusi, campuran, Cramer, dan operasi baris Gauss-Jordan), pecahan di dalam `KABATAKU`, limit L'Hôpital, titik stasioner, matriks (Sarrus $3 \times 3$, invers adjoin $2 \times 2$, nilai eigen $2 \times 2$, Gram-Schmidt, dan bilangan kondisi SVD), pertidaksamaan kuadrat, metode numerik (RK4 dan Newton-Raphson), substitusi balik Euclid Diperluas (Bézout), hingga materi SMA (program linear, komposisi/invers fungsi, pembagian bilangan kompleks dengan sekawan, binomial, dan Bayes).
 - Input limit teks polos lebih praktis: menempel atau mengetik bentuk seperti `lim_{x -> 2} (x^2 - 4)/(x - 2)` langsung terbaca sebagai $\lim_{x \to 2}$ tanpa mengganggu sintaks panah perbandingan senilai maupun pengamanan tempel catatan JSON.

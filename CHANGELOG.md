@@ -2,6 +2,26 @@
 
 Seluruh perubahan penting pada Mathra dicatat di berkas ini.
 
+## [0.2.9] - 2026-12-14 (Mathra-Cosmos-v0.2.9)
+
+### Pertidaksamaan berantai, rasional, dan polinomial derajat tinggi
+- Pertidaksamaan berantai seperti $1 < 2x - 3 \le 7$ atau $-5 \le -2x + 1 < 9$ kini dihitung secara serentak pada ketiga ruasnya, termasuk membalik kedua tanda secara otomatis saat dibagi bilangan negatif, lengkap dengan garis bilangan dan rincian `Dari mana?`.
+- Pertidaksamaan rasional seperti $\frac{x - 2}{x + 1} \le 0$ atau $\frac{x + 2}{x - 1} \ge 2$ kini dipindah ruas menjadi satu pecahan dan diuji per selang secara eksak. Nilai pembuat nol penyebut selalu diberi bulatan terbuka pada garis bilangan agar tidak pernah ikut masuk ke himpunan solusi, dan visual garis bilangan kini mendukung tiga atau lebih titik kritis dengan rapi.
+- Persamaan polinomial derajat 3 dan 4 yang memiliki akar rasional (seperti $x^3 - 6x^2 + 11x - 6 = 0$ atau $2x^3 - 3x^2 - 8x - 3 = 0$) kini difaktorkan secara eksak lewat Teorema Akar Rasional dan deflasi Horner hingga tersisa faktor kuadrat atau linear. Uji substitusi kandidat akar $P(r) = 0$ dan hitungan baris Horner bisa dibuka langsung di `Dari mana?`, sementara persamaan yang tidak punya akar rasional tetap memakai pendekatan numerik dengan aman.
+
+### Sektor Latihan bertambah jadi 14 topik
+- Menambahkan dua topik latihan offline baru: **Pertidaksamaan & Selang** (linear koefisien negatif, pertidaksamaan berantai, kuadrat, dan rasional dengan syarat penyebut terbuka) serta **Limit Fungsi Dasar** (substitusi langsung, bentuk tak tentu $\frac{0}{0}$, dan limit di tak hingga).
+- Keduanya hadir dengan pilihan ganda berbasis miskonsepsi yang sering terjadi, Mode Isian eksak (termasuk format selang seperti `x <= 4` atau `-2 < x <= 5`), petunjuk perbaikan langsung saat salah, serta tombol `Buka di Papan ↗` untuk melihat rincian langkahnya.
+
+### Keypad lebih lengkap dan tab Templat
+- Tab Kalkulus dan `f(x)` di Keypad kini dilengkapi tombol yang sebelumnya hilang: integral tak tentu (`∫ dx`), simbol tak hingga (`∞`), pola persamaan diferensial (`y' =`), faktorial (`n!`), kombinasi (`nCr`), permutasi (`nPr`), dan `egcd`.
+- Menambahkan tab ringkas **`Templat`** di Keypad berisi pencarian cepat dan filter jenjang (`SD`, `SMP`, `SMA`, `Kuliah`) untuk 23 perintah fungsi khusus, mulai dari `proglin`, `komposisi`, `invers`, `kompleks`, `binomial`, `bayes`, `horner`, `himpunan`, transformasi 2D, hingga `senilai`, `jam`, `diagram`, `kisi`, dan tabel kebenaran logika. Sekali ketuk langsung mengisi kolom soal siap ubah angka, tetap rapi tanpa geser samping di layar ponsel.
+- Menempel sistem persamaan LaTeX multi-baris (`\begin{cases}...\end{cases}`) kini otomatis diubah menjadi pemisah `;` untuk SPLDV maupun SPLTV, dan limit tak hingga teks polos seperti `lim_{x -> inf}` atau `lim(x->-inf)` otomatis dikenali sebagai $\lim_{x \to \infty}$ atau $\lim_{x \to -\infty}$ tanpa mengganggu sintaks panah lain maupun pengamanan tempel JSON.
+
+### Kerapian fondasi dan pengamanan kualitas
+- Mesin router dan solver metode kini dipecah ke beberapa submodul yang lebih ringkas dan mudah dirawat tanpa mengubah perilaku yang sudah ada.
+- Pengujian otomatis diperketat dari hulu ke hilir, mencakup pencegahan bentrok seluruh rute perintah, verifikasi balik kebenaran hasil matematika, pemeriksaan ketat ribuan fragmen KaTeX, serta uji tata letak desktop dan mobile di CI.
+
 ## [0.2.8] - 2026-12-14 (Mathra-Cosmos-v0.2.8)
 
 ### Perluasan bedah langkah `Dari mana?` di seluruh materi utama
