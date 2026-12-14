@@ -219,14 +219,14 @@ function validateMethodOutput(sample) {
 }
 
 function validatePracticeContracts(payload) {
-  assert.ok(Array.isArray(payload.topics) && payload.topics.length === 12, "Expected 12 GeneratorTopicInfo items");
+  assert.ok(Array.isArray(payload.topics) && payload.topics.length === 14, "Expected 14 GeneratorTopicInfo items");
   for (const t of payload.topics) {
     assert.equal(typeof t.topic_id, "string");
     assert.equal(typeof t.title, "string");
     assert.equal(typeof t.level, "string");
   }
 
-  assert.ok(Array.isArray(payload.practice_questions) && payload.practice_questions.length >= 36);
+  assert.ok(Array.isArray(payload.practice_questions) && payload.practice_questions.length >= 84);
   for (const q of payload.practice_questions) {
     const qctx = `practice[${q.topic_id}:${q.difficulty}:${q.resolved_seed}]`;
     assert.equal(typeof q.question_id, "string", `${qctx}: question_id`);

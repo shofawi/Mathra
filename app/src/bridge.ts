@@ -1480,7 +1480,8 @@ export type CanonicalAnswer =
   | { kind: "sorted_set"; value: unknown[] }
   | { kind: "tuple"; value: unknown[] }
   | { kind: "symbolic"; value: SymbolicFingerprint }
-  | { kind: "radix_text"; value: { base: number; normalized: string } };
+  | { kind: "radix_text"; value: { base: number; normalized: string } }
+  | { kind: "interval_text"; value: string };
 
 export interface ProblemBlueprint {
   topic_id: string;

@@ -63,6 +63,7 @@ pub enum CanonicalAnswer {
     Tuple(Vec<ExactValue>),
     Symbolic(SymbolicFingerprint),
     RadixText { base: u8, normalized: String },
+    IntervalText(String),
 }
 
 impl CanonicalAnswer {
@@ -78,6 +79,48 @@ impl CanonicalAnswer {
     pub fn radix_text(base: u8, raw: &str) -> Self {
         let normalized = raw.trim().to_ascii_uppercase();
         Self::RadixText { base, normalized }
+    }
+
+    /// Builds a normalized canonical inequality/interval text representation
+    /// (e.g. `"x <= 4"`, `"-2 < x <= 5"`, `"x < -1 atau x >= 3"`).
+    #[must_use]
+    pub fn interval_text(raw: &str) -> Self {
+        let mut s = raw
+            .replace(r"\leq", "<=")
+            .replace(r"\geq", ">=")
+            .replace(r"\le", "<=")
+            .replace(r"\ge", ">=")
+            .replace('≤', "<=")
+            .replace('≥', ">=")
+            .replace('−', "-")
+            .replace(r"\text{atau}", " atau ")
+            .replace(r"\;", " ")
+            .replace(r"\,", " ")
+            .replace(r"\ ", " ");
+        // Normalize spacing around comparison operators and `atau`/`or`.
+        s = s
+            .replace("<=", " <= ")
+            .replace(">=", " >= ");
+        // Protect `<=` / `>=` temporarily while spacing bare `<` / `>`.
+        s = s
+            .replace("<=", "__LE__")
+            .replace(">=", "__GE__")
+            .replace('<', " < ")
+            .replace('>', " > ")
+            .replace("__LE__", "<=")
+            .replace("__GE__", ">=");
+        let tokens: Vec<String> = s
+            .split_whitespace()
+            .map(|tok| {
+                let low = tok.to_ascii_lowercase();
+                if low == "or" || low == "atau" {
+                    "atau".to_string()
+                } else {
+                    tok.to_string()
+                }
+            })
+            .collect();
+        Self::IntervalText(tokens.join(" "))
     }
 }
 
@@ -110,6 +153,10 @@ impl Hash for CanonicalAnswer {
                 4u8.hash(state);
                 base.hash(state);
                 normalized.hash(state);
+            }
+            Self::IntervalText(text) => {
+                5u8.hash(state);
+                text.hash(state);
             }
         }
     }

@@ -51,11 +51,11 @@ export function renderInequalityVisualStage(
       viewMin = p - half;
       viewMax = p + half;
     }
-  } else if (ptCount === 2) {
-    const p1 = Math.min(ptVals[0], ptVals[1]);
-    const p2 = Math.max(ptVals[0], ptVals[1]);
+  } else if (ptCount >= 2) {
+    const p1 = Math.min(...ptVals);
+    const p2 = Math.max(...ptVals);
     const diff = Math.max(p2 - p1, 1e-4);
-    const pad = Math.max(diff * 0.85, diff >= 0.5 ? 1.25 : diff * 0.9);
+    const pad = Math.max(diff * 0.65, diff >= 0.5 ? 1.15 : diff * 0.8);
     let lo = p1 - pad;
     let hi = p2 + pad;
     // Gently include 0 when it sits near the interval so beginners see the origin on the ruler.
@@ -74,11 +74,22 @@ export function renderInequalityVisualStage(
     return usableStart + Math.max(0, Math.min(1, ratio)) * (usableEnd - usableStart);
   };
 
-  // Proportional root positions, ensuring outer regions stay wide enough for badges.
+  // Proportional root positions, ensuring regions stay wide enough for badges & labels.
   let ptXs: number[] = ptVals.map((v) => mapX(v));
   if (ptCount === 2 && ptXs[1] - ptXs[0] < 64) {
     const mid = 0.5 * (ptXs[0] + ptXs[1]);
     ptXs = [Math.max(xStart + 58, mid - 32), Math.min(xEnd - 58, mid + 32)];
+  } else if (ptCount >= 3) {
+    const minGap = Math.min(54, Math.floor((xEnd - xStart - 72) / ptCount));
+    const margin = 38;
+    for (let i = 0; i < ptXs.length; i += 1) {
+      ptXs[i] = Math.max(xStart + margin + i * minGap, Math.min(xEnd - margin - (ptXs.length - 1 - i) * minGap, ptXs[i]));
+    }
+    for (let i = 1; i < ptXs.length; i += 1) {
+      if (ptXs[i] - ptXs[i - 1] < minGap) {
+        ptXs[i] = Math.min(xEnd - margin - (ptXs.length - 1 - i) * minGap, ptXs[i - 1] + minGap);
+      }
+    }
   } else if (ptCount === 1) {
     ptXs = [Math.max(xStart + 72, Math.min(xEnd - 72, ptXs[0]))];
   }
@@ -141,8 +152,13 @@ export function renderInequalityVisualStage(
     })
     .join("");
 
-  // 2. Sign badges (+ / −) & concrete test evaluations (`x=0 → +4`) for quadratic sign test
-  const signStep = visual.kind === "quadratic" ? (ptCount === 0 ? 1 : 2) : shadeStep;
+  // 2. Sign badges (+ / −) & concrete test evaluations (`x=0 → +4`) for quadratic/rational sign test
+  const signStep =
+    visual.kind === "quadratic" || visual.kind === "rational"
+      ? ptCount === 0
+        ? 1
+        : 2
+      : shadeStep;
   const signsMarkup = visual.regions
     .map((reg, idx) => {
       if (!reg.sign) return "";

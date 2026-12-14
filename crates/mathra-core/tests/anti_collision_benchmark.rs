@@ -87,6 +87,9 @@ fn test_classifier_mutual_exclusion_matrix() {
         ("10 + a = 9", Route::Equation),
         ("x^2 - 5x + 6 = 0", Route::Equation),
         ("x^2 - 2 = 0", Route::Equation),
+        ("x^3 - 6x^2 + 11x - 6 = 0", Route::Equation),
+        ("2x^3 - 3x^2 - 8x - 3 = 0", Route::Equation),
+        ("x^4 - 5x^2 + 4 = 0", Route::Equation),
         ("2x + y = 10", Route::Equation),
         ("cos(x) = x", Route::Equation),
         ("x^3 - x - 2 = 0", Route::Equation),
@@ -109,6 +112,11 @@ fn test_classifier_mutual_exclusion_matrix() {
         (r"x^2 - 4 \geq 0", Route::Inequality),
         ("x^2 - 4 ≤ 0", Route::Inequality),
         ("x^2 - 4 ≥ 0", Route::Inequality),
+        ("1 < 2x - 3 <= 7", Route::Inequality),
+        ("-5 <= -2x + 1 < 9", Route::Inequality),
+        ("(x - 2)/(x + 1) <= 0", Route::Inequality),
+        (r"\frac{x + 2}{x - 1} \ge 2", Route::Inequality),
+        ("(x^2 - 4)/(x - 1) < 0", Route::Inequality),
         // Calculus (Derivatives, Indefinite & Definite Integrals, Limits)
         (r"\frac{d}{dx}(sin(2x) + x^3)", Route::Calculus),
         ("d/dx(x^4 + 2x)", Route::Calculus),
@@ -769,6 +777,29 @@ fn test_full_prefix_and_boundary_anti_collision_matrix() {
     let scaled_abs_methods = available_methods("2|x - 3| < 5", &empty);
     for m in &scaled_abs_methods {
         let _ = generate_steps_by_method("2|x - 3| < 5", &m.id, &empty);
+    }
+
+    // 5) Chained inequalities, rational inequalities, and degree 3-4 polynomials must route cleanly
+    //    without colliding with any of the 16 specialized prefix detectors.
+    for (expr, expected_route, expected_method) in [
+        ("1 < 2*x - 3 <= 7", ExtendedRoute::Inequality, "ineq_solve"),
+        ("-5 <= -2*x + 1 < 9", ExtendedRoute::Inequality, "ineq_solve"),
+        ("(x - 2)/(x + 1) <= 0", ExtendedRoute::Inequality, "ineq_solve"),
+        ("(x + 2)/(x - 1) >= 2", ExtendedRoute::Inequality, "ineq_solve"),
+        ("x^3 - 6*x^2 + 11*x - 6 = 0", ExtendedRoute::Equation, "poly_rational_horner"),
+        ("x^4 - 5*x^2 + 4 = 0", ExtendedRoute::Equation, "poly_rational_horner"),
+    ] {
+        assert_eq!(
+            detect_extended_routes(expr),
+            vec![expected_route],
+            "extended route collision on `{expr}`"
+        );
+        let ms = available_methods(expr, &empty);
+        assert!(
+            ms.iter().any(|m| m.id == expected_method),
+            "expected method `{expected_method}` for `{expr}`, got {:?}",
+            ms.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()
+        );
     }
 
     assert!(

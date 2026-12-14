@@ -135,6 +135,10 @@ fn oracle_plug_back_equations() {
         ("2*x^2 + 5*x + 2 = 0", "2*x^2 + 5*x + 2", "0"),
         ("x^2 - 6*x + 2 = 0", "x^2 - 6*x + 2", "0"),
         ("x^2 - 4*x + 4 = 0", "x^2 - 4*x + 4", "0"),
+        ("x^3 - 6*x^2 + 11*x - 6 = 0", "x^3 - 6*x^2 + 11*x - 6", "0"),
+        ("2*x^3 - 3*x^2 - 8*x - 3 = 0", "2*x^3 - 3*x^2 - 8*x - 3", "0"),
+        ("x^4 - 5*x^2 + 4 = 0", "x^4 - 5*x^2 + 4", "0"),
+        ("x^3 - 4*x = 0", "x^3 - 4*x", "0"),
         ("x^3 - x - 2 = 0", "x^3 - x - 2", "0"),
         ("cos(x) = x", "cos(x)", "x"),
     ];
@@ -150,7 +154,10 @@ fn oracle_plug_back_equations() {
                 mathra_core::LinearSolution::Unique(v) => vec![v.to_f64()],
                 other => panic!("expected unique linear root for `{eq}`, got {other:?}"),
             },
-            EquationOutcome::Quadratic { roots, .. } => roots.iter().map(ExactValue::to_f64).collect(),
+            EquationOutcome::Quadratic { roots, .. }
+            | EquationOutcome::Polynomial { roots, .. } => {
+                roots.iter().map(ExactValue::to_f64).collect()
+            }
             EquationOutcome::NumericRoots { roots, .. } => roots.clone(),
             other => panic!("unexpected outcome for `{eq}`: {other:?}"),
         };
@@ -279,6 +286,10 @@ fn oracle_plug_back_inequalities() {
         ("x^2 - 5*x + 6 <= 0", "x^2 - 5*x + 6", |v| v <= 1e-9, &[2.0, 2.5, 3.0], &[0.0, 1.5, 4.0]),
         ("x^2 - 4*x + 4 > 0", "x^2 - 4*x + 4", |v| v > 1e-9, &[0.0, 1.0, 3.0, 5.0], &[2.0]),
         ("x^2 + 2*x + 5 > 0", "x^2 + 2*x + 5", |v| v > 1e-9, &[-10.0, -1.0, 0.0, 5.0], &[]),
+        // Rational inequalities (denominator pole MUST NEVER be included even for <= / >=!)
+        ("(x - 2)/(x + 1) <= 0", "(x - 2)/(x + 1)", |v| v.is_finite() && v <= 1e-9, &[0.0, 1.0, 2.0], &[-3.0, -1.0, 3.0]),
+        ("(x + 2)/(x - 1) >= 2", "(x + 2)/(x - 1) - 2", |v| v.is_finite() && v >= -1e-9, &[2.0, 3.0, 4.0], &[-2.0, 0.0, 1.0, 5.0]),
+        ("(x^2 - 4)/(x - 1) <= 0", "(x^2 - 4)/(x - 1)", |v| v.is_finite() && v <= 1e-9, &[-5.0, -2.0, 1.5, 2.0], &[-1.0, 0.0, 1.0, 3.0]),
     ];
 
     for &(input, diff_s, holds, inside_pts, outside_pts) in cases {
@@ -328,10 +339,43 @@ fn oracle_plug_back_inequalities() {
             );
         }
     }
+
+    // Chained inequalities plug-back oracle (including negative coefficient flip)
+    let chained_cases: &[(&str, &[f64], &[f64])] = &[
+        // 1 < 2x - 3 <= 7  =>  2 < x <= 5
+        ("1 < 2*x - 3 <= 7", &[2.5, 3.0, 5.0], &[1.0, 2.0, 5.5, 8.0]),
+        // -5 <= -2x + 1 < 9  =>  -4 < x <= 3
+        ("-5 <= -2*x + 1 < 9", &[-3.5, 0.0, 3.0], &[-5.0, -4.0, 3.5, 6.0]),
+    ];
+    for &(input, inside_pts, outside_pts) in chained_cases {
+        let sol = solve_inequality_str(input, &env)
+            .unwrap_or_else(|e| panic!("chained inequality `{input}` failed: {e}"));
+        let vis = sol.visual.as_ref().expect("chained visual trace");
+        let pts = &vis.points;
+        let regs = &vis.regions;
+        let point_in_solution = |x: f64| -> bool {
+            for p in pts {
+                if (x - p.value).abs() < 1e-9 {
+                    return p.closed;
+                }
+            }
+            let mut idx = 0usize;
+            while idx < pts.len() && x > pts[idx].value {
+                idx += 1;
+            }
+            regs.get(idx).is_some_and(|r| r.shaded)
+        };
+        for &x in inside_pts {
+            assert!(point_in_solution(x), "chained `{input}` missed valid x={x}");
+        }
+        for &x in outside_pts {
+            assert!(!point_in_solution(x), "chained `{input}` falsely included x={x}");
+        }
+    }
 }
 
 #[test]
-fn global_linear_step_invariants_across_all_domains_and_12_practice_topics() {
+fn global_linear_step_invariants_across_all_domains_and_14_practice_topics() {
     let env = BTreeMap::new();
 
     // 1. Wide solver corpus covering Waves 1-5 & all core domains
@@ -351,6 +395,14 @@ fn global_linear_step_invariants_across_all_domains_and_12_practice_topics() {
         r"\begin{bmatrix} 2 & 1 & 0 \\ 1 & 3 & 1 \\ 0 & 1 & 2 \end{bmatrix}",
         "x^2 - 5*x + 6 <= 0",
         "2*x - 4 > 6",
+        "1 < 2*x - 3 <= 7",
+        "-5 <= -2*x + 1 < 9",
+        "(x - 2)/(x + 1) <= 0",
+        "(x + 2)/(x - 1) >= 2",
+        "(x^2 - 4)/(x - 1) <= 0",
+        "x^3 - 6*x^2 + 11*x - 6 = 0",
+        "2*x^3 - 3*x^2 - 8*x - 3 = 0",
+        "x^4 - 5*x^2 + 4 = 0",
         r"\frac{d}{dx}(\frac{x^2 - 4}{x - 2})",
         "x^3 - 3*x^2 + 2",
         r"\int_{0}^{2} x*(1 + x^2)^3 dx",
@@ -386,9 +438,9 @@ fn global_linear_step_invariants_across_all_domains_and_12_practice_topics() {
     }
     assert!(checked_methods >= 50, "expected >= 50 solver invocations, got {checked_methods}");
 
-    // 2. All 12 Sektor Latihan topics x 3 difficulties x 3 deterministic seeds -> board_expression steps
+    // 2. All 14 Sektor Latihan topics x 3 difficulties x 3 deterministic seeds -> board_expression steps
     let topics = list_generator_topics();
-    assert_eq!(topics.len(), 12);
+    assert_eq!(topics.len(), 14);
     for topic in &topics {
         for diff in [Difficulty::Easy, Difficulty::Medium, Difficulty::Hard] {
             for seed in [101u64, 2026u64, 99991u64] {

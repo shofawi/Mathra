@@ -22,9 +22,11 @@ use crate::generator::topics::integral_dasar::IntegralDasarGenerator;
 use crate::generator::topics::kabataku::KabatakuGenerator;
 use crate::generator::topics::kombinatorika::KombinatorikaGenerator;
 use crate::generator::topics::kuadrat::KuadratGenerator;
+use crate::generator::topics::limit_dasar::LimitDasarGenerator;
 use crate::generator::topics::linear::LinearGenerator;
 use crate::generator::topics::matriks_det::MatriksDetGenerator;
 use crate::generator::topics::pecahan::PecahanGenerator;
+use crate::generator::topics::pertidaksamaan::PertidaksamaanGenerator;
 use crate::generator::topics::spldv::SpldvGenerator;
 use crate::generator::topics::statistika_dasar::StatistikaDasarGenerator;
 use crate::generator::topics::turunan_dasar::TurunanDasarGenerator;
@@ -78,6 +80,8 @@ fn resolve_topic(topic_id: &str) -> Option<Box<dyn TopicGenerator>> {
         "matriks_det" => Some(Box::new(MatriksDetGenerator)),
         "kombinatorika" => Some(Box::new(KombinatorikaGenerator)),
         "statistika_dasar" => Some(Box::new(StatistikaDasarGenerator)),
+        "pertidaksamaan" => Some(Box::new(PertidaksamaanGenerator)),
+        "limit_dasar" => Some(Box::new(LimitDasarGenerator)),
         _ => None,
     }
 }
@@ -98,6 +102,8 @@ pub fn list_generator_topics() -> Vec<GeneratorTopicInfo> {
         Box::new(MatriksDetGenerator),
         Box::new(KombinatorikaGenerator),
         Box::new(StatistikaDasarGenerator),
+        Box::new(PertidaksamaanGenerator),
+        Box::new(LimitDasarGenerator),
     ];
     all.into_iter()
         .map(|g| GeneratorTopicInfo {
@@ -498,9 +504,9 @@ mod tests {
     }
 
     #[test]
-    fn all_12_topics_1000_seed_stress_determinism_and_board_compat() {
+    fn all_14_topics_1000_seed_stress_determinism_and_board_compat() {
         let topics = list_generator_topics();
-        assert_eq!(topics.len(), 12, "expected 12 Wave 1 + Wave 2 topics");
+        assert_eq!(topics.len(), 14, "expected 14 Wave 1 + Wave 2 + Wave 3 topics");
 
         let empty_env = std::collections::BTreeMap::new();
         for info in &topics {
@@ -568,7 +574,7 @@ mod tests {
                             q.board_expression
                         );
                     }
-                    "integral_dasar" => {
+                    "integral_dasar" | "limit_dasar" => {
                         assert!(
                             crate::calculus::is_calculus_str(&q.board_expression),
                             "{tid} seed {seed} not recognized by is_calculus_str: {}",
@@ -584,14 +590,35 @@ mod tests {
                                 });
                         let board_val = eval_str(&calc_res.plain_expr).unwrap_or_else(|e| {
                             panic!(
-                                "{tid} seed {seed} integral result eval_str failed ({}): {e}",
+                                "{tid} seed {seed} calculus result eval_str failed ({}): {e}",
                                 calc_res.plain_expr
                             )
                         });
                         assert_eq!(
                             CanonicalAnswer::Scalar(board_val),
                             q.correct_canonical,
-                            "{tid} seed {seed} integral board_expression mismatch: {}",
+                            "{tid} seed {seed} calculus board_expression mismatch: {}",
+                            q.board_expression
+                        );
+                    }
+                    "pertidaksamaan" => {
+                        assert!(
+                            crate::inequality::is_inequality_str(&q.board_expression),
+                            "{tid} seed {seed} not recognized by is_inequality_str: {}",
+                            q.board_expression
+                        );
+                        let sol =
+                            crate::inequality::solve_inequality_str(&q.board_expression, &empty_env)
+                                .unwrap_or_else(|e| {
+                                    panic!(
+                                        "{tid} seed {seed} solve_inequality_str failed ({}): {e}",
+                                        q.board_expression
+                                    )
+                                });
+                        assert_eq!(
+                            CanonicalAnswer::interval_text(&sol.display),
+                            q.correct_canonical,
+                            "{tid} seed {seed} inequality board_expression mismatch: {}",
                             q.board_expression
                         );
                     }

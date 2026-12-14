@@ -86,9 +86,9 @@ mod tests {
     }
 
     #[test]
-    fn ipc_list_generator_topics_returns_all_12_topics_and_serializes() {
+    fn ipc_list_generator_topics_returns_all_14_topics_and_serializes() {
         let topics = list_generator_topics().expect("list_generator_topics");
-        assert_eq!(topics.len(), 12);
+        assert_eq!(topics.len(), 14);
 
         let ids: HashSet<&str> = topics.iter().map(|t| t.topic_id.as_str()).collect();
         for expected in [
@@ -104,6 +104,8 @@ mod tests {
             "matriks_det",
             "kombinatorika",
             "statistika_dasar",
+            "pertidaksamaan",
+            "limit_dasar",
         ] {
             assert!(ids.contains(expected), "missing topic id: {expected}");
         }
@@ -115,7 +117,7 @@ mod tests {
     }
 
     #[test]
-    fn ipc_generate_question_serializes_cleanly_for_all_12_topics() {
+    fn ipc_generate_question_serializes_cleanly_for_all_14_topics() {
         let topics = list_generator_topics().expect("topics");
         for topic in topics {
             // Auto seed (None) must stay within JS 50-bit safe range.

@@ -36,11 +36,14 @@ fn main() {
         "18 / 24",
         "125 / 5",
         "23 * 14",
-        // Linear & quadratic equations
+        // Linear, quadratic & degree 3-4 polynomial equations
         "2*x + 5 = 5*x - 4",
         "2*x^2 + 5*x + 2 = 0",
         "x^2 - 6*x + 2 = 0",
         "x^2 - 4*x + 4 = 0",
+        "x^3 - 6*x^2 + 11*x - 6 = 0",
+        "2*x^3 - 3*x^2 - 8*x - 3 = 0",
+        "x^4 - 5*x^2 + 4 = 0",
         // Systems (SPLDV & SPLTV)
         "2*x + 3*y = 12 ; x - y = 1",
         "x + y + z = 6 ; 2*x - y + z = 3 ; x + 2*y - z = 2",
@@ -51,11 +54,16 @@ fn main() {
         r"\begin{bmatrix} 4 & 2 \\ 1 & 3 \end{bmatrix}",
         r"\begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix}",
         r"\begin{bmatrix} 2 & 1 & 0 \\ 1 & 3 & 1 \\ 0 & 1 & 2 \end{bmatrix}",
-        // Inequalities
+        // Inequalities (linear, chained, quadratic, rational)
         "x^2 - 5*x + 6 <= 0",
         "x^2 - 4*x + 4 > 0",
         "x^2 + 2*x + 5 > 0",
         "2*x - 4 > 6",
+        "1 < 2*x - 3 <= 7",
+        "-5 <= -2*x + 1 < 9",
+        r"\frac{x - 2}{x + 1} \le 0",
+        r"\frac{x + 2}{x - 1} \ge 2",
+        r"\frac{x^2 - 4}{x - 1} \le 0",
         // Calculus (Diff, Quotient, Stationary, Indef/Def/Sub/ByParts, Limits & Inf)
         r"\frac{d}{dx}(\frac{x^2 - 4}{x - 2})",
         r"\frac{d}{dx}(sin(2*x) + x^3)",

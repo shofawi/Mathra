@@ -64,6 +64,7 @@ use super::discrete_trig::{
 use super::matrix::{
     eval_matrix_target, generate_matrix_adjoin_inv_steps, generate_matrix_det_steps,
 };
+use super::polynomial::generate_polynomial_factor_steps;
 use super::spotlight::{
     generate_add_bersusun_steps, generate_dec_bersusun_steps, generate_dist_factor_steps,
     generate_exp_laws_steps, generate_frac_visual_op_steps, generate_log_laws_steps,
@@ -336,6 +337,19 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
                         id: "quad_abc".into(),
                         title: "Rumus ABC (Kuadratik)".into(),
                         subtitle: "Hitung diskriminan D = b² − 4ac".into(),
+                    });
+                }
+                EquationOutcome::Polynomial { .. } => {
+                    methods.push(MethodInfo {
+                        id: "poly_rational_horner".into(),
+                        title: "Pemfaktoran Polinomial (Horner)".into(),
+                        subtitle: "Cari akar rasional lalu deflasi berulang hingga faktor kuadrat"
+                            .into(),
+                    });
+                    methods.push(MethodInfo {
+                        id: "eq_newton_raphson".into(),
+                        title: "Iterasi Newton-Raphson".into(),
+                        subtitle: "Pendekatan akar numerik cepat memakai turunan f'(x)".into(),
                     });
                 }
                 EquationOutcome::LinearRelation { ref vars, .. } => {
@@ -1087,6 +1101,7 @@ pub fn generate_steps_by_method(
         }
         "quad_factor" => generate_quadratic_factor_steps(&cleaned, env),
         "quad_complete" => generate_quadratic_complete_square_steps(&cleaned, env),
+        "poly_rational_horner" => generate_polynomial_factor_steps(&cleaned, env),
         "div_porogapit_int" => {
             let Some((a_s, BinaryOp::Div, b_s)) = extract_integer_binary_pair(&cleaned) else {
                 return Err(MathError::InvalidStepInput(

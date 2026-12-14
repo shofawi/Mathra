@@ -4218,7 +4218,8 @@ pub fn generate_stationary_points_steps(
             crate::steps::LinearSolution::Unique(v) => vec![v.clone()],
             _ => Vec::new(),
         },
-        EquationOutcome::Quadratic { roots, .. } => roots.clone(),
+        EquationOutcome::Quadratic { roots, .. }
+        | EquationOutcome::Polynomial { roots, .. } => roots.clone(),
         _ => Vec::new(),
     };
 

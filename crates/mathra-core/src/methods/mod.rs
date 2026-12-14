@@ -10,6 +10,7 @@ mod algebra;
 mod arithmetic;
 mod discrete_trig;
 mod matrix;
+mod polynomial;
 mod router;
 mod spotlight;
 

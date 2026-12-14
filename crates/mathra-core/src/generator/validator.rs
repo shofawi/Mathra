@@ -144,6 +144,7 @@ pub fn is_canonical_human_readable(ans: &CanonicalAnswer, difficulty: Difficulty
         CanonicalAnswer::RadixText { normalized, .. } => {
             !normalized.is_empty() && normalized.len() <= 32
         }
+        CanonicalAnswer::IntervalText(text) => !text.is_empty() && text.len() <= 64,
     }
 }
 
@@ -258,7 +259,7 @@ pub fn build_smart_perturbation(
             }
             None
         }
-        CanonicalAnswer::Symbolic(_) => None,
+        CanonicalAnswer::Symbolic(_) | CanonicalAnswer::IntervalText(_) => None,
     }
 }
 
@@ -350,6 +351,24 @@ pub fn parse_user_answer(
             }
             let canonical = CanonicalAnswer::radix_text(*base, &clean);
             Ok((canonical, format!("\\text{{{clean}}}_{{{base}}}")))
+        }
+        CanonicalAnswer::IntervalText(_) => {
+            let canonical = CanonicalAnswer::interval_text(trimmed);
+            let CanonicalAnswer::IntervalText(ref norm) = canonical else {
+                unreachable!();
+            };
+            let has_cmp = norm.contains("<=")
+                || norm.contains(">=")
+                || norm.contains('<')
+                || norm.contains('>');
+            if !has_cmp || !norm.chars().any(|c| c.is_ascii_alphabetic()) {
+                return Err("Tulis selang pertidaksamaan, misalnya x <= 4 atau -2 < x <= 5.".to_string());
+            }
+            let latex = norm
+                .replace("<=", r"\le")
+                .replace(">=", r"\ge")
+                .replace(" atau ", r" \;\text{atau}\; ");
+            Ok((canonical, latex))
         }
     }
 }

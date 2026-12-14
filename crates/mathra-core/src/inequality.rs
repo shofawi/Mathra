@@ -8,7 +8,7 @@ use crate::equation::{EquationOutcome, solve_equation_str};
 use crate::error::MathError;
 use crate::exact::ExactValue;
 use crate::expr::{
-    Expr, has_unfilled_placeholder, parse_expr, sanitize_latex_decorations,
+    BinaryOp, Expr, UnaryOp, has_unfilled_placeholder, parse_expr, sanitize_latex_decorations,
 };
 use crate::methods::MethodStepsOutput;
 use crate::ode_num::is_ode_str;
@@ -60,6 +60,11 @@ impl IneqOp {
     }
 
     #[must_use]
+    pub fn is_less_dir(self) -> bool {
+        matches!(self, Self::Lt | Self::Le)
+    }
+
+    #[must_use]
     pub fn holds_for_f64(self, val: f64) -> bool {
         match self {
             Self::Lt => val < -1e-12,
@@ -70,29 +75,54 @@ impl IneqOp {
     }
 }
 
-/// Splits a top-level inequality `LHS op RHS` (outside `{...}` braces).
-#[must_use]
-pub fn split_top_level_inequality(input: &str) -> Option<(String, IneqOp, String)> {
-    let cleaned = sanitize_latex_decorations(input);
+fn scan_top_level_ineq_ops(cleaned: &str) -> Vec<(usize, usize, IneqOp)> {
     let bytes = cleaned.as_bytes();
-    let mut depth = 0usize;
+    let mut brace_depth = 0usize;
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
     let mut i = 0usize;
+    let mut found = Vec::new();
 
     while i < bytes.len() {
         match bytes[i] {
             b'{' => {
-                depth += 1;
+                brace_depth += 1;
                 i += 1;
             }
             b'}' => {
-                depth = depth.saturating_sub(1);
+                brace_depth = brace_depth.saturating_sub(1);
                 i += 1;
             }
-            _ if depth > 0 => {
+            b'(' => {
+                paren_depth += 1;
+                i += 1;
+            }
+            b')' => {
+                paren_depth = paren_depth.saturating_sub(1);
+                i += 1;
+            }
+            b'[' => {
+                bracket_depth += 1;
+                i += 1;
+            }
+            b']' => {
+                bracket_depth = bracket_depth.saturating_sub(1);
+                i += 1;
+            }
+            _ if brace_depth > 0 || paren_depth > 0 || bracket_depth > 0 => {
                 i += 1;
             }
             _ => {
                 let tail = &cleaned[i..];
+                // Skip logic/ratio arrows (`->`, `<->`) so they never look like inequalities.
+                if tail.starts_with("<->") {
+                    i += 3;
+                    continue;
+                }
+                if tail.starts_with("->") {
+                    i += 2;
+                    continue;
+                }
                 let matched = if tail.starts_with(r"\leq") {
                     Some((IneqOp::Le, 4))
                 } else if tail.starts_with(r"\geq") {
@@ -121,29 +151,75 @@ pub fn split_top_level_inequality(input: &str) -> Option<(String, IneqOp, String
                     None
                 };
                 if let Some((op, len)) = matched {
-                    let lhs = cleaned[..i].trim().to_string();
-                    let rhs = cleaned[i + len..].trim().to_string();
-                    if !lhs.is_empty() && !rhs.is_empty() {
-                        return Some((lhs, op, rhs));
-                    }
-                    return None;
+                    found.push((i, len, op));
+                    i += len;
+                } else {
+                    i += tail.chars().next().map_or(1, char::len_utf8);
                 }
-                i += tail.chars().next().map_or(1, char::len_utf8);
             }
         }
     }
-    None
+    found
 }
 
-/// Returns `true` if `input` is a top-level inequality (`<`, `>`, `≤`, `≥`).
+/// Splits a top-level single inequality `LHS op RHS` (outside `{...}` / `(...)`).
+#[must_use]
+pub fn split_top_level_inequality(input: &str) -> Option<(String, IneqOp, String)> {
+    let cleaned = sanitize_latex_decorations(input);
+    let ops = scan_top_level_ineq_ops(&cleaned);
+    if ops.len() != 1 {
+        return None;
+    }
+    let (idx, len, op) = ops[0];
+    let lhs = cleaned[..idx].trim().to_string();
+    let rhs = cleaned[idx + len..].trim().to_string();
+    if lhs.is_empty() || rhs.is_empty() {
+        return None;
+    }
+    Some((lhs, op, rhs))
+}
+
+/// Splits a top-level chained inequality `A op1 B op2 C` where `op1` and `op2` point in the
+/// same direction (both `<`/`<=` or both `>`/`>=`).
+#[must_use]
+pub fn split_chained_inequality(input: &str) -> Option<(String, IneqOp, String, IneqOp, String)> {
+    let cleaned = sanitize_latex_decorations(input);
+    let ops = scan_top_level_ineq_ops(&cleaned);
+    if ops.len() != 2 {
+        return None;
+    }
+    let (i1, len1, op1) = ops[0];
+    let (i2, len2, op2) = ops[1];
+    if op1.is_less_dir() != op2.is_less_dir() {
+        return None;
+    }
+    let left = cleaned[..i1].trim().to_string();
+    let mid = cleaned[i1 + len1..i2].trim().to_string();
+    let right = cleaned[i2 + len2..].trim().to_string();
+    if left.is_empty() || mid.is_empty() || right.is_empty() {
+        return None;
+    }
+    Some((left, op1, mid, op2, right))
+}
+
+/// Returns `true` if `input` is a top-level single or chained inequality (`<`, `>`, `≤`, `≥`).
 #[must_use]
 pub fn is_inequality_str(input: &str) -> bool {
-    !is_calculus_str(input) && !is_ode_str(input) && split_top_level_inequality(input).is_some()
+    !is_calculus_str(input)
+        && !is_ode_str(input)
+        && (split_top_level_inequality(input).is_some()
+            || split_chained_inequality(input).is_some())
 }
 
-/// Renders an inequality cleanly to KaTeX LaTeX.
+/// Renders a single or chained inequality cleanly to KaTeX LaTeX.
 #[must_use]
 pub fn inequality_str_to_latex(input: &str) -> Option<String> {
+    if let Some((a, op1, b, op2, c)) = split_chained_inequality(input) {
+        let al = parse_expr(&a).map_or(a, |e| e.to_latex());
+        let bl = parse_expr(&b).map_or(b, |e| e.to_latex());
+        let cl = parse_expr(&c).map_or(c, |e| e.to_latex());
+        return Some(format!("{al} {} {bl} {} {cl}", op1.to_latex(), op2.to_latex()));
+    }
     let (lhs, op, rhs) = split_top_level_inequality(input)?;
     let l = parse_expr(&lhs).map_or(lhs, |e| e.to_latex());
     let r = parse_expr(&rhs).map_or(rhs, |e| e.to_latex());
@@ -330,7 +406,8 @@ fn target_sign_hint(op: IneqOp) -> String {
     }
 }
 
-/// Solves a linear or quadratic inequality (e.g. `-3x + 6 >= 0` or `x^2 - 5x + 6 <= 0`)
+/// Solves a linear, chained, quadratic, or rational inequality
+/// (e.g. `-3x + 6 >= 0`, `1 < 2x - 3 <= 7`, `x^2 - 5x + 6 <= 0`, or `(x - 2)/(x + 1) <= 0`)
 /// with complete exact step-by-step reasoning.
 pub fn solve_inequality_str(
     input: &str,
@@ -338,6 +415,9 @@ pub fn solve_inequality_str(
 ) -> Result<InequalitySolution, MathError> {
     if has_unfilled_placeholder(input) {
         return Err(MathError::IncompleteExpression);
+    }
+    if let Some((left_s, op1, mid_s, op2, right_s)) = split_chained_inequality(input) {
+        return solve_chained_inequality(&left_s, op1, &mid_s, op2, &right_s, env);
     }
     let Some((lhs_s, op, rhs_s)) = split_top_level_inequality(input) else {
         return Err(MathError::InvalidStepInput(
@@ -367,13 +447,26 @@ pub fn solve_inequality_str(
             latex: format!(r"\text{{{txt}}}"),
             steps: vec![LinearStep {
                 kind: LinearStepKind::Conclude,
-                description: format!("Bandingkan nilai kedua ruas ({lv} {} {rv})", op.to_symbol()),
+                description: format!(
+                    "Bandingkan nilai kedua ruas (${} {} {}$)",
+                    lv.to_latex(),
+                    op.to_latex(),
+                    rv.to_latex()
+                ),
                 left_latex: format!("{} {} {}", lv.to_latex(), op.to_latex(), rv.to_latex()),
                 right_latex: format!(r"\text{{{txt}}}"),
                 sub_steps: Vec::new(),
             }],
             visual: None,
         });
+    }
+
+    // Check if the expression is a rational inequality P(x)/Q(x) op C (with deg(Q) >= 1) BEFORE
+    // falling through to `solve_equation_str` (which would otherwise treat it numerically).
+    if let Some(var) = pick_single_ineq_var(&all_vars, env)
+        && let Some(sol) = try_solve_rational_inequality(&lhs_ast, op, &rhs_ast, &var, env)?
+    {
+        return Ok(sol);
     }
 
     // Reuse our exact equation normalizer on `LHS = RHS` to classify Linear vs Quadratic!
@@ -873,9 +966,1229 @@ pub fn solve_inequality_str(
             })
         }
         _ => Err(MathError::InvalidStepInput(
-            "Pertidaksamaan saat ini mendukung bentuk linear dan kuadrat satu variabel".into(),
+            "Pertidaksamaan saat ini mendukung bentuk linear, berantai, kuadrat, dan rasional satu variabel".into(),
         )),
     }
+}
+
+fn pick_single_ineq_var(
+    all_vars: &BTreeSet<String>,
+    env: &BTreeMap<String, ExactValue>,
+) -> Option<String> {
+    let unbound: Vec<&String> = all_vars.iter().filter(|v| !env.contains_key(*v)).collect();
+    if unbound.len() == 1 {
+        Some(unbound[0].clone())
+    } else if unbound.is_empty() && all_vars.len() == 1 {
+        all_vars.iter().next().cloned()
+    } else {
+        None
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Poly2 {
+    c0: RBig,
+    c1: RBig,
+    c2: RBig,
+}
+
+impl Poly2 {
+    fn constant(c0: RBig) -> Self {
+        Self {
+            c0,
+            c1: RBig::ZERO,
+            c2: RBig::ZERO,
+        }
+    }
+    fn var() -> Self {
+        Self {
+            c0: RBig::ZERO,
+            c1: RBig::ONE,
+            c2: RBig::ZERO,
+        }
+    }
+    fn degree(&self) -> usize {
+        if !self.c2.is_zero() {
+            2
+        } else if !self.c1.is_zero() {
+            1
+        } else {
+            0
+        }
+    }
+    fn is_zero(&self) -> bool {
+        self.c0.is_zero() && self.c1.is_zero() && self.c2.is_zero()
+    }
+    fn add(&self, o: &Self) -> Self {
+        Self {
+            c0: &self.c0 + &o.c0,
+            c1: &self.c1 + &o.c1,
+            c2: &self.c2 + &o.c2,
+        }
+    }
+    fn sub(&self, o: &Self) -> Self {
+        Self {
+            c0: &self.c0 - &o.c0,
+            c1: &self.c1 - &o.c1,
+            c2: &self.c2 - &o.c2,
+        }
+    }
+    fn neg(&self) -> Self {
+        Self {
+            c0: -&self.c0,
+            c1: -&self.c1,
+            c2: -&self.c2,
+        }
+    }
+    fn mul(&self, o: &Self) -> Option<Self> {
+        if self.degree() + o.degree() > 2 {
+            return None;
+        }
+        Some(Self {
+            c0: &self.c0 * &o.c0,
+            c1: &self.c0 * &o.c1 + &self.c1 * &o.c0,
+            c2: &self.c0 * &o.c2 + &self.c1 * &o.c1 + &self.c2 * &o.c0,
+        })
+    }
+    fn eval_rbig(&self, x: &RBig) -> RBig {
+        &self.c0 + &self.c1 * x + &self.c2 * x * x
+    }
+    fn eval_f64(&self, x: f64) -> f64 {
+        ExactValue::Rational(self.c0.clone()).to_f64()
+            + ExactValue::Rational(self.c1.clone()).to_f64() * x
+            + ExactValue::Rational(self.c2.clone()).to_f64() * x * x
+    }
+    fn to_latex(&self, var: &str) -> String {
+        let mut parts: Vec<(bool, String)> = Vec::new();
+        if !self.c2.is_zero() {
+            let neg = self.c2 < RBig::ZERO;
+            let abs_v = if neg { -&self.c2 } else { self.c2.clone() };
+            let t = if abs_v == RBig::ONE {
+                format!("{var}^2")
+            } else {
+                format!("{}{var}^2", ExactValue::Rational(abs_v).to_latex())
+            };
+            parts.push((neg, t));
+        }
+        if !self.c1.is_zero() {
+            let neg = self.c1 < RBig::ZERO;
+            let abs_v = if neg { -&self.c1 } else { self.c1.clone() };
+            let t = if abs_v == RBig::ONE {
+                var.to_string()
+            } else {
+                format!("{}{var}", ExactValue::Rational(abs_v).to_latex())
+            };
+            parts.push((neg, t));
+        }
+        if !self.c0.is_zero() || parts.is_empty() {
+            let neg = self.c0 < RBig::ZERO;
+            let abs_v = if neg { -&self.c0 } else { self.c0.clone() };
+            parts.push((neg, ExactValue::Rational(abs_v).to_latex()));
+        }
+        let mut out = String::new();
+        for (idx, (neg, term)) in parts.into_iter().enumerate() {
+            if idx == 0 {
+                if neg {
+                    out.push('-');
+                }
+                out.push_str(&term);
+            } else if neg {
+                out.push_str(" - ");
+                out.push_str(&term);
+            } else {
+                out.push_str(" + ");
+                out.push_str(&term);
+            }
+        }
+        out
+    }
+    fn eval_subst_latex(&self, sample_lbl: &str) -> String {
+        let sp = if sample_lbl.starts_with('-') || sample_lbl.contains('.') {
+            format!(r"\left({sample_lbl}\right)")
+        } else {
+            sample_lbl.to_string()
+        };
+        let mut out = String::new();
+        let mut first = true;
+        if !self.c2.is_zero() {
+            let neg = self.c2 < RBig::ZERO;
+            let abs_v = if neg { -&self.c2 } else { self.c2.clone() };
+            if neg {
+                out.push('-');
+            }
+            if abs_v == RBig::ONE {
+                out.push_str(&format!("{sp}^2"));
+            } else {
+                out.push_str(&format!(r"{} \cdot {sp}^2", ExactValue::Rational(abs_v).to_latex()));
+            }
+            first = false;
+        }
+        if !self.c1.is_zero() {
+            let neg = self.c1 < RBig::ZERO;
+            let abs_v = if neg { -&self.c1 } else { self.c1.clone() };
+            if first {
+                if neg {
+                    out.push('-');
+                }
+            } else {
+                out.push_str(if neg { " - " } else { " + " });
+            }
+            if abs_v == RBig::ONE {
+                out.push_str(&sp);
+            } else {
+                out.push_str(&format!(r"{}\left({sample_lbl}\right)", ExactValue::Rational(abs_v).to_latex()));
+            }
+            first = false;
+        }
+        if !self.c0.is_zero() || first {
+            let neg = self.c0 < RBig::ZERO;
+            let abs_v = if neg { -&self.c0 } else { self.c0.clone() };
+            if first {
+                if neg {
+                    out.push('-');
+                }
+            } else {
+                out.push_str(if neg { " - " } else { " + " });
+            }
+            out.push_str(&ExactValue::Rational(abs_v).to_latex());
+        }
+        out
+    }
+    fn real_roots_exact(&self) -> Result<Vec<ExactValue>, MathError> {
+        match self.degree() {
+            0 => Ok(Vec::new()),
+            1 => Ok(vec![ExactValue::Rational(-&self.c0 / &self.c1)]),
+            2 => {
+                let a = ExactValue::Rational(self.c2.clone());
+                let b = ExactValue::Rational(self.c1.clone());
+                let c = ExactValue::Rational(self.c0.clone());
+                let disc = b
+                    .checked_mul(&b)?
+                    .checked_sub(&ExactValue::from_int(4).checked_mul(&a)?.checked_mul(&c)?)?;
+                if disc.is_negative() {
+                    return Ok(Vec::new());
+                }
+                let denom = ExactValue::from_int(2).checked_mul(&a)?;
+                let neg_b = b.checked_neg();
+                if disc.is_zero() {
+                    return Ok(vec![neg_b.checked_div(&denom)?]);
+                }
+                let sq = disc.checked_sqrt()?;
+                let r1 = neg_b.checked_sub(&sq)?.checked_div(&denom)?;
+                let r2 = neg_b.checked_add(&sq)?.checked_div(&denom)?;
+                if r1.to_f64() <= r2.to_f64() {
+                    Ok(vec![r1, r2])
+                } else {
+                    Ok(vec![r2, r1])
+                }
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct RatPoly2 {
+    num: Poly2,
+    den: Poly2,
+}
+
+fn expr_to_rat_poly2(
+    expr: &Expr,
+    unknown: &str,
+    env: &BTreeMap<String, ExactValue>,
+) -> Option<RatPoly2> {
+    match expr {
+        Expr::Literal(ExactValue::Rational(r)) => Some(RatPoly2 {
+            num: Poly2::constant(r.clone()),
+            den: Poly2::constant(RBig::ONE),
+        }),
+        Expr::Var(name) => {
+            if name == unknown {
+                Some(RatPoly2 {
+                    num: Poly2::var(),
+                    den: Poly2::constant(RBig::ONE),
+                })
+            } else if let Some(ExactValue::Rational(r)) = env.get(name) {
+                Some(RatPoly2 {
+                    num: Poly2::constant(r.clone()),
+                    den: Poly2::constant(RBig::ONE),
+                })
+            } else {
+                None
+            }
+        }
+        Expr::Unary { op, expr } => {
+            let p = expr_to_rat_poly2(expr, unknown, env)?;
+            match op {
+                UnaryOp::Pos => Some(p),
+                UnaryOp::Neg => Some(RatPoly2 {
+                    num: p.num.neg(),
+                    den: p.den,
+                }),
+            }
+        }
+        Expr::Binary { op, left, right } => {
+            let l = expr_to_rat_poly2(left, unknown, env)?;
+            let r = expr_to_rat_poly2(right, unknown, env)?;
+            match op {
+                BinaryOp::Add | BinaryOp::Sub => {
+                    let same_den = l.den.c0 == r.den.c0 && l.den.c1 == r.den.c1 && l.den.c2 == r.den.c2;
+                    if same_den {
+                        let num = if *op == BinaryOp::Add {
+                            l.num.add(&r.num)
+                        } else {
+                            l.num.sub(&r.num)
+                        };
+                        return Some(RatPoly2 { num, den: l.den });
+                    }
+                    let ld = l.den.mul(&r.den)?;
+                    let ln = l.num.mul(&r.den)?;
+                    let rn = r.num.mul(&l.den)?;
+                    let num = if *op == BinaryOp::Add {
+                        ln.add(&rn)
+                    } else {
+                        ln.sub(&rn)
+                    };
+                    Some(RatPoly2 { num, den: ld })
+                }
+                BinaryOp::Mul => Some(RatPoly2 {
+                    num: l.num.mul(&r.num)?,
+                    den: l.den.mul(&r.den)?,
+                }),
+                BinaryOp::Div => {
+                    if r.num.is_zero() {
+                        return None;
+                    }
+                    Some(RatPoly2 {
+                        num: l.num.mul(&r.den)?,
+                        den: l.den.mul(&r.num)?,
+                    })
+                }
+                BinaryOp::Pow => {
+                    if r.num.degree() != 0 || r.den.degree() != 0 {
+                        return None;
+                    }
+                    let exp_r = &r.num.c0 / &r.den.c0;
+                    let exp_i = i64::try_from(exp_r).ok()?;
+                    match exp_i {
+                        0 => Some(RatPoly2 {
+                            num: Poly2::constant(RBig::ONE),
+                            den: Poly2::constant(RBig::ONE),
+                        }),
+                        1 => Some(l),
+                        2 => Some(RatPoly2 {
+                            num: l.num.mul(&l.num)?,
+                            den: l.den.mul(&l.den)?,
+                        }),
+                        _ => None,
+                    }
+                }
+            }
+        }
+        _ => None,
+    }
+}
+
+fn f64_to_clean_rbig(v: f64) -> RBig {
+    let rounded = v.round();
+    if (v - rounded).abs() < 1e-9 {
+        return RBig::from(rounded as i64);
+    }
+    let scaled = (v * 100.0).round() as i64;
+    RBig::from(scaled) / RBig::from(100)
+}
+
+fn fmt_signed_eval_rbig(v: &RBig) -> String {
+    if v.is_zero() {
+        return "0".to_string();
+    }
+    let sign = if *v > RBig::ZERO { "+" } else { "-" };
+    let abs_v = if *v < RBig::ZERO { -v.clone() } else { v.clone() };
+    format!("{sign}{}", ExactValue::Rational(abs_v).to_latex())
+}
+
+fn fmt_signed_eval_plain(v: &RBig) -> String {
+    if v.is_zero() {
+        return "0".to_string();
+    }
+    let sign = if *v > RBig::ZERO { "+" } else { "−" };
+    let abs_v = if *v < RBig::ZERO { -v.clone() } else { v.clone() };
+    let ev = ExactValue::Rational(abs_v);
+    format!("{sign}{ev}")
+}
+
+fn build_interval_set_notation(
+    var: &str,
+    points: &[NumberLinePoint],
+    regions: &[NumberLineRegion],
+) -> (String, String) {
+    let mut parts_disp: Vec<String> = Vec::new();
+    let mut parts_tex: Vec<String> = Vec::new();
+
+    if points.is_empty() {
+        if regions.first().is_some_and(|r| r.shaded) {
+            return (
+                format!("Semua bilangan real ({var} ∈ ℝ)"),
+                format!(r"{var} \in \mathbb{{R}}"),
+            );
+        }
+        return ("Tidak ada solusi real".to_string(), r"\emptyset".to_string());
+    }
+
+    // Walk contiguous runs of shaded regions and isolated closed points.
+    let n = points.len();
+    let mut r_idx = 0usize;
+    while r_idx < regions.len() {
+        if !regions[r_idx].shaded {
+            // Check if the right boundary point of this unshaded region is an isolated closed point.
+            if r_idx < n && points[r_idx].closed && !regions[r_idx + 1].shaded {
+                parts_disp.push(format!("{var} = {}", points[r_idx].label));
+                parts_tex.push(format!("{var} = {}", points[r_idx].latex));
+            }
+            r_idx += 1;
+            continue;
+        }
+        let start_r = r_idx;
+        let mut end_r = r_idx;
+        while end_r < n && points[end_r].closed && regions[end_r + 1].shaded {
+            end_r += 1;
+        }
+        match (start_r == 0, end_r == n) {
+            (true, true) => {
+                return (
+                    format!("Semua bilangan real ({var} ∈ ℝ)"),
+                    format!(r"{var} \in \mathbb{{R}}"),
+                );
+            }
+            (true, false) => {
+                let p = &points[end_r];
+                let (op_s, op_t) = if p.closed { ("≤", r"\le") } else { ("<", "<") };
+                parts_disp.push(format!("{var} {op_s} {}", p.label));
+                parts_tex.push(format!("{var} {op_t} {}", p.latex));
+            }
+            (false, true) => {
+                let p = &points[start_r - 1];
+                let (op_s, op_t) = if p.closed { ("≥", r"\ge") } else { (">", ">") };
+                parts_disp.push(format!("{var} {op_s} {}", p.label));
+                parts_tex.push(format!("{var} {op_t} {}", p.latex));
+            }
+            (false, false) => {
+                let lp = &points[start_r - 1];
+                let rp = &points[end_r];
+                let (lop_s, lop_t) = if lp.closed { ("≤", r"\le") } else { ("<", "<") };
+                let (rop_s, rop_t) = if rp.closed { ("≤", r"\le") } else { ("<", "<") };
+                parts_disp.push(format!("{} {lop_s} {var} {rop_s} {}", lp.label, rp.label));
+                parts_tex.push(format!("{} {lop_t} {var} {rop_t} {}", lp.latex, rp.latex));
+            }
+        }
+        r_idx = end_r + 1;
+    }
+
+    if parts_disp.is_empty() {
+        ("Tidak ada solusi real".to_string(), r"\emptyset".to_string())
+    } else {
+        (parts_disp.join(" atau "), parts_tex.join(r" \;\text{atau}\; "))
+    }
+}
+
+fn solve_chained_inequality(
+    left_s: &str,
+    op1: IneqOp,
+    mid_s: &str,
+    op2: IneqOp,
+    right_s: &str,
+    env: &BTreeMap<String, ExactValue>,
+) -> Result<InequalitySolution, MathError> {
+    let left_ast = parse_expr(left_s)?;
+    let mid_ast = parse_expr(mid_s)?;
+    let right_ast = parse_expr(right_s)?;
+
+    let all_vars: BTreeSet<String> = left_ast
+        .referenced_vars()
+        .into_iter()
+        .chain(mid_ast.referenced_vars())
+        .chain(right_ast.referenced_vars())
+        .filter(|v| v != "pi" && v != "e")
+        .collect();
+
+    let Some(var) = pick_single_ineq_var(&all_vars, env) else {
+        return Err(MathError::InvalidStepInput(
+            "Pertidaksamaan berantai memerlukan tepat satu variabel".into(),
+        ));
+    };
+
+    let mut clean_env = env.clone();
+    clean_env.remove(&var);
+
+    let (Some(lp), Some(mp), Some(rp)) = (
+        expr_to_rat_poly2(&left_ast, &var, &clean_env),
+        expr_to_rat_poly2(&mid_ast, &var, &clean_env),
+        expr_to_rat_poly2(&right_ast, &var, &clean_env),
+    ) else {
+        return Err(MathError::InvalidStepInput(
+            "Pertidaksamaan berantai saat ini mendukung bentuk linear satu variabel".into(),
+        ));
+    };
+
+    if lp.den.degree() != 0
+        || mp.den.degree() != 0
+        || rp.den.degree() != 0
+        || lp.num.degree() > 1
+        || mp.num.degree() > 1
+        || rp.num.degree() > 1
+    {
+        return Err(MathError::InvalidStepInput(
+            "Pertidaksamaan berantai saat ini mendukung bentuk linear satu variabel".into(),
+        ));
+    }
+
+    let l_c1 = &lp.num.c1 / &lp.den.c0;
+    let l_c0 = &lp.num.c0 / &lp.den.c0;
+    let m_c1 = &mp.num.c1 / &mp.den.c0;
+    let m_c0 = &mp.num.c0 / &mp.den.c0;
+    let r_c1 = &rp.num.c1 / &rp.den.c0;
+    let r_c0 = &rp.num.c0 / &rp.den.c0;
+
+    let init_tex = format!(
+        "{} {} {} {} {}",
+        left_ast.to_latex(),
+        op1.to_latex(),
+        mid_ast.to_latex(),
+        op2.to_latex(),
+        right_ast.to_latex()
+    );
+    let mut steps = vec![LinearStep::new(
+        LinearStepKind::Initial,
+        "Pertidaksamaan berantai awal",
+        init_tex.clone(),
+        init_tex,
+    )];
+
+    // Standard simultaneous 3-part form: `L op1 a*x + b op2 R` (a != 0)
+    let (lo_val, lo_closed, hi_val, hi_closed, flipped, divisor_lbl) = if l_c1.is_zero()
+        && r_c1.is_zero()
+        && !m_c1.is_zero()
+    {
+        let mut l_now = l_c0.clone();
+        let mut r_now = r_c0.clone();
+        let a = m_c1.clone();
+        let b = m_c0.clone();
+
+        if !b.is_zero() {
+            l_now = &l_now - &b;
+            r_now = &r_now - &b;
+            let action_desc = if b > RBig::ZERO {
+                format!("Kurangi ketiga ruas dengan ${}$", ExactValue::Rational(b.clone()).to_latex())
+            } else {
+                format!(
+                    "Tambah ketiga ruas dengan ${}$",
+                    ExactValue::Rational(-b.clone()).to_latex()
+                )
+            };
+            let mid_term = if a == RBig::ONE {
+                var.clone()
+            } else if a == -RBig::ONE {
+                format!("-{var}")
+            } else {
+                format!("{}{var}", ExactValue::Rational(a.clone()).to_latex())
+            };
+            let row_tex = format!(
+                "{} {} {mid_term} {} {}",
+                ExactValue::Rational(l_now.clone()).to_latex(),
+                op1.to_latex(),
+                op2.to_latex(),
+                ExactValue::Rational(r_now.clone()).to_latex()
+            );
+            steps.push(LinearStep::new(
+                LinearStepKind::MoveConstantTerm,
+                action_desc,
+                row_tex.clone(),
+                row_tex,
+            ));
+        }
+
+        let is_neg = a < RBig::ZERO;
+        let b1 = &l_now / &a;
+        let b2 = &r_now / &a;
+        let f_op1 = if is_neg { op1.flip() } else { op1 };
+        let f_op2 = if is_neg { op2.flip() } else { op2 };
+
+        let (lo_v, lo_op, hi_v, hi_op) = if f_op1.is_less_dir() {
+            (b1.clone(), f_op1, b2.clone(), f_op2)
+        } else {
+            (b2.clone(), f_op2.flip(), b1.clone(), f_op1.flip())
+        };
+
+        if a != RBig::ONE {
+            let a_ev = ExactValue::Rational(a.clone());
+            let l_ev = ExactValue::Rational(l_now.clone());
+            let r_ev = ExactValue::Rational(r_now.clone());
+            let b1_ev = ExactValue::Rational(b1.clone());
+            let b2_ev = ExactValue::Rational(b2.clone());
+            let mut div_subs = Vec::new();
+            let has_frac = !b1.denominator().is_one() || !b2.denominator().is_one() || !a.denominator().is_one();
+            if is_neg || has_frac {
+                div_subs.push(LinearStep::new(
+                    LinearStepKind::DivideByCoefficient,
+                    "Hitung batas kiri dengan membagi ruas kiri",
+                    format!(r"\frac{{{}}}{{{}}} = {}", l_ev.to_latex(), a_ev.to_latex(), b1_ev.to_latex()),
+                    format!(r"\frac{{{}}}{{{}}} = {}", l_ev.to_latex(), a_ev.to_latex(), b1_ev.to_latex()),
+                ));
+                div_subs.push(LinearStep::new(
+                    LinearStepKind::DivideByCoefficient,
+                    "Hitung batas kanan dengan membagi ruas kanan",
+                    format!(r"\frac{{{}}}{{{}}} = {}", r_ev.to_latex(), a_ev.to_latex(), b2_ev.to_latex()),
+                    format!(r"\frac{{{}}}{{{}}} = {}", r_ev.to_latex(), a_ev.to_latex(), b2_ev.to_latex()),
+                ));
+                if is_neg {
+                    div_subs.push(LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!(
+                            "Karena dibagi bilangan negatif ${}$, kedua tanda berbalik lalu batas kecil ditulis di kiri",
+                            a_ev.to_latex()
+                        ),
+                        format!(
+                            "{} {} {var} {} {}",
+                            ExactValue::Rational(lo_v.clone()).to_latex(),
+                            lo_op.to_latex(),
+                            hi_op.to_latex(),
+                            ExactValue::Rational(hi_v.clone()).to_latex()
+                        ),
+                        format!(
+                            "{} {} {var} {} {}",
+                            ExactValue::Rational(lo_v.clone()).to_latex(),
+                            lo_op.to_latex(),
+                            hi_op.to_latex(),
+                            ExactValue::Rational(hi_v.clone()).to_latex()
+                        ),
+                    ));
+                }
+            }
+            let div_desc = if is_neg {
+                format!(
+                    "Bagi ketiga ruas dengan ${}$ lalu balik kedua tanda pertidaksamaan",
+                    a_ev.to_latex()
+                )
+            } else {
+                format!("Bagi ketiga ruas dengan ${}$ (positif, tanda tetap)", a_ev.to_latex())
+            };
+            let div_tex = format!(
+                "{} {} {var} {} {}",
+                ExactValue::Rational(lo_v.clone()).to_latex(),
+                lo_op.to_latex(),
+                hi_op.to_latex(),
+                ExactValue::Rational(hi_v.clone()).to_latex()
+            );
+            steps.push(
+                LinearStep::new(LinearStepKind::DivideByCoefficient, div_desc, div_tex.clone(), div_tex)
+                    .with_sub_steps(div_subs),
+            );
+        }
+
+        (
+            Some(lo_v),
+            lo_op.holds_for_zero(),
+            Some(hi_v),
+            hi_op.holds_for_zero(),
+            is_neg,
+            Some(ExactValue::Rational(a).to_string()),
+        )
+    } else {
+        // General linear chain: solve `L op1 M` AND `M op2 R` and intersect both half-lines.
+        let mut lo: Option<(RBig, bool)> = None;
+        let mut hi: Option<(RBig, bool)> = None;
+        let mut any_flip = false;
+        let mut part_subs = Vec::new();
+        let pairs = [
+            ("Bagian kiri", &l_c1, &l_c0, op1, &m_c1, &m_c0),
+            ("Bagian kanan", &m_c1, &m_c0, op2, &r_c1, &r_c0),
+        ];
+        for (label, ac1, ac0, op_p, bc1, bc0) in pairs {
+            // (ac1 - bc1)*x op_p (bc0 - ac0)
+            let coeff = ac1 - bc1;
+            let rhs_v = bc0 - ac0;
+            if coeff.is_zero() {
+                if !op_p.holds_for_f64(ExactValue::Rational(-rhs_v).to_f64()) {
+                    let empty_tex = r"\emptyset".to_string();
+                    steps.push(LinearStep::new(
+                        LinearStepKind::Conclude,
+                        format!("{label} tidak pernah terpenuhi sehingga irisannya kosong"),
+                        empty_tex.clone(),
+                        empty_tex.clone(),
+                    ));
+                    return Ok(InequalitySolution {
+                        variable: var,
+                        display: "Tidak ada solusi real".into(),
+                        latex: empty_tex,
+                        steps,
+                        visual: None,
+                    });
+                }
+                continue;
+            }
+            let neg = coeff < RBig::ZERO;
+            if neg {
+                any_flip = true;
+            }
+            let eff_op = if neg { op_p.flip() } else { op_p };
+            let bound = &rhs_v / &coeff;
+            let b_tex = ExactValue::Rational(bound.clone()).to_latex();
+            part_subs.push(LinearStep::new(
+                LinearStepKind::DivideByCoefficient,
+                format!("Selesaikan {label}: ${var} {} {b_tex}$", eff_op.to_latex()),
+                format!("{var} {} {b_tex}", eff_op.to_latex()),
+                format!("{var} {} {b_tex}", eff_op.to_latex()),
+            ));
+            let closed = eff_op.holds_for_zero();
+            if eff_op.is_less_dir() {
+                // x <= bound or x < bound (upper bound)
+                hi = match hi {
+                    None => Some((bound, closed)),
+                    Some((cur, cur_c)) => {
+                        if bound < cur || (bound == cur && !closed && cur_c) {
+                            Some((bound, closed))
+                        } else {
+                            Some((cur, cur_c))
+                        }
+                    }
+                };
+            } else {
+                // x >= bound or x > bound (lower bound)
+                lo = match lo {
+                    None => Some((bound, closed)),
+                    Some((cur, cur_c)) => {
+                        if bound > cur || (bound == cur && !closed && cur_c) {
+                            Some((bound, closed))
+                        } else {
+                            Some((cur, cur_c))
+                        }
+                    }
+                };
+            }
+        }
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Pecah menjadi dua pertidaksamaan lalu ambil irisan solusinya",
+                r"\text{Irisan dua pertidaksamaan}",
+                r"\text{Irisan dua pertidaksamaan}",
+            )
+            .with_sub_steps(part_subs),
+        );
+        (
+            lo.as_ref().map(|(v, _)| v.clone()),
+            lo.as_ref().is_some_and(|(_, c)| *c),
+            hi.as_ref().map(|(v, _)| v.clone()),
+            hi.as_ref().is_some_and(|(_, c)| *c),
+            any_flip,
+            None,
+        )
+    };
+
+    // Assemble final interval, number line points, and regions.
+    let (points, regions, disp, tex, hint) = match (lo_val, hi_val) {
+        (Some(lv), Some(hv)) => {
+            if lv > hv || (lv == hv && (!lo_closed || !hi_closed)) {
+                let empty_tex = r"\emptyset".to_string();
+                let regions = vec![NumberLineRegion {
+                    sample_label: "0".into(),
+                    sample_x: Some(0.0),
+                    sample_eval_label: String::new(),
+                    sign: String::new(),
+                    shaded: false,
+                }];
+                (
+                    Vec::new(),
+                    regions,
+                    "Tidak ada solusi real".to_string(),
+                    empty_tex,
+                    "Batas kiri melebihi batas kanan sehingga tidak ada irisan".to_string(),
+                )
+            } else if lv == hv {
+                let ev = ExactValue::Rational(lv);
+                let pt = NumberLinePoint {
+                    label: ev.to_string(),
+                    latex: ev.to_latex(),
+                    value: ev.to_f64(),
+                    closed: true,
+                };
+                let (sl_x, sl_lbl) = pick_nice_sample_pair(None, Some(pt.value));
+                let (sr_x, sr_lbl) = pick_nice_sample_pair(Some(pt.value), None);
+                let regions = vec![
+                    NumberLineRegion {
+                        sample_label: sl_lbl,
+                        sample_x: Some(sl_x),
+                        sample_eval_label: String::new(),
+                        sign: String::new(),
+                        shaded: false,
+                    },
+                    NumberLineRegion {
+                        sample_label: sr_lbl,
+                        sample_x: Some(sr_x),
+                        sample_eval_label: String::new(),
+                        sign: String::new(),
+                        shaded: false,
+                    },
+                ];
+                let d = format!("{var} = {}", pt.label);
+                let t = format!("{var} = {}", pt.latex);
+                (
+                    vec![pt],
+                    regions,
+                    d,
+                    t,
+                    "Hanya satu titik yang memenuhi kedua batas".to_string(),
+                )
+            } else {
+                let l_ev = ExactValue::Rational(lv);
+                let h_ev = ExactValue::Rational(hv);
+                let p1 = NumberLinePoint {
+                    label: l_ev.to_string(),
+                    latex: l_ev.to_latex(),
+                    value: l_ev.to_f64(),
+                    closed: lo_closed,
+                };
+                let p2 = NumberLinePoint {
+                    label: h_ev.to_string(),
+                    latex: h_ev.to_latex(),
+                    value: h_ev.to_f64(),
+                    closed: hi_closed,
+                };
+                let (sl_x, sl_lbl) = pick_nice_sample_pair(None, Some(p1.value));
+                let (sm_x, sm_lbl) = pick_nice_sample_pair(Some(p1.value), Some(p2.value));
+                let (sr_x, sr_lbl) = pick_nice_sample_pair(Some(p2.value), None);
+                let regions = vec![
+                    NumberLineRegion {
+                        sample_label: sl_lbl,
+                        sample_x: Some(sl_x),
+                        sample_eval_label: String::new(),
+                        sign: String::new(),
+                        shaded: false,
+                    },
+                    NumberLineRegion {
+                        sample_label: sm_lbl,
+                        sample_x: Some(sm_x),
+                        sample_eval_label: String::new(),
+                        sign: String::new(),
+                        shaded: true,
+                    },
+                    NumberLineRegion {
+                        sample_label: sr_lbl,
+                        sample_x: Some(sr_x),
+                        sample_eval_label: String::new(),
+                        sign: String::new(),
+                        shaded: false,
+                    },
+                ];
+                let (d, t) = build_interval_set_notation(&var, &[p1.clone(), p2.clone()], &regions);
+                let hint = format!("Arsir selang di antara {} dan {}", p1.label, p2.label);
+                (vec![p1, p2], regions, d, t, hint)
+            }
+        }
+        (Some(lv), None) => {
+            let l_ev = ExactValue::Rational(lv);
+            let pt = NumberLinePoint {
+                label: l_ev.to_string(),
+                latex: l_ev.to_latex(),
+                value: l_ev.to_f64(),
+                closed: lo_closed,
+            };
+            let (sl_x, sl_lbl) = pick_nice_sample_pair(None, Some(pt.value));
+            let (sr_x, sr_lbl) = pick_nice_sample_pair(Some(pt.value), None);
+            let regions = vec![
+                NumberLineRegion {
+                    sample_label: sl_lbl,
+                    sample_x: Some(sl_x),
+                    sample_eval_label: String::new(),
+                    sign: String::new(),
+                    shaded: false,
+                },
+                NumberLineRegion {
+                    sample_label: sr_lbl,
+                    sample_x: Some(sr_x),
+                    sample_eval_label: String::new(),
+                    sign: String::new(),
+                    shaded: true,
+                },
+            ];
+            let (d, t) = build_interval_set_notation(&var, &[pt.clone()], &regions);
+            (vec![pt], regions, d, t, "Arsir selang ke kanan dari batas".to_string())
+        }
+        (None, Some(hv)) => {
+            let h_ev = ExactValue::Rational(hv);
+            let pt = NumberLinePoint {
+                label: h_ev.to_string(),
+                latex: h_ev.to_latex(),
+                value: h_ev.to_f64(),
+                closed: hi_closed,
+            };
+            let (sl_x, sl_lbl) = pick_nice_sample_pair(None, Some(pt.value));
+            let (sr_x, sr_lbl) = pick_nice_sample_pair(Some(pt.value), None);
+            let regions = vec![
+                NumberLineRegion {
+                    sample_label: sl_lbl,
+                    sample_x: Some(sl_x),
+                    sample_eval_label: String::new(),
+                    sign: String::new(),
+                    shaded: true,
+                },
+                NumberLineRegion {
+                    sample_label: sr_lbl,
+                    sample_x: Some(sr_x),
+                    sample_eval_label: String::new(),
+                    sign: String::new(),
+                    shaded: false,
+                },
+            ];
+            let (d, t) = build_interval_set_notation(&var, &[pt.clone()], &regions);
+            (vec![pt], regions, d, t, "Arsir selang ke kiri dari batas".to_string())
+        }
+        (None, None) => (
+            Vec::new(),
+            vec![NumberLineRegion {
+                sample_label: "0".into(),
+                sample_x: Some(0.0),
+                sample_eval_label: String::new(),
+                sign: String::new(),
+                shaded: true,
+            }],
+            format!("Semua bilangan real ({var} ∈ ℝ)"),
+            format!(r"{var} \in \mathbb{{R}}"),
+            "Semua bilangan real memenuhi pertidaksamaan".to_string(),
+        ),
+    };
+
+    steps.push(LinearStep::new(
+        LinearStepKind::Conclude,
+        "Tulis himpunan penyelesaian lalu tandai batas pada garis bilangan",
+        r"\text{Himpunan solusi}",
+        tex.clone(),
+    ));
+
+    let visual = InequalityVisualTrace {
+        variable: var.clone(),
+        kind: "chained".into(),
+        flipped,
+        orig_op_symbol: op1.to_symbol().into(),
+        final_op_symbol: if flipped {
+            op1.flip().to_symbol().into()
+        } else {
+            op1.to_symbol().into()
+        },
+        divisor_label: divisor_lbl,
+        target_hint: Some(hint),
+        points,
+        regions,
+        solution_latex: tex.clone(),
+    };
+
+    Ok(InequalitySolution {
+        variable: var,
+        display: disp,
+        latex: tex,
+        steps,
+        visual: Some(visual),
+    })
+}
+
+fn try_solve_rational_inequality(
+    lhs_ast: &Expr,
+    op: IneqOp,
+    rhs_ast: &Expr,
+    var: &str,
+    env: &BTreeMap<String, ExactValue>,
+) -> Result<Option<InequalitySolution>, MathError> {
+    let mut clean_env = env.clone();
+    clean_env.remove(var);
+
+    let (Some(lr), Some(rr)) = (
+        expr_to_rat_poly2(lhs_ast, var, &clean_env),
+        expr_to_rat_poly2(rhs_ast, var, &clean_env),
+    ) else {
+        return Ok(None);
+    };
+
+    // Only intercept genuine rational inequalities (denominator depends on `var`).
+    if lr.den.degree() == 0 && rr.den.degree() == 0 {
+        return Ok(None);
+    }
+
+    // Move RHS to LHS into a single fraction: (lr.num * rr.den - rr.num * lr.den) / (lr.den * rr.den) op 0
+    let Some(common_den) = lr.den.mul(&rr.den) else {
+        return Ok(None);
+    };
+    let same_den =
+        lr.den.c0 == rr.den.c0 && lr.den.c1 == rr.den.c1 && lr.den.c2 == rr.den.c2;
+    let (num_poly, den_poly) = if same_den {
+        (lr.num.sub(&rr.num), lr.den.clone())
+    } else {
+        let (Some(ln), Some(rn)) = (lr.num.mul(&rr.den), rr.num.mul(&lr.den)) else {
+            return Ok(None);
+        };
+        (ln.sub(&rn), common_den)
+    };
+
+    if den_poly.degree() == 0 || den_poly.is_zero() {
+        return Ok(None);
+    }
+
+    let num_tex = num_poly.to_latex(var);
+    let den_tex = den_poly.to_latex(var);
+    let frac_tex = format!(r"\frac{{{num_tex}}}{{{den_tex}}}");
+
+    let mut steps = vec![LinearStep::new(
+        LinearStepKind::Initial,
+        "Pertidaksamaan rasional awal",
+        format!("{} {} {}", lhs_ast.to_latex(), op.to_latex(), rhs_ast.to_latex()),
+        format!("{} {} {}", lhs_ast.to_latex(), op.to_latex(), rhs_ast.to_latex()),
+    )];
+
+    if !rr.num.is_zero() {
+        let rhs_moved = format!("{frac_tex} {} 0", op.to_latex());
+        steps.push(LinearStep::new(
+            LinearStepKind::MoveVariableTerm,
+            "Pindahkan ruas kanan ke kiri lalu samakan penyebutnya agar ruas kanan menjadi $0$",
+            rhs_moved.clone(),
+            rhs_moved,
+        ));
+    }
+
+    let num_roots = num_poly.real_roots_exact()?;
+    let den_roots = den_poly.real_roots_exact()?;
+
+    // Merge critical points; denominator poles ALWAYS stay open (`closed = false`) even for <= / >=!
+    #[derive(Clone)]
+    struct CritPt {
+        val: ExactValue,
+        f64_v: f64,
+        is_pole: bool,
+    }
+    let mut raw_pts: Vec<CritPt> = Vec::new();
+    for r in &num_roots {
+        raw_pts.push(CritPt {
+            val: r.clone(),
+            f64_v: r.to_f64(),
+            is_pole: false,
+        });
+    }
+    for r in &den_roots {
+        raw_pts.push(CritPt {
+            val: r.clone(),
+            f64_v: r.to_f64(),
+            is_pole: true,
+        });
+    }
+    raw_pts.sort_by(|a, b| a.f64_v.total_cmp(&b.f64_v));
+
+    let mut merged_pts: Vec<CritPt> = Vec::new();
+    for pt in raw_pts {
+        if let Some(last) = merged_pts.last_mut()
+            && (last.f64_v - pt.f64_v).abs() < 1e-9
+        {
+            last.is_pole = last.is_pole || pt.is_pole;
+            continue;
+        }
+        merged_pts.push(pt);
+    }
+
+    // Critical points & domain condition step with Show-Before-Eval sub_steps.
+    let mut crit_subs = Vec::new();
+    if num_roots.is_empty() {
+        crit_subs.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Pembilang ${num_tex} = 0$ tidak memiliki akar real"),
+            format!(r"{num_tex} = 0 \implies \emptyset"),
+            format!(r"{num_tex} = 0 \implies \emptyset"),
+        ));
+    } else {
+        let nr_tex = num_roots
+            .iter()
+            .map(|r| format!("{var} = {}", r.to_latex()))
+            .collect::<Vec<_>>()
+            .join(r",\ ");
+        crit_subs.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Pembuat nol pembilang dari ${num_tex} = 0$"),
+            nr_tex.clone(),
+            nr_tex,
+        ));
+    }
+    let dr_tex = den_roots
+        .iter()
+        .map(|r| format!(r"{var} \neq {}", r.to_latex()))
+        .collect::<Vec<_>>()
+        .join(r",\ ");
+    if !den_roots.is_empty() {
+        crit_subs.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Syarat penyebut ${den_tex} \\neq 0$ (titik kutub selalu terbuka)"),
+            dr_tex.clone(),
+            dr_tex.clone(),
+        ));
+    } else {
+        crit_subs.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Penyebut ${den_tex}$ tidak pernah bernilai $0$ di bilangan real"),
+            format!(r"{den_tex} \neq 0 \; \forall {var} \in \mathbb{{R}}"),
+            format!(r"{den_tex} \neq 0 \; \forall {var} \in \mathbb{{R}}"),
+        ));
+    }
+
+    let crit_summary = merged_pts
+        .iter()
+        .map(|p| {
+            if p.is_pole {
+                format!(r"{var} \neq {}", p.val.to_latex())
+            } else {
+                format!("{var} = {}", p.val.to_latex())
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(r",\ ");
+    let crit_latex = if crit_summary.is_empty() {
+        format!(r"{den_tex} \neq 0")
+    } else {
+        crit_summary
+    };
+    steps.push(
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Cari pembuat nol pembilang dan syarat domain penyebut (${den_tex} \\neq 0$)"),
+            crit_latex.clone(),
+            crit_latex,
+        )
+        .with_sub_steps(crit_subs),
+    );
+
+    // Build number-line points: poles are ALWAYS open (`closed = false`), numerator roots follow op.
+    let inclusive = op.holds_for_zero();
+    let nl_points: Vec<NumberLinePoint> = merged_pts
+        .iter()
+        .map(|p| NumberLinePoint {
+            label: p.val.to_string(),
+            latex: p.val.to_latex(),
+            value: p.f64_v,
+            closed: !p.is_pole && inclusive,
+        })
+        .collect();
+
+    // Test one exact rational sample in each of the (merged_pts.len() + 1) intervals.
+    let region_count = nl_points.len() + 1;
+    let mut regions: Vec<NumberLineRegion> = Vec::with_capacity(region_count);
+    let mut sign_subs: Vec<LinearStep> = Vec::with_capacity(region_count);
+    let mut sign_tags: Vec<String> = Vec::with_capacity(region_count);
+
+    for idx in 0..region_count {
+        let lo = if idx == 0 { None } else { Some(nl_points[idx - 1].value) };
+        let hi = if idx == nl_points.len() {
+            None
+        } else {
+            Some(nl_points[idx].value)
+        };
+        let (sx, slbl) = pick_nice_sample_pair(lo, hi);
+        let sx_r = f64_to_clean_rbig(sx);
+        let n_val = num_poly.eval_rbig(&sx_r);
+        let d_val = den_poly.eval_rbig(&sx_r);
+
+        let (eval_f, eval_tex, eval_plain) = if !d_val.is_zero() {
+            let q_val = &n_val / &d_val;
+            let f = ExactValue::Rational(q_val.clone()).to_f64();
+            (f, fmt_signed_eval_rbig(&q_val), fmt_signed_eval_plain(&q_val))
+        } else {
+            let f = num_poly.eval_f64(sx) / den_poly.eval_f64(sx);
+            let s = if f >= 0.0 { "+1" } else { "-1" };
+            (f, s.to_string(), s.to_string())
+        };
+
+        let sign_str = if eval_f > 0.0 { "+" } else { "-" };
+        let shaded = op.holds_for_f64(eval_f);
+        let region_name = if region_count == 1 {
+            "seluruh garis bilangan".to_string()
+        } else if idx == 0 {
+            format!("selang kiri (${var} < {}$)", nl_points[0].latex)
+        } else if idx == region_count - 1 {
+            format!("selang kanan (${var} > {}$)", nl_points[nl_points.len() - 1].latex)
+        } else {
+            format!(
+                "selang antara ${}$ dan ${}$",
+                nl_points[idx - 1].latex,
+                nl_points[idx].latex
+            )
+        };
+
+        let cmp_tex = if sign_str == "+" { "> 0" } else { "< 0" };
+        let sub_eq = format!(
+            r"{var} = {slbl} \implies \frac{{{}}}{{{}}} = {eval_tex} {cmp_tex}",
+            num_poly.eval_subst_latex(&slbl),
+            den_poly.eval_subst_latex(&slbl)
+        );
+        if sign_subs.len() < 8 {
+            sign_subs.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Uji {region_name} memakai ${var} = {slbl}$"),
+                sub_eq.clone(),
+                sub_eq,
+            ));
+        }
+
+        sign_tags.push(format!(r"\text{{({var}={slbl}): }} {sign_str}"));
+        regions.push(NumberLineRegion {
+            sample_label: slbl,
+            sample_x: Some(sx),
+            sample_eval_label: eval_plain,
+            sign: sign_str.into(),
+            shaded,
+        });
+    }
+
+    let sign_summary = sign_tags.join(r", \quad ");
+    steps.push(
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Uji satu titik pada setiap selang untuk menentukan tanda pecahan",
+            sign_summary.clone(),
+            sign_summary,
+        )
+        .with_sub_steps(sign_subs),
+    );
+
+    let (disp, tex) = build_interval_set_notation(var, &nl_points, &regions);
+    let pole_note = if den_roots.is_empty() {
+        ""
+    } else {
+        " (titik pembuat nol penyebut tetap terbuka)"
+    };
+    steps.push(LinearStep::new(
+        LinearStepKind::Conclude,
+        format!(
+            "Pilih selang yang memenuhi tanda ${} 0${pole_note}",
+            op.to_latex()
+        ),
+        r"\text{Himpunan solusi}",
+        tex.clone(),
+    ));
+
+    let visual = InequalityVisualTrace {
+        variable: var.to_string(),
+        kind: "rational".into(),
+        flipped: false,
+        orig_op_symbol: op.to_symbol().into(),
+        final_op_symbol: op.to_symbol().into(),
+        divisor_label: None,
+        target_hint: Some(target_sign_hint(op)),
+        points: nl_points,
+        regions,
+        solution_latex: tex.clone(),
+    };
+
+    Ok(Some(InequalitySolution {
+        variable: var.to_string(),
+        display: disp,
+        latex: tex,
+        steps,
+        visual: Some(visual),
+    }))
 }
 
 /// Step-by-step output wrapper for `methods.rs`.

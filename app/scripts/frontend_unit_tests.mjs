@@ -2246,8 +2246,8 @@ test("practiceSector Fase B: Remnant SVGs, orbit stability rules, shortest-angle
 // ============================================================================
 
 test("practiceSector Fase C1: Wave 2 topics, Star/Asteroid SVGs, Nebula/Tersebar remnants, 3-ring order & Star-as-center", () => {
-  // 1. All 12 topics registered with proper Wave 2 massRanks and archetypes
-  assert.equal(practiceMod.DEFAULT_GENERATOR_TOPICS.length, 12);
+  // 1. All 14 topics registered with proper Wave 2 + Wave 3 massRanks and archetypes
+  assert.equal(practiceMod.DEFAULT_GENERATOR_TOPICS.length, 14);
   assert.equal(practiceMod.getTopicArchetype("integral_dasar").visualType, "blue_giant");
   assert.equal(practiceMod.getTopicMassRank("integral_dasar"), 80);
   assert.equal(practiceMod.getTopicArchetype("matriks_det").visualType, "yellow_pulsar");
@@ -2256,6 +2256,14 @@ test("practiceSector Fase C1: Wave 2 topics, Star/Asteroid SVGs, Nebula/Tersebar
   assert.equal(practiceMod.getTopicMassRank("kombinatorika"), 50);
   assert.equal(practiceMod.getTopicArchetype("statistika_dasar").visualType, "asteroid_cluster");
   assert.equal(practiceMod.getTopicMassRank("statistika_dasar"), 10);
+  assert.equal(practiceMod.getTopicArchetype("pertidaksamaan").visualType, "gas_planet");
+  assert.equal(practiceMod.getTopicMassRank("pertidaksamaan"), 30);
+  assert.equal(practiceMod.getTopicArchetype("limit_dasar").visualType, "blue_giant");
+  assert.equal(practiceMod.getTopicMassRank("limit_dasar"), 80);
+  assert.ok(
+    practiceMod.getExactInputPlaceholder({ kind: "interval_text", value: "x <= 4" }).includes("<="),
+    "interval_text placeholder must show inequality syntax example",
+  );
 
   // 2. Wave 2 intact SVGs, remnants (Nebula / Tersebar), bursts (Supernova / Pecah Buyar), zero moons & zero heavy filters
   const wave2Types = ["blue_giant", "yellow_pulsar", "red_dwarf", "asteroid_cluster"];

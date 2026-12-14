@@ -480,7 +480,10 @@ impl BoardState {
                         ));
                     }
                 },
-                EquationOutcome::Quadratic { roots, .. } if !roots.is_empty() => {
+                EquationOutcome::Quadratic { roots, .. }
+                | EquationOutcome::Polynomial { roots, .. }
+                    if !roots.is_empty() =>
+                {
                     (roots[0].to_string(), None)
                 }
                 other => {
@@ -663,9 +666,10 @@ impl BoardState {
                             EquationOutcome::Linear { trace }.display_summary(),
                         )),
                     },
-                    Ok(EquationOutcome::Quadratic { roots, .. }) if roots.len() == 1 => {
-                        Ok(roots[0].clone())
-                    }
+                    Ok(
+                        EquationOutcome::Quadratic { roots, .. }
+                        | EquationOutcome::Polynomial { roots, .. },
+                    ) if roots.len() == 1 => Ok(roots[0].clone()),
                     Ok(other) => Err(MathError::InvalidStepInput(other.display_summary())),
                     Err(err) => Err(err),
                 }

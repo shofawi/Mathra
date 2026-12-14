@@ -289,6 +289,8 @@ export const DEFAULT_GENERATOR_TOPICS: GeneratorTopicInfo[] = [
   { topic_id: "integral_dasar", title: "Integral Dasar", level: "sma" },
   { topic_id: "matriks_det", title: "Determinan Matriks", level: "sma" },
   { topic_id: "kombinatorika", title: "Kombinatorika & Faktorial", level: "sma" },
+  { topic_id: "pertidaksamaan", title: "Pertidaksamaan & Selang", level: "sma" },
+  { topic_id: "limit_dasar", title: "Limit Fungsi Dasar", level: "sma" },
   { topic_id: "biner_bitwise", title: "Konversi Biner & Bitwise", level: "kuliah" },
 ];
 
@@ -306,6 +308,8 @@ const SHORT_TITLES: Record<string, string> = {
   integral_dasar: "Integral",
   matriks_det: "Matriks Det",
   kombinatorika: "Kombinatorika",
+  pertidaksamaan: "Pertidaksamaan",
+  limit_dasar: "Limit Dasar",
   biner_bitwise: "Biner & Bitwise",
 };
 
@@ -418,6 +422,24 @@ const ARCHETYPE_BY_TOPIC: Record<string, CosmicArchetypeStyle> = {
     glow: "rgba(148, 163, 184, 0.34)",
     ringColor: "#cbd5e1",
   },
+  pertidaksamaan: {
+    visualType: "gas_planet",
+    variantLabel: "Planet Gas",
+    massRank: 30,
+    primary: "#f472b6",
+    secondary: "#9d174d",
+    glow: "rgba(244, 114, 182, 0.42)",
+    ringColor: "#fbcfe8",
+  },
+  limit_dasar: {
+    visualType: "blue_giant",
+    variantLabel: "Bintang Raksasa Biru",
+    massRank: 80,
+    primary: "#38bdf8",
+    secondary: "#0284c7",
+    glow: "rgba(56, 189, 248, 0.5)",
+    ringColor: "#bae6fd",
+  },
 };
 
 // Urutan cincin semantik: 1 = Dalam (Bintang), 2 = Tengah (Planet), 3 = Luar (Gugus Asteroid).
@@ -478,6 +500,8 @@ export function getExactInputPlaceholder(canonical: CanonicalAnswer): string {
       if (base === 8) return "Contoh: 0o52";
       return "Contoh: 42";
     }
+    case "interval_text":
+      return "Contoh: x <= 4 atau -2 < x <= 5";
   }
 }
 
