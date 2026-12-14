@@ -5488,9 +5488,9 @@ fn eval_limit_at_infinity_with_steps(
             steps.push(LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: format!(
-                    "Uji nilai untuk {var} sangat besar (hingga {}) — nilai stabil mendekati {}",
-                    if sign > 0 { "+10⁷" } else { "-10⁷" },
-                    val
+                    "Uji nilai untuk ${var}$ sangat besar (hingga ${}$): nilai stabil mendekati ${}$",
+                    if sign > 0 { "+10^7" } else { "-10^7" },
+                    val.to_latex()
                 ),
                 left_latex: format!(
                     r"f({}) \approx {}",
@@ -5584,28 +5584,58 @@ fn eval_limit_with_steps(
             if !is_zero_over_zero {
                 break;
             }
-            let prev_num_tex = num.to_latex();
-            let prev_den_tex = den.to_latex();
-            num = differentiate_expr(&num, var)?;
-            den = differentiate_expr(&den, var)?;
+            let prev_num_expr = num.clone();
+            let prev_den_expr = den.clone();
+            let prev_num_tex = prev_num_expr.to_latex();
+            let prev_den_tex = prev_den_expr.to_latex();
+            num = differentiate_expr(&prev_num_expr, var)?;
+            den = differentiate_expr(&prev_den_expr, var)?;
             let next_lim_tex = format!(
                 r"\lim_{{{var} \to {}}} \frac{{{}}}{{{}}}",
                 target_val.to_latex(),
                 num.to_latex(),
                 den.to_latex()
             );
-            steps.push(LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: format!(
-                    "Bentuk tak tentu 0/0 → terapkan Aturan L'Hôpital ke-{order} (turunkan pembilang & penyebut)"
+            let sub_val_expr = Expr::Literal(target_val.clone());
+            let raw_num_sub = substitute_unevaluated(&prev_num_expr, var, &sub_val_expr).to_latex();
+            let raw_den_sub = substitute_unevaluated(&prev_den_expr, var, &sub_val_expr).to_latex();
+            let lhopital_subs = vec![
+                LinearStep::new(
+                    LinearStepKind::Initial,
+                    format!(
+                        "Bukti bentuk tak tentu saat ${var} = {}$: pembilang dan penyebut sama-sama bernilai $0$",
+                        target_val.to_latex()
+                    ),
+                    format!(r"\frac{{{raw_num_sub}}}{{{raw_den_sub}}} = \frac{{0}}{{0}}"),
+                    format!(r"\frac{{{raw_num_sub}}}{{{raw_den_sub}}} = \frac{{0}}{{0}}"),
                 ),
-                left_latex: format!(
-                    r"\lim_{{{var} \to {}}} \frac{{{prev_num_tex}}}{{{prev_den_tex}}}",
-                    target_val.to_latex()
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Turunkan pembilang terhadap ${var}$"),
+                    format!(r"\frac{{d}}{{d{var}}}\left({prev_num_tex}\right) = {}", num.to_latex()),
+                    format!(r"\frac{{d}}{{d{var}}}\left({prev_num_tex}\right) = {}", num.to_latex()),
                 ),
-                right_latex: next_lim_tex.clone(),
-                sub_steps: Vec::new(),
-            });
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Turunkan penyebut terhadap ${var}$"),
+                    format!(r"\frac{{d}}{{d{var}}}\left({prev_den_tex}\right) = {}", den.to_latex()),
+                    format!(r"\frac{{d}}{{d{var}}}\left({prev_den_tex}\right) = {}", den.to_latex()),
+                ),
+            ];
+            steps.push(
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!(
+                        "Bentuk tak tentu $\\frac{{0}}{{0}}$, terapkan Aturan L'Hôpital ke-${order}$ (turunkan pembilang dan penyebut)"
+                    ),
+                    format!(
+                        r"\lim_{{{var} \to {}}} \frac{{{prev_num_tex}}}{{{prev_den_tex}}}",
+                        target_val.to_latex()
+                    ),
+                    next_lim_tex.clone(),
+                )
+                .with_sub_steps(lhopital_subs),
+            );
 
             if let (Ok(nv), Ok(dv)) = (num.eval(&sub_env), den.eval(&sub_env))
                 && !dv.is_zero()
@@ -6538,5 +6568,51 @@ mod tests {
             "expected domain cancellation note x - 2 != 0: {:?}",
             steps[1].sub_steps
         );
+    }
+
+    #[test]
+    fn wave2_limit_lhopital_attaches_zero_over_zero_and_derivative_sub_steps() {
+        let env = BTreeMap::new();
+        let out = generate_limit_steps(r"\lim_{x \to 2} \frac{x^2 - 4}{x - 2}", &env).unwrap();
+        let (summary_latex, steps) = match out {
+            MethodStepsOutput::IntegralVisual {
+                summary_latex,
+                steps,
+                ..
+            }
+            | MethodStepsOutput::StepsList {
+                summary_latex,
+                steps,
+                ..
+            } => (summary_latex, steps),
+            other => panic!("unexpected limit output: {other:?}"),
+        };
+        assert_eq!(summary_latex, "4");
+        let lhop_step = steps
+            .iter()
+            .find(|s| s.description.contains("L'Hôpital"))
+            .expect("expected L'Hôpital step");
+        assert!(
+            lhop_step.description.contains(r"$\frac{0}{0}$"),
+            "L'Hôpital description must wrap 0/0 in inline math: {}",
+            lhop_step.description
+        );
+        assert_eq!(lhop_step.sub_steps.len(), 3);
+        assert!(
+            lhop_step.sub_steps[0].left_latex.contains(r"= \frac{0}{0}"),
+            "first sub_step must prove 0/0 via substitution: {:?}",
+            lhop_step.sub_steps[0]
+        );
+        assert!(
+            lhop_step.sub_steps[1].left_latex.contains("= 2x"),
+            "second sub_step must show numerator derivative = 2x: {:?}",
+            lhop_step.sub_steps[1]
+        );
+        assert!(
+            lhop_step.sub_steps[2].left_latex.contains("= 1"),
+            "third sub_step must show denominator derivative = 1: {:?}",
+            lhop_step.sub_steps[2]
+        );
+        assert!(lhop_step.sub_steps.iter().all(|sub| sub.sub_steps.is_empty()));
     }
 }

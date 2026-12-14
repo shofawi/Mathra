@@ -2616,47 +2616,213 @@ fn generate_quadratic_factor_steps(
         format!("{lead}{}{}", fmt_factor(r1), fmt_factor(r2))
     };
 
+    let fmt_val_paren = |v: &ExactValue| -> String {
+        let t = v.to_latex();
+        if v.is_negative() || t.contains(r"\frac") {
+            format!(r"\left({t}\right)")
+        } else {
+            t
+        }
+    };
+    let fmt_int_lin_term = |coeff: &IBig, v: &str, is_first: bool| -> String {
+        if coeff.is_zero() {
+            return String::new();
+        }
+        let neg = *coeff < IBig::ZERO;
+        let abs_c = coeff.unsigned_abs();
+        let mag = if abs_c.is_one() {
+            v.to_string()
+        } else {
+            format!("{abs_c}{v}")
+        };
+        if is_first {
+            if neg { format!("-{mag}") } else { mag }
+        } else if neg {
+            format!(" - {mag}")
+        } else {
+            format!(" + {mag}")
+        }
+    };
+    let fmt_int_const_term = |val: &IBig| -> String {
+        if val.is_zero() {
+            String::new()
+        } else if *val < IBig::ZERO {
+            format!(" - {}", val.unsigned_abs())
+        } else {
+            format!(" + {val}")
+        }
+    };
+    let fmt_int_binom = |m: &IBig, k: &IBig, v: &str| -> String {
+        format!(
+            r"\left({}{}\right)",
+            fmt_int_lin_term(m, v, true),
+            fmt_int_const_term(k)
+        )
+    };
+
+    let mut pq_subs = Vec::new();
+    if a != ExactValue::one() {
+        pq_subs.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Hitung hasil kali $a \\cdot c$",
+            format!(r"a \cdot c = {} \cdot {} = {}", fmt_val_paren(&a), fmt_val_paren(&c), ac.to_latex()),
+            format!(r"a \cdot c = {} \cdot {} = {}", fmt_val_paren(&a), fmt_val_paren(&c), ac.to_latex()),
+        ));
+    }
+    pq_subs.push(LinearStep::new(
+        LinearStepKind::CombineLikeTerms,
+        "Periksa jumlah $p + q$ cocok dengan $b$",
+        format!("{} + {} = {}", p_val.to_latex(), fmt_val_paren(&q_val), b.to_latex()),
+        format!("{} + {} = {}", p_val.to_latex(), fmt_val_paren(&q_val), b.to_latex()),
+    ));
+    pq_subs.push(LinearStep::new(
+        LinearStepKind::CombineLikeTerms,
+        "Periksa hasil kali $p \\cdot q$ cocok dengan $ac$",
+        format!(r"{} \cdot {} = {}", fmt_val_paren(&p_val), fmt_val_paren(&q_val), ac.to_latex()),
+        format!(r"{} \cdot {} = {}", fmt_val_paren(&p_val), fmt_val_paren(&q_val), ac.to_latex()),
+    ));
+
+    // When `a != 1` and coefficients are integers, show middle-term splitting & grouping in `Dari mana?`.
+    let mut factor_subs = Vec::new();
+    if a != ExactValue::one()
+        && let (
+            ExactValue::Rational(ra),
+            ExactValue::Rational(rp),
+            ExactValue::Rational(rq),
+            ExactValue::Rational(rc),
+        ) = (&a, &p_val, &q_val, &c)
+        && ra.denominator().is_one()
+        && rp.denominator().is_one()
+        && rq.denominator().is_one()
+        && rc.denominator().is_one()
+    {
+        let ia = ra.numerator().clone();
+        let ip = rp.numerator().clone();
+        let iq = rq.numerator().clone();
+        let ic = rc.numerator().clone();
+        if !ip.is_zero() && !iq.is_zero() {
+            let g1 = ia.clone().unsigned_abs().gcd(ip.clone().unsigned_abs());
+            let s1 = if ia < IBig::ZERO {
+                -IBig::from(g1)
+            } else {
+                IBig::from(g1)
+            };
+            let m = &ia / &s1;
+            let k = &ip / &s1;
+            if !m.is_zero() && (&iq % &m).is_zero() {
+                let s2 = &iq / &m;
+                let lead_x2 = if ia == IBig::ONE {
+                    format!("{variable}^2")
+                } else if ia == -IBig::ONE {
+                    format!("-{variable}^2")
+                } else {
+                    format!("{ia}{variable}^2")
+                };
+                let split_lhs = format!(
+                    "{lead_x2}{}{}{}",
+                    fmt_int_lin_term(&ip, &variable, false),
+                    fmt_int_lin_term(&iq, &variable, false),
+                    fmt_int_const_term(&ic),
+                );
+                let inner_binom = fmt_int_binom(&m, &k, &variable);
+                let s1x = fmt_int_lin_term(&s1, &variable, true);
+                let s2_signed = if s2 < IBig::ZERO {
+                    format!(" - {}", s2.clone().unsigned_abs())
+                } else {
+                    format!(" + {s2}")
+                };
+                let grouped_lhs = format!("{s1x}{inner_binom}{s2_signed}{inner_binom}");
+                let combined_lhs = format!(
+                    "{}{}",
+                    fmt_int_binom(&s1, &s2, &variable),
+                    inner_binom
+                );
+                factor_subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Pecah suku tengah ${}{variable}$ menjadi $p{variable} + q{variable}$", b.to_latex()),
+                    split_lhs,
+                    "0",
+                ));
+                factor_subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Kelompokkan dua pasang suku lalu tarik faktor persekutuannya",
+                    grouped_lhs,
+                    "0",
+                ));
+                factor_subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Gabungkan faktor luar dengan faktor persekutuan yang sama",
+                    combined_lhs,
+                    "0",
+                ));
+            }
+        }
+    }
+
+    let mut root_subs = Vec::new();
+    if r1 == r2 {
+        root_subs.push(LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            "Selesaikan faktor linear sama dengan nol",
+            format!("{} = 0 \\implies {variable} = {}", fmt_factor(r1), r1.to_latex()),
+            format!("{} = 0 \\implies {variable} = {}", fmt_factor(r1), r1.to_latex()),
+        ));
+    } else {
+        root_subs.push(LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            format!("Faktor pertama menghasilkan ${variable}_1$"),
+            format!("{} = 0 \\implies {variable}_1 = {}", fmt_factor(r1), r1.to_latex()),
+            format!("{} = 0 \\implies {variable}_1 = {}", fmt_factor(r1), r1.to_latex()),
+        ));
+        root_subs.push(LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            format!("Faktor kedua menghasilkan ${variable}_2$"),
+            format!("{} = 0 \\implies {variable}_2 = {}", fmt_factor(r2), r2.to_latex()),
+            format!("{} = 0 \\implies {variable}_2 = {}", fmt_factor(r2), r2.to_latex()),
+        ));
+    }
+
     let steps = vec![
         LinearStep {
             kind: LinearStepKind::Initial,
-            description: "Bentuk standar persamaan kuadrat ax² + bx + c = 0".into(),
+            description: format!("Susun ke bentuk standar $a{variable}^2 + b{variable} + c = 0$"),
             left_latex: standard_lhs.clone(),
             right_latex: "0".into(),
             sub_steps: Vec::new(),
         },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: format!(
-                "Cari pasangan p, q dengan p + q = {} dan p × q = {}",
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!(
+                "Cari pasangan $p, q$ dengan $p + q = {}$ dan $p \\cdot q = {}$",
                 b.to_latex(),
                 ac.to_latex()
             ),
-            left_latex: format!("p = {},\\ q = {}", p_val.to_latex(), q_val.to_latex()),
-            right_latex: format!("p = {},\\ q = {}", p_val.to_latex(), q_val.to_latex()),
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: "Faktorkan ke bentuk perkalian faktor linear".into(),
-            left_latex: factored.clone(),
-            right_latex: "0".into(),
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::Conclude,
-            description: "Setarakan tiap faktor dengan nol untuk memperoleh akar".into(),
-            left_latex: if r1 == r2 {
+            format!("p = {},\\ q = {}", p_val.to_latex(), q_val.to_latex()),
+            format!("p = {},\\ q = {}", p_val.to_latex(), q_val.to_latex()),
+        )
+        .with_sub_steps(pq_subs),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Faktorkan ke bentuk perkalian faktor linear",
+            factored.clone(),
+            "0",
+        )
+        .with_sub_steps(factor_subs),
+        LinearStep::new(
+            LinearStepKind::Conclude,
+            "Setarakan tiap faktor dengan $0$ untuk memperoleh akar",
+            if r1 == r2 {
                 variable.clone()
             } else {
                 format!("{variable}_1,\\ {variable}_2")
             },
-            right_latex: if r1 == r2 {
+            if r1 == r2 {
                 r1.to_latex()
             } else {
                 format!("{},\\ {}", r1.to_latex(), r2.to_latex())
             },
-            sub_steps: Vec::new(),
-        },
+        )
+        .with_sub_steps(root_subs),
     ];
 
     let visual = AlgebraVisualTrace::QuadraticFactor {
@@ -2893,31 +3059,112 @@ fn generate_quadratic_complete_square_steps(
         }
     };
 
-    let mut steps = vec![
-        LinearStep {
-            kind: LinearStepKind::Initial,
-            description: "Bagi kedua ruas dengan a dan pindahkan konstanta ke kanan".into(),
-            left_latex: init_lhs_latex.clone(),
-            right_latex: neg_c_over_a.to_latex(),
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::MoveConstantTerm,
-            description: format!(
-                "Tambahkan (b / 2a)² = {} pada kedua ruas",
+    let fmt_cs_paren = |v: &ExactValue| -> String {
+        let t = v.to_latex();
+        if v.is_negative() || t.contains(r"\frac") {
+            format!(r"\left({t}\right)")
+        } else {
+            t
+        }
+    };
+    let mut init_subs = Vec::new();
+    if a != ExactValue::one() {
+        init_subs.push(LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            format!("Bagi koefisien ${variable}$ dan konstanta dengan $a = {}$", a.to_latex()),
+            format!(
+                r"\frac{{b}}{{a}} = \frac{{{}}}{{{}}} = {},\; -\frac{{c}}{{a}} = \frac{{{}}}{{{}}} = {}",
+                b.to_latex(),
+                a.to_latex(),
+                b_over_a.to_latex(),
+                c.checked_neg().to_latex(),
+                a.to_latex(),
+                neg_c_over_a.to_latex(),
+            ),
+            format!(
+                r"\frac{{b}}{{a}} = \frac{{{}}}{{{}}} = {},\; -\frac{{c}}{{a}} = \frac{{{}}}{{{}}} = {}",
+                b.to_latex(),
+                a.to_latex(),
+                b_over_a.to_latex(),
+                c.checked_neg().to_latex(),
+                a.to_latex(),
+                neg_c_over_a.to_latex(),
+            ),
+        ));
+    }
+
+    let complete_subs = vec![
+        LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            format!("Ambil setengah dari koefisien ${variable}$ ($\\frac{{b}}{{2a}}$)"),
+            format!(
+                r"\frac{{b}}{{2a}} = \frac{{1}}{{2}} \cdot {} = {}",
+                fmt_cs_paren(&b_over_a),
+                half_p.to_latex()
+            ),
+            format!(
+                r"\frac{{b}}{{2a}} = \frac{{1}}{{2}} \cdot {} = {}",
+                fmt_cs_paren(&b_over_a),
+                half_p.to_latex()
+            ),
+        ),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Kuadratkan hasilnya untuk membentuk kuadrat sempurna",
+            format!(
+                r"\left(\frac{{b}}{{2a}}\right)^2 = {}^2 = {}",
+                fmt_cs_paren(&half_p),
                 half_p_sq.to_latex()
             ),
-            left_latex: binom.clone(),
-            right_latex: rhs_sq.to_latex(),
-            sub_steps: Vec::new(),
-        },
+            format!(
+                r"\left(\frac{{b}}{{2a}}\right)^2 = {}^2 = {}",
+                fmt_cs_paren(&half_p),
+                half_p_sq.to_latex()
+            ),
+        ),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Jumlahkan ke ruas kanan secara eksak",
+            format!(
+                "{} + {} = {}",
+                neg_c_over_a.to_latex(),
+                half_p_sq.to_latex(),
+                rhs_sq.to_latex()
+            ),
+            format!(
+                "{} + {} = {}",
+                neg_c_over_a.to_latex(),
+                half_p_sq.to_latex(),
+                rhs_sq.to_latex()
+            ),
+        ),
+    ];
+
+    let mut steps = vec![
+        LinearStep::new(
+            LinearStepKind::Initial,
+            "Bagi kedua ruas dengan $a$ dan pindahkan konstanta ke ruas kanan",
+            init_lhs_latex.clone(),
+            neg_c_over_a.to_latex(),
+        )
+        .with_sub_steps(init_subs),
+        LinearStep::new(
+            LinearStepKind::MoveConstantTerm,
+            format!(
+                "Tambahkan $\\left(\\frac{{b}}{{2a}}\\right)^2 = {}$ ke kedua ruas",
+                half_p_sq.to_latex()
+            ),
+            binom.clone(),
+            rhs_sq.to_latex(),
+        )
+        .with_sub_steps(complete_subs),
     ];
 
     let no_real_roots = rhs_sq.is_negative();
     let sqrt_rhs_latex = if no_real_roots {
         steps.push(LinearStep {
             kind: LinearStepKind::Conclude,
-            description: "Ruas kanan negatif: kuadrat bilangan real tidak mungkin negatif".into(),
+            description: "Ruas kanan negatif sehingga tidak ada akar real".into(),
             left_latex: variable.clone(),
             right_latex: r"\emptyset".into(),
             sub_steps: Vec::new(),
@@ -2939,21 +3186,55 @@ fn generate_quadratic_complete_square_steps(
             right_latex: format!(r"\pm {sqrt_tex}"),
             sub_steps: Vec::new(),
         });
-        steps.push(LinearStep {
-            kind: LinearStepKind::Conclude,
-            description: "Selesaikan untuk memperoleh akar eksak".into(),
-            left_latex: if roots.len() == 1 {
-                variable.clone()
-            } else {
-                format!("{variable}_1,\\ {variable}_2")
-            },
-            right_latex: roots
-                .iter()
-                .map(ExactValue::to_latex)
-                .collect::<Vec<_>>()
-                .join(r",\ "),
-            sub_steps: Vec::new(),
-        });
+        let neg_half_p = half_p.checked_neg();
+        let mut finish_subs = Vec::new();
+        if roots.len() == 2 && !half_p.is_zero() {
+            finish_subs.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Pindahkan konstanta ke kanan untuk mencari ${variable}_1$"),
+                format!(
+                    "{variable}_1 = {} - {sqrt_tex} = {}",
+                    neg_half_p.to_latex(),
+                    roots[0].to_latex()
+                ),
+                format!(
+                    "{variable}_1 = {} - {sqrt_tex} = {}",
+                    neg_half_p.to_latex(),
+                    roots[0].to_latex()
+                ),
+            ));
+            finish_subs.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Cabang tambah untuk mencari ${variable}_2$"),
+                format!(
+                    "{variable}_2 = {} + {sqrt_tex} = {}",
+                    neg_half_p.to_latex(),
+                    roots[1].to_latex()
+                ),
+                format!(
+                    "{variable}_2 = {} + {sqrt_tex} = {}",
+                    neg_half_p.to_latex(),
+                    roots[1].to_latex()
+                ),
+            ));
+        }
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                "Selesaikan untuk memperoleh akar eksak",
+                if roots.len() == 1 {
+                    variable.clone()
+                } else {
+                    format!("{variable}_1,\\ {variable}_2")
+                },
+                roots
+                    .iter()
+                    .map(ExactValue::to_latex)
+                    .collect::<Vec<_>>()
+                    .join(r",\ "),
+            )
+            .with_sub_steps(finish_subs),
+        );
         Some(sqrt_tex)
     };
 
@@ -3776,7 +4057,7 @@ fn generate_kabataku_steps(
                 description: best.desc,
                 left_latex: prev_latex,
                 right_latex: next_latex.clone(),
-                sub_steps: Vec::new(),
+                sub_steps: best.sub_steps,
             });
             frames.push(KabatakuFrame {
                 step_idx,
@@ -3847,6 +4128,239 @@ struct KabatakuCandidate {
     focus_before_latex: String,
     focus_after_latex: String,
     replacement: Expr,
+    sub_steps: Vec<LinearStep>,
+}
+
+fn fmt_raw_frac_latex(num: &IBig, den: &dashu::integer::UBig) -> String {
+    if den.is_one() {
+        return num.to_string();
+    }
+    if *num < IBig::ZERO {
+        format!(r"-\frac{{{}}}{{{den}}}", num.unsigned_abs())
+    } else {
+        format!(r"\frac{{{num}}}{{{den}}}")
+    }
+}
+
+fn fmt_signed_frac_paren(r: &RBig) -> String {
+    let tex = ExactValue::Rational(r.clone()).to_latex();
+    if *r < RBig::ZERO {
+        format!(r"\left({tex}\right)")
+    } else {
+        tex
+    }
+}
+
+/// Builds 1-level flat `Dari mana?` sub-steps when a KABATAKU binary step simplifies an integer
+/// fraction (`18/24 -> 3/4`) or performs `+`, `-`, `*`, `/` where at least one operand is a
+/// non-integer rational fraction. Returns `(is_single_frac_simplify, sub_steps)`.
+fn build_kabataku_fraction_sub_steps(
+    op: BinaryOp,
+    lv: &ExactValue,
+    rv: &ExactValue,
+    result: &ExactValue,
+) -> (bool, Vec<LinearStep>) {
+    let (ExactValue::Rational(r1), ExactValue::Rational(r2), ExactValue::Rational(res_r)) =
+        (lv, rv, result)
+    else {
+        return (false, Vec::new());
+    };
+
+    // Guard digit sizes so giant rationals never bloat `Dari mana?`.
+    let small_enough = |r: &RBig| -> bool {
+        r.numerator().unsigned_abs().to_string().len() <= 12
+            && r.denominator().to_string().len() <= 12
+    };
+    if !small_enough(r1) || !small_enough(r2) || !small_enough(res_r) {
+        return (false, Vec::new());
+    }
+
+    let d1 = r1.denominator();
+    let d2 = r2.denominator();
+    let res_tex = result.to_latex();
+
+    // Case 1: Single fraction simplification (e.g. `18 / 24 -> 3/4`).
+    if matches!(op, BinaryOp::Div)
+        && d1.is_one()
+        && d2.is_one()
+        && !res_r.denominator().is_one()
+    {
+        let n_abs = r1.numerator().unsigned_abs();
+        let d_abs = r2.numerator().unsigned_abs();
+        let g = n_abs.clone().gcd(&d_abs);
+        if g > dashu::integer::UBig::ONE {
+            let neg = (*r1.numerator() < IBig::ZERO) ^ (*r2.numerator() < IBig::ZERO);
+            let sign_prefix = if neg { "-" } else { "" };
+            let subs = vec![
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Cari pembagi terbesar (FPB) pembilang dan penyebut",
+                    format!(r"\operatorname{{FPB}}({n_abs}, {d_abs}) = {g}"),
+                    format!(r"\operatorname{{FPB}}({n_abs}, {d_abs}) = {g}"),
+                ),
+                LinearStep::new(
+                    LinearStepKind::DivideByCoefficient,
+                    format!("Bagi pembilang dan penyebut dengan ${g}$"),
+                    format!(r"{sign_prefix}\frac{{{n_abs} \div {g}}}{{{d_abs} \div {g}}} = {res_tex}"),
+                    format!(r"{sign_prefix}\frac{{{n_abs} \div {g}}}{{{d_abs} \div {g}}} = {res_tex}"),
+                ),
+            ];
+            return (true, subs);
+        }
+        return (false, Vec::new());
+    }
+
+    // Plain integer arithmetic stays flat without `sub_steps`.
+    if d1.is_one() && d2.is_one() {
+        return (false, Vec::new());
+    }
+
+    let n1 = r1.numerator();
+    let n2 = r2.numerator();
+    let f1_tex = lv.to_latex();
+    let f2_tex = rv.to_latex();
+
+    match op {
+        BinaryOp::Add | BinaryOp::Sub => {
+            let g_d = d1.clone().gcd(d2);
+            let lcm = (d1 / &g_d) * d2;
+            let m1 = &lcm / d1;
+            let m2 = &lcm / d2;
+            let sn1 = n1 * IBig::from(m1.clone());
+            let sn2 = n2 * IBig::from(m2.clone());
+            let raw_num = if matches!(op, BinaryOp::Add) {
+                &sn1 + &sn2
+            } else {
+                &sn1 - &sn2
+            };
+
+            let mut subs = Vec::with_capacity(4);
+            if d1 != d2 {
+                subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Samakan penyebut memakai KPK",
+                    format!(r"\operatorname{{KPK}}({d1}, {d2}) = {lcm}"),
+                    format!(r"\operatorname{{KPK}}({d1}, {d2}) = {lcm}"),
+                ));
+                let mut conv_parts = Vec::new();
+                if !m1.is_one() {
+                    conv_parts.push(format!("{f1_tex} = {}", fmt_raw_frac_latex(&sn1, &lcm)));
+                }
+                if !m2.is_one() {
+                    conv_parts.push(format!("{f2_tex} = {}", fmt_raw_frac_latex(&sn2, &lcm)));
+                }
+                if !conv_parts.is_empty() {
+                    let conv_tex = conv_parts.join(r",\; ");
+                    subs.push(LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!("Ubah pecahan ke penyebut ${lcm}$"),
+                        conv_tex.clone(),
+                        conv_tex,
+                    ));
+                }
+            }
+
+            let op_sym = if matches!(op, BinaryOp::Add) { "+" } else { "-" };
+            let op_verb = if matches!(op, BinaryOp::Add) {
+                "Jumlahkan"
+            } else {
+                "Kurangkan"
+            };
+            let s1_tex = fmt_raw_frac_latex(&sn1, &lcm);
+            let s2_tex = if sn2 < IBig::ZERO {
+                format!(r"\left({}\right)", fmt_raw_frac_latex(&sn2, &lcm))
+            } else {
+                fmt_raw_frac_latex(&sn2, &lcm)
+            };
+            let raw_tex = fmt_raw_frac_latex(&raw_num, &lcm);
+            subs.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("{op_verb} pembilang pada penyebut ${lcm}$"),
+                format!("{s1_tex} {op_sym} {s2_tex} = {raw_tex}"),
+                format!("{s1_tex} {op_sym} {s2_tex} = {raw_tex}"),
+            ));
+
+            if !raw_num.is_zero() {
+                let raw_is_neg = raw_num < IBig::ZERO;
+                let raw_abs = raw_num.unsigned_abs();
+                let g_red = raw_abs.clone().gcd(&lcm);
+                if g_red > dashu::integer::UBig::ONE {
+                    let sign_prefix = if raw_is_neg { "-" } else { "" };
+                    subs.push(LinearStep::new(
+                        LinearStepKind::DivideByCoefficient,
+                        format!("Sederhanakan dengan $\\operatorname{{FPB}}({raw_abs}, {lcm}) = {g_red}$"),
+                        format!(r"{sign_prefix}\frac{{{raw_abs} \div {g_red}}}{{{lcm} \div {g_red}}} = {res_tex}"),
+                        format!(r"{sign_prefix}\frac{{{raw_abs} \div {g_red}}}{{{lcm} \div {g_red}}} = {res_tex}"),
+                    ));
+                }
+            } else if !lcm.is_one() {
+                subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Pembilang bernilai $0$, sehingga hasilnya $0$",
+                    format!(r"\frac{{0}}{{{lcm}}} = 0"),
+                    format!(r"\frac{{0}}{{{lcm}}} = 0"),
+                ));
+            }
+            (false, subs)
+        }
+        BinaryOp::Mul | BinaryOp::Div => {
+            let mut subs = Vec::with_capacity(3);
+            let (eff_n2, eff_d2) = if matches!(op, BinaryOp::Div) {
+                if n2.is_zero() {
+                    return (false, Vec::new());
+                }
+                let recip_num = if *n2 < IBig::ZERO {
+                    -IBig::from(d2.clone())
+                } else {
+                    IBig::from(d2.clone())
+                };
+                let recip_den = n2.unsigned_abs();
+                let recip_r = RBig::from_parts(recip_num.clone(), recip_den.clone());
+                let recip_tex = fmt_signed_frac_paren(&recip_r);
+                subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Balik pecahan pembagi lalu ubah pembagian menjadi perkalian",
+                    format!(r"{f1_tex} \div {} = {f1_tex} \cdot {recip_tex}", fmt_signed_frac_paren(r2)),
+                    format!(r"{f1_tex} \div {} = {f1_tex} \cdot {recip_tex}", fmt_signed_frac_paren(r2)),
+                ));
+                (recip_num, recip_den)
+            } else {
+                (n2.clone(), d2.clone())
+            };
+
+            let raw_num = n1 * &eff_n2;
+            let raw_den = d1 * &eff_d2;
+            let n2_mul = if eff_n2 < IBig::ZERO {
+                format!(r"\left({eff_n2}\right)")
+            } else {
+                eff_n2.to_string()
+            };
+            let raw_tex = fmt_raw_frac_latex(&raw_num, &raw_den);
+            subs.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Kalikan pembilang dengan pembilang dan penyebut dengan penyebut",
+                format!(r"\frac{{{n1} \cdot {n2_mul}}}{{{d1} \cdot {eff_d2}}} = {raw_tex}"),
+                format!(r"\frac{{{n1} \cdot {n2_mul}}}{{{d1} \cdot {eff_d2}}} = {raw_tex}"),
+            ));
+
+            if !raw_num.is_zero() {
+                let raw_is_neg = raw_num < IBig::ZERO;
+                let raw_abs = raw_num.unsigned_abs();
+                let g_red = raw_abs.clone().gcd(&raw_den);
+                if g_red > dashu::integer::UBig::ONE {
+                    let sign_prefix = if raw_is_neg { "-" } else { "" };
+                    subs.push(LinearStep::new(
+                        LinearStepKind::DivideByCoefficient,
+                        format!("Sederhanakan dengan $\\operatorname{{FPB}}({raw_abs}, {raw_den}) = {g_red}$"),
+                        format!(r"{sign_prefix}\frac{{{raw_abs} \div {g_red}}}{{{raw_den} \div {g_red}}} = {res_tex}"),
+                        format!(r"{sign_prefix}\frac{{{raw_abs} \div {g_red}}}{{{raw_den} \div {g_red}}} = {res_tex}"),
+                    ));
+                }
+            }
+            (false, subs)
+        }
+        BinaryOp::Pow => (false, Vec::new()),
+    }
 }
 
 /// Returns `true` if `e` is already an atomic literal, signed literal (e.g. `-3`), or
@@ -3894,6 +4408,7 @@ fn collect_kabataku_candidates(
                 focus_before_latex: expr.to_latex(),
                 focus_after_latex: after,
                 replacement: Expr::Literal(v),
+                sub_steps: Vec::new(),
             });
             Ok(())
         }
@@ -3911,6 +4426,7 @@ fn collect_kabataku_candidates(
                         focus_before_latex: expr.to_latex(),
                         focus_after_latex: after,
                         replacement: Expr::Literal(v),
+                        sub_steps: Vec::new(),
                     });
                 }
                 Ok(())
@@ -3944,6 +4460,7 @@ fn collect_kabataku_candidates(
                     focus_before_latex: expr.to_latex(),
                     focus_after_latex: after,
                     replacement: Expr::Literal(exact_val),
+                    sub_steps: Vec::new(),
                 });
                 return Ok(());
             }
@@ -3960,6 +4477,7 @@ fn collect_kabataku_candidates(
                     focus_before_latex: expr.to_latex(),
                     focus_after_latex: after,
                     replacement: Expr::Literal(v),
+                    sub_steps: Vec::new(),
                 });
                 Ok(())
             } else {
@@ -3998,17 +4516,25 @@ fn collect_kabataku_candidates(
             let eff_depth = paren_depth + usize::from(has_parens);
 
             if is_reduced_atom(left, env) && is_reduced_atom(right, env) {
+                let lv = left.eval(env)?;
+                let rv = right.eval(env)?;
                 let v = expr.eval(env)?;
                 let after = v.to_latex();
                 if matches!(op, BinaryOp::Div) && after == expr.to_latex() {
                     return Ok(());
                 }
-                let (op_word, op_title, base_prio) = match op {
-                    BinaryOp::Pow => ("pangkat", "Pangkat", "pow"),
-                    BinaryOp::Mul => ("perkalian", "Perkalian", "mul_div"),
-                    BinaryOp::Div => ("pembagian", "Pembagian", "mul_div"),
-                    BinaryOp::Add => ("penjumlahan", "Penjumlahan", "add_sub"),
-                    BinaryOp::Sub => ("pengurangan", "Pengurangan", "add_sub"),
+                let (is_single_frac_simplify, frac_subs) =
+                    build_kabataku_fraction_sub_steps(*op, &lv, &rv, &v);
+                let (op_word, op_title, base_prio) = if is_single_frac_simplify {
+                    ("pecahan", "Sederhanakan pecahan", "mul_div")
+                } else {
+                    match op {
+                        BinaryOp::Pow => ("pangkat", "Pangkat", "pow"),
+                        BinaryOp::Mul => ("perkalian", "Perkalian", "mul_div"),
+                        BinaryOp::Div => ("pembagian", "Pembagian", "mul_div"),
+                        BinaryOp::Add => ("penjumlahan", "Penjumlahan", "add_sub"),
+                        BinaryOp::Sub => ("pengurangan", "Pengurangan", "add_sub"),
+                    }
                 };
                 let priority = if eff_depth > 0 { "paren" } else { base_prio };
                 let op_label = if eff_depth > 0 {
@@ -4017,7 +4543,9 @@ fn collect_kabataku_candidates(
                     op_title.to_string()
                 };
                 let expr_tex = expr.to_latex();
-                let desc = if after.len() > 20 {
+                let desc = if is_single_frac_simplify {
+                    format!("Sederhanakan pecahan: ${expr_tex} = {after}$")
+                } else if after.len() > 20 {
                     format!("Evaluasi nilai eksak ${expr_tex}$")
                 } else {
                     format!("Hitung {op_word}: ${expr_tex} = {after}$")
@@ -4031,6 +4559,7 @@ fn collect_kabataku_candidates(
                     focus_before_latex: expr_tex,
                     focus_after_latex: after,
                     replacement: Expr::Literal(v),
+                    sub_steps: frac_subs,
                 });
                 return Ok(());
             }
@@ -4781,5 +5310,213 @@ mod tests {
         // RREF and LU should also resolve inner matrix cleanly
         assert!(generate_steps_by_method(expr, "mat_rref", &env).is_ok());
         assert!(generate_steps_by_method(expr, "mat_lu", &env).is_ok());
+    }
+
+    #[test]
+    fn wave2_quadratic_sub_steps_cover_factoring_completing_and_abc_radical() {
+        let env = BTreeMap::new();
+        let assert_clean_sub_steps = |steps: &[LinearStep], ctx: &str| {
+            for st in steps {
+                assert!(
+                    st.sub_steps.len() <= 8,
+                    "{ctx}: sub_steps must stay <= 8, got {}",
+                    st.sub_steps.len()
+                );
+                for sub in &st.sub_steps {
+                    assert!(
+                        sub.sub_steps.is_empty(),
+                        "{ctx}: sub_steps must stay strictly 1-level flat"
+                    );
+                    // Balanced `$` inline math delimiters in descriptions
+                    assert_eq!(
+                        sub.description.matches('$').count() % 2,
+                        0,
+                        "{ctx}: unbalanced $ in sub description: {}",
+                        sub.description
+                    );
+                }
+                assert_eq!(
+                    st.description.matches('$').count() % 2,
+                    0,
+                    "{ctx}: unbalanced $ in step description: {}",
+                    st.description
+                );
+            }
+        };
+
+        // 1. Pemfaktoran with a != 1: 2x^2 + 5x + 2 = 0 -> middle-term split & grouping
+        let out_fac = generate_steps_by_method("2x^2 + 5x + 2 = 0", "quad_factor", &env).unwrap();
+        let MethodStepsOutput::AlgebraVisual { steps: fac_steps, .. } = out_fac else {
+            panic!("expected AlgebraVisual for quad_factor");
+        };
+        assert_clean_sub_steps(&fac_steps, "quad_factor");
+        assert!(
+            fac_steps[1].sub_steps.iter().any(|s| s.left_latex.contains("a \\cdot c")),
+            "quad_factor must verify ac product in sub_steps: {:?}",
+            fac_steps[1].sub_steps
+        );
+        assert!(
+            fac_steps[2]
+                .sub_steps
+                .iter()
+                .any(|s| s.left_latex.contains("2x^2") && s.left_latex.contains("4x")),
+            "quad_factor a != 1 must show middle-term splitting in sub_steps: {:?}",
+            fac_steps[2].sub_steps
+        );
+        assert!(
+            fac_steps[2]
+                .sub_steps
+                .iter()
+                .any(|s| s.left_latex.contains(r"\left(2x + 1\right)\left(x + 2\right)")),
+            "quad_factor a != 1 must show grouped factors (2x+1)(x+2): {:?}",
+            fac_steps[2].sub_steps
+        );
+
+        // 2. Melengkapkan kuadrat: x^2 + 6x + 5 = 0
+        let out_cs = generate_steps_by_method("x^2 + 6x + 5 = 0", "quad_complete", &env).unwrap();
+        let MethodStepsOutput::AlgebraVisual { steps: cs_steps, .. } = out_cs else {
+            panic!("expected AlgebraVisual for quad_complete");
+        };
+        assert_clean_sub_steps(&cs_steps, "quad_complete");
+        assert!(
+            cs_steps[1].sub_steps.iter().any(|s| s.left_latex.contains(r"\frac{b}{2a}")),
+            "quad_complete must show b/(2a) in sub_steps: {:?}",
+            cs_steps[1].sub_steps
+        );
+        assert!(
+            cs_steps[1].sub_steps.iter().any(|s| s.left_latex.contains("= 9")),
+            "quad_complete must show (b/2a)^2 = 9 in sub_steps: {:?}",
+            cs_steps[1].sub_steps
+        );
+        assert!(
+            cs_steps[1].sub_steps.iter().any(|s| s.left_latex.contains("-5 + 9 = 4")),
+            "quad_complete must show RHS addition -5 + 9 = 4: {:?}",
+            cs_steps[1].sub_steps
+        );
+
+        // 3. Rumus ABC with non-square radical discriminant: x^2 - 4x - 8 = 0 => D = 16 - 4(1)(-8) = 48, sqrt(48) = 4*sqrt(3)
+        let out_abc = generate_steps_by_method("x^2 - 4x - 8 = 0", "quad_abc", &env).unwrap();
+        let MethodStepsOutput::AlgebraVisual { steps: abc_steps, .. } = out_abc else {
+            panic!("expected AlgebraVisual for quad_abc");
+        };
+        assert_clean_sub_steps(&abc_steps, "quad_abc");
+        assert!(
+            abc_steps[1].sub_steps.iter().any(|s| s.left_latex.contains("4 \\cdot 1 \\cdot \\left(-8\\right)")),
+            "quad_abc discriminant must show Show-Before-Eval substitution: {:?}",
+            abc_steps[1].sub_steps
+        );
+        assert!(
+            abc_steps[2].sub_steps.iter().any(|s| s.left_latex.contains(r"\sqrt{48} = 4\sqrt{3}")),
+            "quad_abc must simplify sqrt(48) = 4*sqrt(3) in sub_steps: {:?}",
+            abc_steps[2].sub_steps
+        );
+        assert!(
+            abc_steps[3].sub_steps.len() == 2
+                && abc_steps[3].sub_steps.iter().any(|s| s.left_latex.contains("x_1"))
+                && abc_steps[3].sub_steps.iter().any(|s| s.left_latex.contains("x_2")),
+            "quad_abc conclude step must separate x_1 and x_2 in sub_steps: {:?}",
+            abc_steps[3].sub_steps
+        );
+
+        // Guard: simple linear equation `2x = 6` must NOT attach unnecessary sub_steps
+        let out_lin = generate_steps_by_method("2x = 6", "linear_balance", &env).unwrap();
+        let lin_steps = match out_lin {
+            MethodStepsOutput::AlgebraVisual { steps, .. }
+            | MethodStepsOutput::StepsList { steps, .. } => steps,
+            other => panic!("unexpected linear output: {other:?}"),
+        };
+        assert!(
+            lin_steps.iter().all(|s| s.sub_steps.is_empty()),
+            "trivial linear equation must keep sub_steps empty: {lin_steps:?}"
+        );
+    }
+
+    #[test]
+    fn wave2_kabataku_fraction_sub_steps_and_plain_integer_guard() {
+        let env = BTreeMap::new();
+        let out = generate_steps_by_method("5/6 + 3/4 + 18/24", "expr_kabataku", &env).unwrap();
+        let MethodStepsOutput::AlgebraVisual {
+            summary_latex,
+            steps,
+            visual: AlgebraVisualTrace::Kabataku { frames, .. },
+            ..
+        } = out
+        else {
+            panic!("expected AlgebraVisual Kabataku for 5/6 + 3/4 + 18/24");
+        };
+        assert_eq!(summary_latex, r"\frac{7}{3}");
+
+        // 1. `18/24 -> 3/4` uses `"Sederhanakan pecahan"` label & FPB(18, 24) = 6 sub_steps
+        let simp_frame = frames
+            .iter()
+            .find(|f| f.op_label.contains("Sederhanakan pecahan"))
+            .expect("expected Sederhanakan pecahan frame for 18/24");
+        let simp_step = &steps[simp_frame.step_idx];
+        assert!(simp_step.description.starts_with("Sederhanakan pecahan"));
+        assert!(
+            simp_step
+                .sub_steps
+                .iter()
+                .any(|s| s.left_latex.contains(r"\operatorname{FPB}(18, 24) = 6")),
+            "expected FPB(18, 24) = 6 in sub_steps: {:?}",
+            simp_step.sub_steps
+        );
+        assert!(
+            simp_step
+                .sub_steps
+                .iter()
+                .any(|s| s.left_latex.contains(r"\frac{18 \div 6}{24 \div 6} = \frac{3}{4}")),
+            "expected 18÷6 / 24÷6 = 3/4 in sub_steps: {:?}",
+            simp_step.sub_steps
+        );
+
+        // 2. `19/12 + 3/4 -> 7/3` exposes raw unreduced `28/12` before FPB(28, 12) = 4 -> `7/3`
+        let final_add_step = steps
+            .iter()
+            .find(|s| s.sub_steps.iter().any(|sub| sub.left_latex.contains(r"\frac{28}{12}")))
+            .expect("expected raw unreduced 28/12 in sub_steps");
+        assert!(
+            final_add_step
+                .sub_steps
+                .iter()
+                .any(|s| s.left_latex.contains(r"\frac{28 \div 4}{12 \div 4} = \frac{7}{3}")),
+            "expected FPB reduction 28/12 -> 7/3 in sub_steps: {:?}",
+            final_add_step.sub_steps
+        );
+
+        // 3. Fraction division inside KABATAKU (`(1/2) / (3/4) + 1/3`) shows flip-and-multiply
+        let out_div =
+            generate_steps_by_method("(1/2) / (3/4) + 1/3", "expr_kabataku", &env).unwrap();
+        let MethodStepsOutput::AlgebraVisual {
+            steps: div_steps, ..
+        } = out_div
+        else {
+            panic!("expected AlgebraVisual for fraction division KABATAKU");
+        };
+        assert!(
+            div_steps
+                .iter()
+                .any(|s| s.sub_steps.iter().any(|sub| sub.left_latex.contains(r"\div") && sub.left_latex.contains(r"\frac{4}{3}"))),
+            "expected flip-and-multiply sub_step for (1/2)/(3/4): {div_steps:?}"
+        );
+
+        // 4. All sub_steps are 1-level flat and <= 8 rows
+        for st in steps.iter().chain(div_steps.iter()) {
+            assert!(st.sub_steps.len() <= 8);
+            assert!(st.sub_steps.iter().all(|sub| sub.sub_steps.is_empty()));
+        }
+
+        // 5. Guard: plain integer arithmetic (`2 + 3 * 4`) must NOT emit sub_steps
+        let out_int = generate_steps_by_method("2 + 3 * 4", "expr_kabataku", &env).unwrap();
+        let MethodStepsOutput::AlgebraVisual {
+            steps: int_steps, ..
+        } = out_int
+        else {
+            panic!("expected AlgebraVisual for 2 + 3 * 4");
+        };
+        assert!(
+            int_steps.iter().all(|s| s.sub_steps.is_empty()),
+            "plain integer KABATAKU must keep sub_steps empty: {int_steps:?}"
+        );
     }
 }

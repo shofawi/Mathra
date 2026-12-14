@@ -634,6 +634,270 @@ fn fmt_subst_eq_lhs(a2: &RBig, u_expr_tex: &str, b2: &RBig, v: &str) -> String {
 }
 
 /// 1. Metode Eliminasi (SPLDV 2×2).
+fn fmt_rbig_paren(r: &RBig) -> String {
+    let tex = fmt_rbig(r);
+    if *r < RBig::ZERO || tex.contains(r"\frac") {
+        format!(r"\left({tex}\right)")
+    } else {
+        tex
+    }
+}
+
+fn build_elim_sub_steps(
+    vars: &[String],
+    row1: &[RBig],
+    c1: &RBig,
+    row2: &[RBig],
+    c2: &RBig,
+    m1: &RBig,
+    m2: &RBig,
+    add_op: bool,
+    target_idx: usize,
+    keep_idx: usize,
+    coeff_keep: &RBig,
+    rhs_keep: &RBig,
+) -> Vec<LinearStep> {
+    let target_var = &vars[target_idx];
+    let keep_var = &vars[keep_idx];
+    let scaled1 = fmt_scaled_single_eq_latex(vars, row1, c1, m1);
+    let scaled2 = fmt_scaled_single_eq_latex(vars, row2, c2, m2);
+
+    let s1_k = &row1[keep_idx] * m1;
+    let s2_k = &row2[keep_idx] * m2;
+    let s1_c = c1 * m1;
+    let s2_c = c2 * m2;
+    let target_mag = (&row1[target_idx] * m1).abs();
+
+    let (op_sym, op_verb) = if add_op {
+        ("+", "Jumlahkan")
+    } else {
+        ("-", "Kurangkan")
+    };
+
+    let mut subs = Vec::with_capacity(4);
+    subs.push(LinearStep::new(
+        LinearStepKind::CombineLikeTerms,
+        format!(
+            "Samakan besar koefisien ${target_var}$ menjadi ${}$: kalikan pers. (1) dengan ${}$",
+            fmt_rbig(&target_mag),
+            fmt_rbig(m1)
+        ),
+        scaled1.clone(),
+        scaled1,
+    ));
+    subs.push(LinearStep::new(
+        LinearStepKind::CombineLikeTerms,
+        format!("Kalikan pers. (2) dengan ${}$", fmt_rbig(m2)),
+        scaled2.clone(),
+        scaled2,
+    ));
+    subs.push(LinearStep::new(
+        LinearStepKind::CombineLikeTerms,
+        format!("{op_verb} kedua persamaan agar suku ${target_var}$ saling meniadakan"),
+        format!(
+            r"\left({} {op_sym} {}\right){keep_var} = {} {op_sym} {}",
+            fmt_rbig(&s1_k),
+            fmt_rbig_paren(&s2_k),
+            fmt_rbig(&s1_c),
+            fmt_rbig_paren(&s2_c)
+        ),
+        format!(
+            r"\left({} {op_sym} {}\right){keep_var} = {} {op_sym} {}",
+            fmt_rbig(&s1_k),
+            fmt_rbig_paren(&s2_k),
+            fmt_rbig(&s1_c),
+            fmt_rbig_paren(&s2_c)
+        ),
+    ));
+    subs.push(LinearStep::new(
+        LinearStepKind::CombineLikeTerms,
+        "Sederhanakan koefisien dan ruas kanan",
+        fmt_coeff_var(coeff_keep, keep_var),
+        fmt_rbig(rhs_keep),
+    ));
+    subs
+}
+
+fn build_det_sub_steps(mat: &[Vec<RBig>], label: &str) -> Vec<LinearStep> {
+    let n = mat.len();
+    if n == 2 {
+        let a = &mat[0][0];
+        let b = &mat[0][1];
+        let c = &mat[1][0];
+        let d = &mat[1][1];
+        let ad = a * d;
+        let bc = b * c;
+        let det = &ad - &bc;
+        return vec![
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Kalikan diagonal utama lalu kurangi hasil kali diagonal samping ($ad - bc$)",
+                format!(
+                    r"{label} = \left({} \cdot {}\right) - \left({} \cdot {}\right)",
+                    fmt_rbig_paren(a),
+                    fmt_rbig_paren(d),
+                    fmt_rbig_paren(b),
+                    fmt_rbig_paren(c)
+                ),
+                format!(
+                    r"{label} = \left({} \cdot {}\right) - \left({} \cdot {}\right)",
+                    fmt_rbig_paren(a),
+                    fmt_rbig_paren(d),
+                    fmt_rbig_paren(b),
+                    fmt_rbig_paren(c)
+                ),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Hitung hasil perkalian lalu kurangkan",
+                format!(r"{label} = {} - {} = {}", fmt_rbig(&ad), fmt_rbig_paren(&bc), fmt_rbig(&det)),
+                format!(r"{label} = {} - {} = {}", fmt_rbig(&ad), fmt_rbig_paren(&bc), fmt_rbig(&det)),
+            ),
+        ];
+    }
+    if n == 3 {
+        let p1 = &mat[0][0] * &mat[1][1] * &mat[2][2];
+        let p2 = &mat[0][1] * &mat[1][2] * &mat[2][0];
+        let p3 = &mat[0][2] * &mat[1][0] * &mat[2][1];
+        let pos_sum = &p1 + &p2 + &p3;
+
+        let n1 = &mat[0][2] * &mat[1][1] * &mat[2][0];
+        let n2 = &mat[0][0] * &mat[1][2] * &mat[2][1];
+        let n3 = &mat[0][1] * &mat[1][0] * &mat[2][2];
+        let neg_sum = &n1 + &n2 + &n3;
+        let det = &pos_sum - &neg_sum;
+
+        let s_pos_tex = format!(
+            r"S_+ = ({}\cdot{}\cdot{}) + ({}\cdot{}\cdot{}) + ({}\cdot{}\cdot{}) = {} + {} + {} = {}",
+            fmt_rbig_paren(&mat[0][0]),
+            fmt_rbig_paren(&mat[1][1]),
+            fmt_rbig_paren(&mat[2][2]),
+            fmt_rbig_paren(&mat[0][1]),
+            fmt_rbig_paren(&mat[1][2]),
+            fmt_rbig_paren(&mat[2][0]),
+            fmt_rbig_paren(&mat[0][2]),
+            fmt_rbig_paren(&mat[1][0]),
+            fmt_rbig_paren(&mat[2][1]),
+            fmt_rbig(&p1),
+            fmt_rbig_paren(&p2),
+            fmt_rbig_paren(&p3),
+            fmt_rbig(&pos_sum)
+        );
+        let s_neg_tex = format!(
+            r"S_- = ({}\cdot{}\cdot{}) + ({}\cdot{}\cdot{}) + ({}\cdot{}\cdot{}) = {} + {} + {} = {}",
+            fmt_rbig_paren(&mat[0][2]),
+            fmt_rbig_paren(&mat[1][1]),
+            fmt_rbig_paren(&mat[2][0]),
+            fmt_rbig_paren(&mat[0][0]),
+            fmt_rbig_paren(&mat[1][2]),
+            fmt_rbig_paren(&mat[2][1]),
+            fmt_rbig_paren(&mat[0][1]),
+            fmt_rbig_paren(&mat[1][0]),
+            fmt_rbig_paren(&mat[2][2]),
+            fmt_rbig(&n1),
+            fmt_rbig_paren(&n2),
+            fmt_rbig_paren(&n3),
+            fmt_rbig(&neg_sum)
+        );
+        return vec![
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Jumlahkan 3 diagonal kanan bawah ($S_+$)",
+                s_pos_tex.clone(),
+                s_pos_tex,
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Jumlahkan 3 diagonal kiri bawah ($S_-$)",
+                s_neg_tex.clone(),
+                s_neg_tex,
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Kurangkan $S_+ - S_-$ untuk memperoleh determinan",
+                format!(
+                    r"{label} = {} - {} = {}",
+                    fmt_rbig(&pos_sum),
+                    fmt_rbig_paren(&neg_sum),
+                    fmt_rbig(&det)
+                ),
+                format!(
+                    r"{label} = {} - {} = {}",
+                    fmt_rbig(&pos_sum),
+                    fmt_rbig_paren(&neg_sum),
+                    fmt_rbig(&det)
+                ),
+            ),
+        ];
+    }
+    Vec::new()
+}
+
+fn build_row_scale_sub_steps(
+    row_1based: usize,
+    before_row: &[RBig],
+    piv: &RBig,
+    after_row: &[RBig],
+) -> Vec<LinearStep> {
+    let inv = RBig::ONE / piv;
+    let inv_tex = fmt_rbig(&inv);
+    let cols = before_row.len().min(6);
+    (0..cols)
+        .map(|c| {
+            let eq = format!(
+                r"{inv_tex} \cdot {} = {}",
+                fmt_rbig_paren(&before_row[c]),
+                fmt_rbig(&after_row[c])
+            );
+            LinearStep::new(
+                LinearStepKind::DivideByCoefficient,
+                format!("Kolom ${}$ pada baris $B_{{{row_1based}}}$", c + 1),
+                eq.clone(),
+                eq,
+            )
+        })
+        .collect()
+}
+
+fn build_row_elim_sub_steps(
+    target_1based: usize,
+    before_row: &[RBig],
+    pivot_row: &[RBig],
+    factor: &RBig,
+    after_row: &[RBig],
+) -> Vec<LinearStep> {
+    let cols = before_row.len().min(6);
+    let is_neg = *factor < RBig::ZERO;
+    let abs_f = factor.clone().abs();
+    let f_tex = fmt_rbig(&abs_f);
+    (0..cols)
+        .map(|c| {
+            let sign = if is_neg { "+" } else { "-" };
+            let eq = if abs_f == RBig::ONE {
+                format!(
+                    r"{} {sign} {} = {}",
+                    fmt_rbig(&before_row[c]),
+                    fmt_rbig_paren(&pivot_row[c]),
+                    fmt_rbig(&after_row[c])
+                )
+            } else {
+                format!(
+                    r"{} {sign} {f_tex} \cdot {} = {}",
+                    fmt_rbig(&before_row[c]),
+                    fmt_rbig_paren(&pivot_row[c]),
+                    fmt_rbig(&after_row[c])
+                )
+            };
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Kolom ${}$ pada baris $B_{{{target_1based}}}$", c + 1),
+                eq.clone(),
+                eq,
+            )
+        })
+        .collect()
+}
+
 pub fn generate_elimination_steps(
     input: &str,
     env: &BTreeMap<String, ExactValue>,
@@ -671,17 +935,33 @@ pub fn generate_elimination_steps(
         c1 * &m1_v - c2 * &m2_v
     };
     let op_word_v = if add_v { "jumlahkan" } else { "kurangkan" };
-    steps.push(LinearStep {
-        kind: LinearStepKind::CombineLikeTerms,
-        description: format!(
-            "Eliminasi ${v}$: kalikan pers. (1) dengan ${}$ dan pers. (2) dengan ${}$, lalu {op_word_v}",
-            fmt_rbig(&m1_v),
-            fmt_rbig(&m2_v)
-        ),
-        left_latex: fmt_coeff_var(&coeff_u, u),
-        right_latex: fmt_rbig(&rhs_u),
-        sub_steps: Vec::new(),
-    });
+    let elim_v_subs = build_elim_sub_steps(
+        &sys.vars,
+        &sys.matrix[0],
+        c1,
+        &sys.matrix[1],
+        c2,
+        &m1_v,
+        &m2_v,
+        add_v,
+        1,
+        0,
+        &coeff_u,
+        &rhs_u,
+    );
+    steps.push(
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!(
+                "Eliminasi ${v}$: kalikan pers. (1) dengan ${}$ dan pers. (2) dengan ${}$, lalu {op_word_v}",
+                fmt_rbig(&m1_v),
+                fmt_rbig(&m2_v)
+            ),
+            fmt_coeff_var(&coeff_u, u),
+            fmt_rbig(&rhs_u),
+        )
+        .with_sub_steps(elim_v_subs),
+    );
 
     if coeff_u.is_zero() {
         let msg = match &sol {
@@ -724,17 +1004,33 @@ pub fn generate_elimination_steps(
         c1 * &m1_u - c2 * &m2_u
     };
     let op_word_u = if add_u { "jumlahkan" } else { "kurangkan" };
-    steps.push(LinearStep {
-        kind: LinearStepKind::CombineLikeTerms,
-        description: format!(
-            "Eliminasi ${u}$: kalikan pers. (1) dengan ${}$ dan pers. (2) dengan ${}$, lalu {op_word_u}",
-            fmt_rbig(&m1_u),
-            fmt_rbig(&m2_u)
-        ),
-        left_latex: fmt_coeff_var(&coeff_v, v),
-        right_latex: fmt_rbig(&rhs_v),
-        sub_steps: Vec::new(),
-    });
+    let elim_u_subs = build_elim_sub_steps(
+        &sys.vars,
+        &sys.matrix[0],
+        c1,
+        &sys.matrix[1],
+        c2,
+        &m1_u,
+        &m2_u,
+        add_u,
+        0,
+        1,
+        &coeff_v,
+        &rhs_v,
+    );
+    steps.push(
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!(
+                "Eliminasi ${u}$: kalikan pers. (1) dengan ${}$ dan pers. (2) dengan ${}$, lalu {op_word_u}",
+                fmt_rbig(&m1_u),
+                fmt_rbig(&m2_u)
+            ),
+            fmt_coeff_var(&coeff_v, v),
+            fmt_rbig(&rhs_v),
+        )
+        .with_sub_steps(elim_u_subs),
+    );
 
     let v_val = &rhs_v / &coeff_v;
     steps.push(LinearStep {
@@ -964,13 +1260,29 @@ pub fn generate_mixed_steps(
     } else {
         c1 * &m1 - c2 * &m2
     };
-    steps.push(LinearStep {
-        kind: LinearStepKind::CombineLikeTerms,
-        description: format!("Langkah 1 (Eliminasi ${v}$)"),
-        left_latex: fmt_coeff_var(&coeff_u, u),
-        right_latex: fmt_rbig(&rhs_u),
-        sub_steps: Vec::new(),
-    });
+    let mixed_elim_subs = build_elim_sub_steps(
+        &sys.vars,
+        &sys.matrix[0],
+        c1,
+        &sys.matrix[1],
+        c2,
+        &m1,
+        &m2,
+        add_v,
+        1,
+        0,
+        &coeff_u,
+        &rhs_u,
+    );
+    steps.push(
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Langkah 1 (Eliminasi ${v}$)"),
+            fmt_coeff_var(&coeff_u, u),
+            fmt_rbig(&rhs_u),
+        )
+        .with_sub_steps(mixed_elim_subs),
+    );
 
     if coeff_u.is_zero() {
         steps.push(LinearStep {
@@ -1002,18 +1314,59 @@ pub fn generate_mixed_steps(
     } else {
         (2, a2, b2, c2)
     };
-    let rem = cu - au * &u_val;
+    let au_u = au * &u_val;
+    let rem = cu - &au_u;
     let v_val = &rem / bu;
-    steps.push(LinearStep {
-        kind: LinearStepKind::MoveConstantTerm,
-        description: format!(
-            "Langkah 2 (Substitusi ${u} = {}$ ke pers. ({use_idx}))",
-            fmt_rbig(&u_val)
+    let back_sub_steps = vec![
+        LinearStep::new(
+            LinearStepKind::MoveConstantTerm,
+            format!("Masukkan ${u} = {}$ ke persamaan ({use_idx})", fmt_rbig(&u_val)),
+            format!(
+                r"{} \cdot {} + {} = {}",
+                fmt_rbig(au),
+                fmt_rbig_paren(&u_val),
+                fmt_coeff_var(bu, v),
+                fmt_rbig(cu)
+            ),
+            format!(
+                r"{} \cdot {} + {} = {}",
+                fmt_rbig(au),
+                fmt_rbig_paren(&u_val),
+                fmt_coeff_var(bu, v),
+                fmt_rbig(cu)
+            ),
         ),
-        left_latex: fmt_coeff_var(bu, v),
-        right_latex: fmt_rbig(&rem),
-        sub_steps: Vec::new(),
-    });
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Hitung hasil kali lalu pindahkan ke ruas kanan",
+            format!(
+                r"{} = {} - {} = {}",
+                fmt_coeff_var(bu, v),
+                fmt_rbig(cu),
+                fmt_rbig_paren(&au_u),
+                fmt_rbig(&rem)
+            ),
+            format!(
+                r"{} = {} - {} = {}",
+                fmt_coeff_var(bu, v),
+                fmt_rbig(cu),
+                fmt_rbig_paren(&au_u),
+                fmt_rbig(&rem)
+            ),
+        ),
+    ];
+    steps.push(
+        LinearStep::new(
+            LinearStepKind::MoveConstantTerm,
+            format!(
+                "Langkah 2 (Substitusi ${u} = {}$ ke pers. ({use_idx}))",
+                fmt_rbig(&u_val)
+            ),
+            fmt_coeff_var(bu, v),
+            fmt_rbig(&rem),
+        )
+        .with_sub_steps(back_sub_steps),
+    );
     steps.push(LinearStep {
         kind: LinearStepKind::Conclude,
         description: format!("Diperoleh nilai ${v}$"),
@@ -1079,18 +1432,21 @@ pub fn generate_cramer_steps(
     let d_latex = fmt_rbig(&d);
     let summary_latex = sol.to_latex();
 
-    let mut steps = vec![LinearStep {
-        kind: LinearStepKind::Initial,
-        description: "Hitung determinan utama D dari matriks koefisien".into(),
-        left_latex: format!("D = {}", fmt_det_matrix_latex(&sys.matrix)),
-        right_latex: d_latex.clone(),
-        sub_steps: Vec::new(),
-    }];
+    let d_subs = build_det_sub_steps(&sys.matrix, "D");
+    let mut steps = vec![
+        LinearStep::new(
+            LinearStepKind::Initial,
+            "Hitung determinan utama $D$ dari matriks koefisien",
+            format!("D = {}", fmt_det_matrix_latex(&sys.matrix)),
+            d_latex.clone(),
+        )
+        .with_sub_steps(d_subs),
+    ];
 
     if d.is_zero() {
         steps.push(LinearStep {
             kind: LinearStepKind::Conclude,
-            description: "Determinan D = 0, sistem tidak punya solusi tunggal".into(),
+            description: "Determinan $D = 0$, sistem tidak punya solusi tunggal".into(),
             left_latex: r"\text{Hasil}".into(),
             right_latex: summary_latex.clone(),
             sub_steps: Vec::new(),
@@ -1121,13 +1477,17 @@ pub fn generate_cramer_steps(
         let dk = exact_det_rbig(&replaced);
         let val = &dk / &d;
         let det_step_idx = steps.len();
-        steps.push(LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Ganti kolom ${var}$ dengan konstanta untuk menghitung $D_{{{var}}}$"),
-            left_latex: format!("D_{{{var}}} = {}", fmt_det_matrix_latex(&replaced)),
-            right_latex: fmt_rbig(&dk),
-            sub_steps: Vec::new(),
-        });
+        let dk_label = format!("D_{{{var}}}");
+        let dk_subs = build_det_sub_steps(&replaced, &dk_label);
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Ganti kolom ${var}$ dengan konstanta untuk menghitung $D_{{{var}}}$"),
+                format!("D_{{{var}}} = {}", fmt_det_matrix_latex(&replaced)),
+                fmt_rbig(&dk),
+            )
+            .with_sub_steps(dk_subs),
+        );
         let val_step_idx = steps.len();
         steps.push(LinearStep {
             kind: LinearStepKind::DivideByCoefficient,
@@ -1265,9 +1625,12 @@ pub fn generate_gauss_jordan_system_steps(
         }
         let piv = aug[pivot_row][col].clone();
         if piv != RBig::ONE {
+            let before_row = aug[pivot_row].clone();
             for c in col..=n {
                 aug[pivot_row][c] = &aug[pivot_row][c] / &piv;
             }
+            let scale_subs =
+                build_row_scale_sub_steps(pivot_row + 1, &before_row, &piv, &aug[pivot_row]);
             let step_idx = steps.len();
             let op_tex = fmt_row_scale_op(pivot_row + 1, &piv);
             let desc = format!(
@@ -1277,13 +1640,15 @@ pub fn generate_gauss_jordan_system_steps(
             );
             let mat_tex = fmt_augmented_matrix_latex(&aug, n);
             let step_tex = format!(r"{op_tex} \;\Longrightarrow\; {mat_tex}");
-            steps.push(LinearStep {
-                kind: LinearStepKind::DivideByCoefficient,
-                description: desc.clone(),
-                left_latex: step_tex.clone(),
-                right_latex: step_tex,
-                sub_steps: Vec::new(),
-            });
+            steps.push(
+                LinearStep::new(
+                    LinearStepKind::DivideByCoefficient,
+                    desc.clone(),
+                    step_tex.clone(),
+                    step_tex,
+                )
+                .with_sub_steps(scale_subs),
+            );
             frames.push(ObeFrame {
                 step_idx,
                 op_label: desc,
@@ -1297,22 +1662,33 @@ pub fn generate_gauss_jordan_system_steps(
         for r in 0..m {
             if r != pivot_row && !aug[r][col].is_zero() {
                 let factor = aug[r][col].clone();
+                let before_row = aug[r].clone();
+                let piv_row_snapshot = aug[pivot_row].clone();
                 for c in col..=n {
                     let sub = &factor * &aug[pivot_row][c];
                     aug[r][c] = &aug[r][c] - &sub;
                 }
+                let elim_subs = build_row_elim_sub_steps(
+                    r + 1,
+                    &before_row,
+                    &piv_row_snapshot,
+                    &factor,
+                    &aug[r],
+                );
                 let op_tex = fmt_row_elim_op(r + 1, pivot_row + 1, &factor);
                 let step_idx = steps.len();
                 let desc = format!("Nolkan kolom ${}$ pada baris $B_{{{}}}$", col + 1, r + 1);
                 let mat_tex = fmt_augmented_matrix_latex(&aug, n);
                 let step_tex = format!(r"{op_tex} \;\Longrightarrow\; {mat_tex}");
-                steps.push(LinearStep {
-                    kind: LinearStepKind::CombineLikeTerms,
-                    description: desc.clone(),
-                    left_latex: step_tex.clone(),
-                    right_latex: step_tex,
-                    sub_steps: Vec::new(),
-                });
+                steps.push(
+                    LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        desc.clone(),
+                        step_tex.clone(),
+                        step_tex,
+                    )
+                    .with_sub_steps(elim_subs),
+                );
                 frames.push(ObeFrame {
                     step_idx,
                     op_label: desc,
@@ -1441,9 +1817,12 @@ pub fn generate_matrix_rref_steps(val: &ExactValue) -> Result<MethodStepsOutput,
         }
         let piv = mat[pivot_row][col].clone();
         if piv != RBig::ONE {
+            let before_row = mat[pivot_row].clone();
             for c in col..n {
                 mat[pivot_row][c] = &mat[pivot_row][c] / &piv;
             }
+            let scale_subs =
+                build_row_scale_sub_steps(pivot_row + 1, &before_row, &piv, &mat[pivot_row]);
             let step_idx = steps.len();
             let op_tex = fmt_row_scale_op(pivot_row + 1, &piv);
             let desc = format!(
@@ -1453,13 +1832,15 @@ pub fn generate_matrix_rref_steps(val: &ExactValue) -> Result<MethodStepsOutput,
             );
             let mat_tex = fmt_plain_matrix_latex(&mat);
             let step_tex = format!(r"{op_tex} \;\Longrightarrow\; {mat_tex}");
-            steps.push(LinearStep {
-                kind: LinearStepKind::DivideByCoefficient,
-                description: desc.clone(),
-                left_latex: step_tex.clone(),
-                right_latex: step_tex,
-                sub_steps: Vec::new(),
-            });
+            steps.push(
+                LinearStep::new(
+                    LinearStepKind::DivideByCoefficient,
+                    desc.clone(),
+                    step_tex.clone(),
+                    step_tex,
+                )
+                .with_sub_steps(scale_subs),
+            );
             frames.push(ObeFrame {
                 step_idx,
                 op_label: desc,
@@ -1473,22 +1854,33 @@ pub fn generate_matrix_rref_steps(val: &ExactValue) -> Result<MethodStepsOutput,
         for r in 0..m {
             if r != pivot_row && !mat[r][col].is_zero() {
                 let factor = mat[r][col].clone();
+                let before_row = mat[r].clone();
+                let piv_row_snapshot = mat[pivot_row].clone();
                 for c in col..n {
                     let sub = &factor * &mat[pivot_row][c];
                     mat[r][c] = &mat[r][c] - &sub;
                 }
+                let elim_subs = build_row_elim_sub_steps(
+                    r + 1,
+                    &before_row,
+                    &piv_row_snapshot,
+                    &factor,
+                    &mat[r],
+                );
                 let op_tex = fmt_row_elim_op(r + 1, pivot_row + 1, &factor);
                 let step_idx = steps.len();
                 let desc = format!("Nolkan kolom ${}$ pada baris $B_{{{}}}$", col + 1, r + 1);
                 let mat_tex = fmt_plain_matrix_latex(&mat);
                 let step_tex = format!(r"{op_tex} \;\Longrightarrow\; {mat_tex}");
-                steps.push(LinearStep {
-                    kind: LinearStepKind::CombineLikeTerms,
-                    description: desc.clone(),
-                    left_latex: step_tex.clone(),
-                    right_latex: step_tex,
-                    sub_steps: Vec::new(),
-                });
+                steps.push(
+                    LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        desc.clone(),
+                        step_tex.clone(),
+                        step_tex,
+                    )
+                    .with_sub_steps(elim_subs),
+                );
                 frames.push(ObeFrame {
                     step_idx,
                     op_label: desc,
@@ -1811,5 +2203,93 @@ mod tests {
             steps.iter().any(|s| s.left_latex.contains(r"\frac{2}{5} B_")),
             "expected exact reciprocal \\frac{{2}}{{5}} B_i in RREF steps: {steps:?}"
         );
+    }
+
+    #[test]
+    fn wave2_system_sub_steps_cover_elimination_cramer_and_obe_column_cap() {
+        let env = BTreeMap::new();
+        let assert_flat_bounded = |steps: &[LinearStep], max_sub: usize, ctx: &str| {
+            for st in steps {
+                assert!(
+                    st.sub_steps.len() <= max_sub,
+                    "{ctx}: expected <= {max_sub} sub_steps, got {}",
+                    st.sub_steps.len()
+                );
+                for sub in &st.sub_steps {
+                    assert!(sub.sub_steps.is_empty(), "{ctx}: sub_steps must be 1-level flat");
+                    assert_eq!(
+                        sub.description.matches('$').count() % 2,
+                        0,
+                        "{ctx}: unbalanced $ in sub desc: {}",
+                        sub.description
+                    );
+                }
+            }
+        };
+
+        // 1. SPLDV Elimination
+        let out_elim = generate_elimination_steps("2x + 3y = 13 ; x - y = 1", &env).unwrap();
+        let MethodStepsOutput::AlgebraVisual { steps: elim_steps, .. } = out_elim else {
+            panic!("expected AlgebraVisual for elimination");
+        };
+        assert_flat_bounded(&elim_steps, 8, "elimination");
+        assert!(
+            !elim_steps[1].sub_steps.is_empty() && !elim_steps[3].sub_steps.is_empty(),
+            "both elimination steps must expose scaled-equation sub_steps: {elim_steps:?}"
+        );
+        assert!(
+            elim_steps[1].sub_steps.iter().any(|s| s.left_latex.contains("3x - 3y = 3")),
+            "expected scaled eq2 `3x - 3y = 3` in elimination sub_steps: {:?}",
+            elim_steps[1].sub_steps
+        );
+
+        // 2. SPLDV/SPLTV Cramer (both 2x2 ad-bc and 3x3 Sarrus)
+        let out_cram2 = generate_cramer_steps("2x + y = 10 ; x - y = 2", &env).unwrap();
+        let MethodStepsOutput::AlgebraVisual { steps: c2_steps, .. } = out_cram2 else {
+            panic!("expected AlgebraVisual for Cramer 2x2");
+        };
+        assert_flat_bounded(&c2_steps, 8, "cramer2");
+        assert!(
+            c2_steps[0].sub_steps.iter().any(|s| s.left_latex.contains(r"\cdot")),
+            "Cramer 2x2 D step must show ad - bc sub_steps: {:?}",
+            c2_steps[0].sub_steps
+        );
+
+        let out_cram3 =
+            generate_cramer_steps("x + y + z = 6 ; 2x - y + z = 3 ; x + 2y - z = 2", &env).unwrap();
+        let MethodStepsOutput::AlgebraVisual { steps: c3_steps, .. } = out_cram3 else {
+            panic!("expected AlgebraVisual for Cramer 3x3");
+        };
+        assert_flat_bounded(&c3_steps, 8, "cramer3");
+        assert!(
+            c3_steps[0].sub_steps.iter().any(|s| s.left_latex.contains("S_+"))
+                && c3_steps[0].sub_steps.iter().any(|s| s.left_latex.contains("S_-")),
+            "Cramer 3x3 D step must show S_+ and S_- in sub_steps: {:?}",
+            c3_steps[0].sub_steps
+        );
+
+        // 3. Gauss-Jordan OBE column-by-column sub_steps capped at <= 6 columns
+        let mat_val = parse_expr(r"\begin{bmatrix} 2 & 1 & 3 \\ 4 & 2 & 1 \\ 1 & 3 & 2 \end{bmatrix}")
+            .unwrap()
+            .eval(&env)
+            .unwrap();
+        let out_obe = generate_matrix_rref_steps(&mat_val).unwrap();
+        let MethodStepsOutput::AlgebraVisual { steps: obe_steps, .. } = out_obe else {
+            panic!("expected AlgebraVisual for RREF");
+        };
+        assert_flat_bounded(&obe_steps, 6, "rref_obe");
+        assert!(
+            obe_steps.iter().any(|s| s.sub_steps.len() == 3),
+            "3-column RREF row operations must expose 3 per-column sub_steps: {obe_steps:?}"
+        );
+
+        // Verify 6x6 augmented system (7 columns total) still caps OBE sub_steps at <= 6
+        let sys6 = "p + q = 3 ; q + r = 5 ; r + s = 7 ; s + t = 9 ; t + u = 11 ; 2p + u = 8";
+        let out_obe6 = generate_gauss_jordan_system_steps(sys6, &env).unwrap();
+        let MethodStepsOutput::AlgebraVisual { steps: obe6_steps, .. } = out_obe6 else {
+            panic!("expected AlgebraVisual for 6x6 OBE");
+        };
+        assert_flat_bounded(&obe6_steps, 6, "obe_6x6_cap");
+        assert!(obe6_steps.iter().any(|s| !s.sub_steps.is_empty()));
     }
 }

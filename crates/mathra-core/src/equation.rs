@@ -489,6 +489,15 @@ fn expr_to_quad_poly(
     }
 }
 
+fn fmt_exact_atom_paren(v: &ExactValue) -> String {
+    let tex = v.to_latex();
+    if v.is_negative() || tex.contains(r"\frac") || tex.contains(" + ") || tex.contains(" - ") {
+        format!(r"\left({tex}\right)")
+    } else {
+        tex
+    }
+}
+
 fn solve_quadratic_exact(
     var: &str,
     a: &RBig,
@@ -501,14 +510,40 @@ fn solve_quadratic_exact(
 
     let four = ExactValue::from_int(4);
     let two = ExactValue::from_int(2);
-    let disc = eb
-        .checked_mul(&eb)?
-        .checked_sub(&four.checked_mul(&ea)?.checked_mul(&ec)?)?;
+    let b_sq = eb.checked_mul(&eb)?;
+    let four_ac = four.checked_mul(&ea)?.checked_mul(&ec)?;
+    let disc = b_sq.checked_sub(&four_ac)?;
+
+    let a_p = fmt_exact_atom_paren(&ea);
+    let b_p = fmt_exact_atom_paren(&eb);
+    let c_p = fmt_exact_atom_paren(&ec);
+    let four_ac_p = fmt_exact_atom_paren(&four_ac);
+
+    let disc_sub_steps = vec![
+        LinearStep::new(
+            LinearStepKind::Initial,
+            "Baca koefisien persamaan kuadrat",
+            format!("a = {},\\; b = {},\\; c = {}", ea.to_latex(), eb.to_latex(), ec.to_latex()),
+            format!("a = {},\\; b = {},\\; c = {}", ea.to_latex(), eb.to_latex(), ec.to_latex()),
+        ),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Substitusi $a, b, c$ ke rumus $D = b^2 - 4ac$",
+            format!("D = {b_p}^{{2}} - 4 \\cdot {a_p} \\cdot {c_p}"),
+            format!("D = {b_p}^{{2}} - 4 \\cdot {a_p} \\cdot {c_p}"),
+        ),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Hitung masing-masing suku lalu kurangkan",
+            format!("D = {} - {} = {}", b_sq.to_latex(), four_ac_p, disc.to_latex()),
+            format!("D = {} - {} = {}", b_sq.to_latex(), four_ac_p, disc.to_latex()),
+        ),
+    ];
 
     let mut steps = vec![
         LinearStep {
             kind: LinearStepKind::Initial,
-            description: "Bentuk standar persamaan kuadrat ax² + bx + c = 0".to_string(),
+            description: format!("Susun ke bentuk standar $a{var}^2 + b{var} + c = 0$"),
             left_latex: format!(
                 "{}{var}^2 + {}{var} + {}",
                 ea.to_latex(),
@@ -518,13 +553,13 @@ fn solve_quadratic_exact(
             right_latex: "0".to_string(),
             sub_steps: Vec::new(),
         },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: "Hitung diskriminan D = b² − 4ac".to_string(),
-            left_latex: "D".to_string(),
-            right_latex: disc.to_latex(),
-            sub_steps: Vec::new(),
-        },
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Hitung diskriminan $D = b^2 - 4ac$",
+            "D",
+            disc.to_latex(),
+        )
+        .with_sub_steps(disc_sub_steps),
     ];
 
     let denom = two.checked_mul(&ea)?;
@@ -533,7 +568,7 @@ fn solve_quadratic_exact(
     let roots = if disc.is_negative() {
         steps.push(LinearStep {
             kind: LinearStepKind::Conclude,
-            description: "Diskriminan negatif (D < 0): tidak ada akar real".to_string(),
+            description: "Karena $D < 0$, persamaan tidak memiliki akar real".to_string(),
             left_latex: var.to_string(),
             right_latex: r"\emptyset".to_string(),
             sub_steps: Vec::new(),
@@ -541,42 +576,118 @@ fn solve_quadratic_exact(
         Vec::new()
     } else if disc.is_zero() {
         let r = neg_b.checked_div(&denom)?;
-        steps.push(LinearStep {
-            kind: LinearStepKind::Conclude,
-            description: "Akar kembar (D = 0)".to_string(),
-            left_latex: var.to_string(),
-            right_latex: r.to_latex(),
-            sub_steps: Vec::new(),
-        });
+        let double_subs = vec![LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            format!("Substitusi $b = {}$ dan $a = {}$ ke ${var} = \\frac{{-b}}{{2a}}$", eb.to_latex(), ea.to_latex()),
+            format!(r"{var} = \frac{{-{b_p}}}{{2 \cdot {a_p}}} = \frac{{{}}}{{{}}} = {}", neg_b.to_latex(), denom.to_latex(), r.to_latex()),
+            format!(r"{var} = \frac{{-{b_p}}}{{2 \cdot {a_p}}} = \frac{{{}}}{{{}}} = {}", neg_b.to_latex(), denom.to_latex(), r.to_latex()),
+        )];
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                "Karena $D = 0$, persamaan punya satu akar kembar",
+                var.to_string(),
+                r.to_latex(),
+            )
+            .with_sub_steps(double_subs),
+        );
         vec![r]
     } else {
         let sqrt_d = disc.checked_sqrt()?;
-        let r1 = neg_b.checked_sub(&sqrt_d)?.checked_div(&denom)?;
-        let r2 = neg_b.checked_add(&sqrt_d)?.checked_div(&denom)?;
-        let (first, second) = if r1.to_f64() <= r2.to_f64() {
-            (r1, r2)
+        let r_minus = neg_b.checked_sub(&sqrt_d)?.checked_div(&denom)?;
+        let r_plus = neg_b.checked_add(&sqrt_d)?.checked_div(&denom)?;
+        let (first, second, minus_is_first) = if r_minus.to_f64() <= r_plus.to_f64() {
+            (r_minus.clone(), r_plus.clone(), true)
         } else {
-            (r2, r1)
+            (r_plus.clone(), r_minus.clone(), false)
         };
-        steps.push(LinearStep {
-            kind: LinearStepKind::DivideByCoefficient,
-            description: "Rumus kuadratik x = (−b ± √D) / 2a".to_string(),
-            left_latex: var.to_string(),
-            right_latex: format!(
-                r"\frac{{{} \pm {}}}{{{}}}",
-                neg_b.to_latex(),
-                sqrt_d.to_latex(),
-                denom.to_latex()
+
+        let raw_sqrt_tex = format!(r"\sqrt{{{}}}", disc.to_latex());
+        let sqrt_d_tex = sqrt_d.to_latex();
+        let mut abc_subs = vec![LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Masukkan nilai $a, b,$ dan $D$ ke rumus ABC",
+            format!(r"{var} = \frac{{-{b_p} \pm {raw_sqrt_tex}}}{{2 \cdot {a_p}}}"),
+            format!(r"{var} = \frac{{-{b_p} \pm {raw_sqrt_tex}}}{{2 \cdot {a_p}}}"),
+        )];
+        if sqrt_d_tex != raw_sqrt_tex {
+            let rad_desc = if matches!(sqrt_d, ExactValue::Rational(_)) {
+                format!("Hitung akar kuadrat dari $D = {}$", disc.to_latex())
+            } else {
+                format!("Sederhanakan bentuk akar ${raw_sqrt_tex}$")
+            };
+            abc_subs.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                rad_desc,
+                format!("{raw_sqrt_tex} = {sqrt_d_tex}"),
+                format!("{raw_sqrt_tex} = {sqrt_d_tex}"),
+            ));
+        }
+        abc_subs.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Sederhanakan pembilang $-b$ dan penyebut $2a$",
+            format!("-b = {},\\; 2a = {}", neg_b.to_latex(), denom.to_latex()),
+            format!("-b = {},\\; 2a = {}", neg_b.to_latex(), denom.to_latex()),
+        ));
+
+        let (op1, op2) = if minus_is_first { ("-", "+") } else { ("+", "-") };
+        let split_subs = vec![
+            LinearStep::new(
+                LinearStepKind::DivideByCoefficient,
+                format!("Hitung cabang pertama untuk ${var}_1$"),
+                format!(
+                    r"{var}_1 = \frac{{{} {op1} {sqrt_d_tex}}}{{{}}} = {}",
+                    neg_b.to_latex(),
+                    denom.to_latex(),
+                    first.to_latex()
+                ),
+                format!(
+                    r"{var}_1 = \frac{{{} {op1} {sqrt_d_tex}}}{{{}}} = {}",
+                    neg_b.to_latex(),
+                    denom.to_latex(),
+                    first.to_latex()
+                ),
             ),
-            sub_steps: Vec::new(),
-        });
-        steps.push(LinearStep {
-            kind: LinearStepKind::Conclude,
-            description: "Akar eksak persamaan kuadrat".to_string(),
-            left_latex: format!("{var}_1,\\ {var}_2"),
-            right_latex: format!("{},\\ {}", first.to_latex(), second.to_latex()),
-            sub_steps: Vec::new(),
-        });
+            LinearStep::new(
+                LinearStepKind::DivideByCoefficient,
+                format!("Hitung cabang kedua untuk ${var}_2$"),
+                format!(
+                    r"{var}_2 = \frac{{{} {op2} {sqrt_d_tex}}}{{{}}} = {}",
+                    neg_b.to_latex(),
+                    denom.to_latex(),
+                    second.to_latex()
+                ),
+                format!(
+                    r"{var}_2 = \frac{{{} {op2} {sqrt_d_tex}}}{{{}}} = {}",
+                    neg_b.to_latex(),
+                    denom.to_latex(),
+                    second.to_latex()
+                ),
+            ),
+        ];
+
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::DivideByCoefficient,
+                format!(r"Gunakan rumus ABC ${var} = \frac{{-b \pm \sqrt{{D}}}}{{2a}}$"),
+                var.to_string(),
+                format!(
+                    r"\frac{{{} \pm {sqrt_d_tex}}}{{{}}}",
+                    neg_b.to_latex(),
+                    denom.to_latex()
+                ),
+            )
+            .with_sub_steps(abc_subs),
+        );
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                "Pisahkan tanda $+$ dan $-$ untuk memperoleh akar eksak",
+                format!("{var}_1,\\ {var}_2"),
+                format!("{},\\ {}", first.to_latex(), second.to_latex()),
+            )
+            .with_sub_steps(split_subs),
+        );
         vec![first, second]
     };
 
