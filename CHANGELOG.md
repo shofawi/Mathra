@@ -4,60 +4,58 @@ Seluruh perubahan penting pada Mathra dicatat di berkas ini.
 
 ## [0.2.7] - 2026-12-14
 
-### Bedah Langkah & Alur Kalkulus
-- Menambahkan field opsional `sub_steps` pada `LinearStep` beserta tombol lipat satu tingkat `Dari mana?` di kartu langkah, sehingga rincian turunan $u, v, u', v'$ dan turunan substitusi bisa dibuka seperlunya tanpa mengubah hitungan langkah pemutar.
-- Menerapkan perambatan rencana antiturunan (`Plan Propagation`) dan substitusi sebelum evaluasi (`Show-Before-Eval`) pada integral tentu, sehingga alasan metode, perubahan batas $x \to u$, dan substitusi batas mentah terlihat sebelum angka akhir `RBig`.
-- Merapikan integral parsial (`ByParts`): menghilangkan koefisien `1` pada `du = dx`, menyederhanakan hasil kali `u * v`, menampilkan integral sisa $\int v\,du$ dan bentuk jabaran sebelum pemfaktoran, serta mengarahkan $\int c\ln(ax+b)\,dx$ ke jalur parsial.
-- Menambahkan analisis tanda eksak (`is_strictly_positive_real`) untuk menghilangkan tanda mutlak pada $\ln(|u|)$ saat $u > 0$ selalu berlaku, serta penyederhanaan hasil bagi polinomial eksak (`poly_gcd`) pada aturan pembagian turunan seperti $\frac{x^2 - 4}{x - 2} \to 1$.
+### Bedah langkah dan penjelasan kalkulus
+- Menambahkan tombol lipat `Dari mana?` satu tingkat pada kartu langkah. Rincian seperti pemecahan turunan $u, v, u', v'$ dan proses substitusi bisa dibuka saat diperlukan tanpa membuat daftar langkah utama terasa penuh atau mengubah hitungan pemutar langkah.
+- Integral tentu kini menjelaskan alasan metode yang dipakai, memperlihatkan pergeseran batas $x \to u$ saat memakai substitusi, serta menampilkan bentuk substitusi batas mentah sebelum hasil akhir keluar.
+- Integral parsial dirapikan agar bentuk hasil kali $uv$ lebih bersih, koefisien $1$ pada $du = dx$ dihilangkan, dan integral sisa $\int v\,du$ beserta bentuk jabarannya ditampilkan sebelum difaktorkan. Bentuk seperti $\int \ln(2x + 3)\,dx$ kini diarahkan lewat jalur integral parsial.
+- Menambahkan pengecekan tanda eksak untuk menghilangkan tanda mutlak pada $\ln(|u|)$ saat ekspresi di dalamnya selalu positif (misalnya $3x^2 + 2 > 0$ untuk semua $x \in \mathbb{R}$).
+- Aturan pembagian turunan menyederhanakan faktor polinomial pembilang dan penyebut secara eksak sehingga bentuk seperti $\frac{x^2 - 4}{x - 2}$ turunannya tersederhana hingga menjadi $1$ beserta catatan domain $x \neq 2$.
 
-### Mode Penuh, Notasi Buku Teks, & Kartu Visual
-- Merender rumus langkah utama memakai `\displaystyle` dengan skala otomatis saat mode `Penuh` aktif dan tombol zoom `A−` / `%` / `A+` (`90%` sampai `150%`) yang tersimpan di `localStorage`.
-- Menghapus `backdrop-filter: blur()` dari latar modal `Penuh`, mengisolasi reflow modal dengan `contain: layout style`, menjeda animasi latar belakang sementara, dan menjaga posisi gulir tetap diam saat tombol `Dari mana?` / `Tutup rincian` diklik.
-- Menghilangkan `\cdot` berlebih pada perkalian implisit yang aman untuk roundtrip (`6x`, `2x(x-2)`, `x e^{3x}`), merender inline math `$...$` di seluruh deskripsi langkah serta banner grafik turunan, dan melipat rincian teks berulang di mode `Semua`.
-- Memperbarui kartu `Operasi Pecahan` dan label `Pecahan senilai` FPB ke KaTeX (`\frac`/`\tfrac`) dengan proporsi batang pecahan campuran `1 utuh` dan sisa yang seimbang, memperbaiki Porogapit desimal (`0,75` dan penanda pinjaman `18 -> 180`), serta menaikkan kontras SVG `Porogapit Bulat & Sisa` di tema gelap.
-- Merapikan `Eliminasi Gauss-Jordan` (inline math di deskripsi, kebalikan eksak pivot pecahan tanpa `\frac{1}{\frac{a}{b}}`, serta panah transformasi `\Longrightarrow`), memperbaiki notasi langkah metode Horner, memformat pemisah ribuan `\,` pada penjabaran pangkat bulat seperti `8^9`, dan mencegah angka raksasa (`8^50`) terpotong scrollbar atau berulang di deskripsi.
-- Memperluas router metode `det(M)` agar langsung menawarkan Determinan Sarrus/2×2, Gauss-Jordan, dan LU serta menghapus kurung ganda `det((...))` di pretty-printer.
+### Mode Penuh, notasi buku teks, dan kartu visual
+- Rumus utama di kartu langkah kini dirender memakai gaya `\displaystyle` sehingga pecahan, pangkat, dan batas integral tidak terlihat gepeng. Saat masuk mode `Penuh`, ukurannya otomatis membesar dan tersedia tombol zoom `A−` / `A+` (`90%` sampai `150%`) yang pilihannya tersimpan otomatis.
+- Modal `Penuh` terasa lebih ringan dan responsif di Linux maupun Android setelah blur berat pada latar diganti scrim semi-transparan dan layout modal diisolasi dari kanvas belakang. Tombol `Dari mana?` dan `Tutup rincian` tidak lagi macet maupun melompatkan posisi gulir ke atas.
+- Perkalian implisit yang aman dirapikan layaknya buku teks (`6x`, `2x(x - 2)`, `x e^{3x}`), teks penjelasan dan banner grafik turunan dirender lewat KaTeX tanpa delimiter `$...$` yang bocor, dan rincian teks berulang di mode `Semua` dilipat rapi.
+- Kartu `Operasi Pecahan` dan label `Pecahan senilai` pada penyederhanaan FPB beralih penuh ke KaTeX. Proporsi batang pecahan campuran (`1 utuh` dan sisa pecahan) dibuat seimbang tanpa border terpotong di zoom `150%`.
+- Porogapit desimal selalu menulis angka `0` di depan koma (`0,75`) beserta penanda digit pinjaman (`18 -> 180`), dan kontras garis serta angka pada `Porogapit Bulat & Sisa` dinaikkan di tema gelap agar setajam versi desimal.
+- `Eliminasi Gauss-Jordan` merender seluruh label baris dan pecahan dengan KaTeX, menampilkan kebalikan eksak pivot pecahan ($\frac{2}{5} B_2$, bukan pecahan bersarang $\frac{1}{\frac{5}{2}} B_2$), dan memakai panah transformasi ($\Longrightarrow$) alih-alih tanda sama dengan.
+- Notasi langkah metode Horner diperbaiki agar tidak menulis tanda `=` keliru di antara nilai $k$ dan daftar koefisien.
+- Memasukkan `det(M)` langsung memunculkan metode determinan matriks (Determinan 2×2, Aturan Sarrus 3×3, Gauss-Jordan, dan LU) tanpa kurung ganda `det((...))`.
+- Penjabaran pangkat bulat seperti `8^9` menampilkan pemisah ribuan tipis agar mudah dibaca, sementara angka raksasa seperti `8^50` tidak lagi terpotong atau tertimpa scrollbar dan tidak mengulang 46 digit di teks keterangan.
 
-### Catatan LaTeX, Paste Kanvas, & Perbaikan Lintas Platform
-- Menambahkan render LaTeX inline (`$...$`, `\(...\)`) dan display (`$$...$$`, `\[...\]`) pada mode baca kartu catatan (`DATA SLATE`) sambil tetap menyimpan teks mentah saat disunting.
-- Menambahkan normalisasi tempel `Ctrl+V` di Papan Utama (`normalizePastedMathLatex`), konversi otomatis matriks array `[[...]]` ke `\begin{bmatrix}...\end{bmatrix}`, dan guard `classifyBoardPasteText` agar objek JSON atau array berkutip dialihkan aman ke kartu catatan dengan kurung kurawal tetap utuh.
-- Membereskan scrollbar ganda pada opsi pecahan di Windows WebView2, posisi docking probe agar tidak menutupi label bawah, topbar & padding kamera Android Portrait, serta reflow orientasi Portrait dan Landscape tanpa mereset progres sektor.
+### Catatan LaTeX, tempel rumus, dan perbaikan lintas platform
+- Kartu catatan (`DATA SLATE`) mendukung render rumus LaTeX inline (`$...$`, `\(...\)`) maupun display (`$$...$$`, `\[...\]`) saat dibaca, lalu kembali ke teks mentah saat diklik ganda untuk disunting.
+- Menempel rumus lewat `Ctrl+V` di papan otomatis membersihkan pembatas LaTeX dari web atau chat dan mengubah matriks array `[[...]]` menjadi matriks LaTeX. Objek JSON atau array berkutip seperti `{"a": [[1, 2], [3, 4]]}` dialihkan aman ke kartu catatan dengan kurung kurawal tetap utuh.
+- Memperbaiki scrollbar ganda pada opsi pecahan di Windows, posisi parkir pesawat probe agar tidak menutupi label bawah planet, tata letak bilah atas dan padding kamera Android Portrait, serta penyesuaian posisi saat layar Android diputar antara Portrait dan Landscape tanpa mereset progres latihan.
 
 ## [0.2.5] - 2026-12-14
 
-### Sektor Latihan & Tata Letak Orbital
-- **Hierarki Massa (`massRank`) & Formasi Otomatis:** Sektor Latihan kini menata objek secara prosedural menjadi formasi **Orbital** (3 cincin semantik: Dalam Bintang, Tengah Planet, Luar Gugus Asteroid), **Circumbinary**, **Dual-Hub** (dilengkapi penjaga koridor tengah `±29°` agar node Hub A dan Hub B tidak bersenggolan di jalur jembatan), atau **Jittered Grid**.
-- **Sabuk Asteroid Komposit & Bioma Round-Robin:** Sabuk asteroid dirender dengan maksimal 2 elemen `<path>` komposit ringan. Setiap arketipe memiliki palet bioma prosedural yang diputar secara merata (round-robin) sebelum berulang, lengkap dengan bulan mini yang mengorbit pada planet.
-- **Opsi Sesi 4 sampai 16 Objek & Heavy Cap:** Konfigurasi sektor mendukung `4 | 6 | 8 | 12 | 16` objek dengan Heavy Cap pada sesi besar agar komposisi Black Hole, Bintang, Planet, dan Gugus Asteroid tetap proporsional.
+### Sektor Latihan dan tata letak orbital
+- Menambahkan tab `Latihan` dengan tata letak prosedural otomatis: formasi Orbital (3 cincin untuk Bintang, Planet, dan Gugus Asteroid), Circumbinary, Dual-Hub dengan jarak aman di koridor tengah, atau Jittered Grid.
+- Mendukung sesi `4 | 6 | 8 | 12 | 16` objek dengan batas proporsi objek berat, sabuk asteroid ringan, bioma prosedural bergilir agar tidak kembar berdekatan, serta bulan kecil yang mengorbit planet.
 
-### Generator Soal Eksak (12 Topik Aktif) & Arketipe Gelombang 2
-- **Mesin Generator Deterministik di `mathra-core`:** Generator berbasis miskonsepsi pedagogis menggunakan aritmetika eksak (`ExactValue`/`RBig`) dengan seed 50-bit aman untuk JS, evaluasi instan Pilihan Ganda maupun Mode Isian Eksak via IPC Tauri, serta jembatan **`Buka di Papan ↗`** untuk membedah langkah hitung.
-- **8 Topik Gelombang 1:** Urutan Operasi (`kabataku`), Pecahan (`pecahan`), Persamaan Linear 1 Variabel (`linear`), Persamaan Kuadrat (`kuadrat`), SPLDV (`spldv`), Eksponen & Logaritma (`eksponen_log`), Turunan Dasar (`turunan_dasar`), dan Konversi Biner & Bitwise (`biner_bitwise`).
-- **4 Topik & Arketipe Gelombang 2:** Integral Dasar (`integral_dasar`, Bintang Raksasa Biru), Determinan Matriks (`matriks_det`, Bintang Kuning/Pulsar), Kombinatorika & Faktorial (`kombinatorika`, Bintang Kerdil Merah), serta Statistika Deskriptif Mean (`statistika_dasar`, Gugus Asteroid).
+### Generator soal eksak (12 topik) dan arketipe kosmik
+- Mesin generator soal offline di `mathra-core` memakai perhitungan eksak dengan seed aman 50-bit, lengkap dengan Pilihan Ganda instan, Mode Isian Eksak, dan tombol `Buka di Papan ↗` untuk membedah penyelesaiannya.
+- Gelombang 1 (8 topik): Kabataku, Pecahan, Persamaan Linear 1 Variabel, Persamaan Kuadrat, SPLDV, Eksponen & Logaritma, Turunan Dasar, dan Biner & Bitwise.
+- Gelombang 2 (4 topik): Integral Dasar (Bintang Raksasa Biru), Determinan Matriks (Bintang Kuning/Pulsar), Kombinatorika & Faktorial (Bintang Kerdil Merah), dan Statistika Deskriptif Mean (Gugus Asteroid).
 
-### Kamera 2-Layer, Probe Dinamis, & Remnant Permanen
-- **Kamera 2-Layer Asimetris:** Memisahkan kanvas dunia (`.sector-world`, Bounded Pan/Zoom) dari panel soal KaTeX pada `scale(1)` (`.practice-callout-overlay`) agar rumus selalu tajam saat Focus Zoom di Desktop maupun Android Portrait.
-- **Pesawat Probe Recon Ship:** Desain ulang pesawat menjadi Sleek Sci-Fi Recon Ship dengan orientasi rotasi dinamis (shortest-angle accumulation), nyala twin ion thruster saat terbang, scanner cone tipis saat fokus, serta reaksi fisik recoil saat jawaban salah dan evasive pullback saat perisai habis.
-- **Efek Hancur & 6 Wujud Remnant Permanen:** Saat Shield 0/3, objek memutar efek hancur singkat (~500 ms, auto-cleanup DOM) lalu berganti menjadi remnant permanen: **Puing** (Planet Batu), **Inti** (Planet Gas), **Retakan** (Black Hole), **Offline** (Planet AI), **Nebula** (Bintang), dan **Tersebar** (Gugus Asteroid). Jika pusat/hub orbit gagal, garis cincin dan jembatannya berubah putus-putus redup.
-- **Kotak Hitam Evaluasi & Banner Sektor Tuntas:** Klik remnant kapan saja untuk meninjau riwayat percobaan salah beserta `diagnostic_hint`. Panel evaluasi menjaga header dan tombol aksi tetap menempel, dan banner **Sektor Tuntas** muncul begitu seluruh objek selesai diproses.
+### Kamera fokus, pesawat probe, dan remnant permanen
+- Kamera 2 lapis memisahkan geser/zoom peta orbital dari panel soal KaTeX agar rumus selalu tajam saat fokus di Desktop maupun Android Portrait.
+- Pesawat probe dirancang ulang dengan rotasi dinamis mengikuti arah terbang dan sudut pandang ke objek, nyala thruster saat meluncur, dorongan mundur saat jawaban salah, serta mundur menghindar saat perisai habis.
+- Saat perisai menyentuh `0/3`, objek memutar efek hancur singkat lalu berubah menjadi remnant permanen (Puing, Inti, Retakan, Offline, Nebula, atau Tersebar). Ketuk remnant kapan saja untuk membuka Kotak Hitam Evaluasi, dan banner `Sektor Tuntas` muncul begitu seluruh objek selesai dikerjakan.
 
-### Mode Remedial & Zoom Rumus Soal
-- **Riwayat Penguasaan Offline-First (`practiceMastery.ts`):** Mencatat statistik per topik (`attempts`, `clearedCount`, `collapsedCount`, `totalShieldLost`, `lastSeenAt`, dan maks 3 `recentMistakes`) ke `localStorage` berversi dengan sanitasi aman, serta tombol **Reset Riwayat Latihan**.
-- **Pindai & Latih Titik Lemah:** Preset **`Pindai Titik Lemah`** di Popover Konfigurasi dan tombol cepat **`Latih Titik Lemah`** di banner `Sektor Tuntas` memilih 2 sampai 4 topik terlemah secara deterministik, disertai penanda halus **Mode Remedial** di HUD.
-- **Zoom Rumus Soal Tajam & Quick Inspect (`⤢`):** Kontrol `A−` / `1×` / `A+` mengubah `--practice-math-scale` (`1×`, `1.25×`, `1.45×`) murni lewat `font-size` (tanpa `transform: scale()`) dengan `overflow-x: auto` untuk matriks/deret lebar. Tombol `⤢` atau ketuk kotak rumus membuka Quick Inspect skala `~1.7×` dengan prioritas `Esc` bertingkat (tutup inspect dulu sebelum keluar dari Focus Zoom).
-
-### Performa, Tema Terang, & Polish Lintas Tab
-- **Mode Ringan (`.is-lite-mode`):** Saklar di Pengaturan (bawaan awal mengikuti `prefers-reduced-motion`) mematikan animasi kontinu, efek partikel, blur overlay, serta menurunkan gerak skin Papan Utama secara sementara.
-- **Latar Kosmik Prosedural & Viewport Culling:** Latar Papan Utama berbagi mesin kosmik prosedural dengan landmark langka (`includeLandmarks`), palet tinta astronomi yang kontras di Tema Terang, culling `.is-offscreen` aman (`visibility: hidden`), serta konsistensi `autoHideTopbar` antar tab `Latihan | Papan | Grafik`.
+### Mode remedial, zoom soal, dan mode ringan
+- Riwayat latihan tersimpan lokal secara offline untuk melacak topik yang paling sering salah. Tombol `Pindai Titik Lemah` di pengaturan sektor dan `Latih Titik Lemah` di banner selesai langsung menyusun sesi remedial dari topik terlemah, disertai tombol reset riwayat.
+- Panel soal dilengkapi kontrol ukuran font KaTeX tajam (`A− / 1× / A+`) dan mode perbesar instan (`⤢`) yang bisa ditutup lewat tombol `×` atau `Esc`.
+- Menambahkan saklar `Mode Ringan` di Pengaturan untuk mematikan animasi berat pada perangkat hemat daya, palet tinta astronomi yang jelas di Tema Terang, serta optimasi culling kartu di luar layar.
 
 ## [0.2.0] - 2026-12-11
 
 ### Cosmos Edition
 - 44 skin SVG bawaan (18 pesawat kartu soal, 16 pabrik solver, 10 stasiun widget) beserta dukungan skin kustom `.mathra-skin.json` dengan sanitasi ketat.
 - 5 latar papan prosedural (Orbital, Blueprint, Sektor, Grid, Polos) dan mode auto-hide bilah atas serta kontrol bawah.
-- Perluasan materi lengkap SD sampai Kuliah (70 preset Katalog Rumus dengan filter jenjang), zoom 2 fase 60fps anti-blur, perbaikan Linux/Android, serta workflow rilis lintas platform (Windows, Linux, Android ARM64) dengan `SHA256SUMS.txt`.
+- Perluasan materi SD sampai Kuliah (70 preset Katalog Rumus dengan filter jenjang), zoom 2 fase 60fps anti-blur, perbaikan Linux/Android, serta workflow rilis lintas platform (Windows, Linux, Android ARM64) dengan `SHA256SUMS.txt`.
 
 ## [0.1.0] - 2026-12-08
 
 ### Neon Edition
-- Rilis perdana papan matematika interaktif offline Mathra berbasis Rust (`mathra-core`) + Tauri v2 + KaTeX + MathLive untuk Windows, Linux, dan Android.
+- Rilis perdana papan matematika interaktif offline Mathra berbasis Rust (`mathra-core`), Tauri v2, KaTeX, dan MathLive untuk Windows, Linux, dan Android.

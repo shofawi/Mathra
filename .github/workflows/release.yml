@@ -12,9 +12,9 @@ on:
         default: false
         type: boolean
       release_tag:
-        description: "Release tag name (used only when publish_release is checked, e.g. v0.2.5)"
+        description: "Release tag name (used only when publish_release is checked, e.g. v0.2.7)"
         required: false
-        default: "v0.2.5"
+        default: "v0.2.7"
         type: string
 
 permissions:
@@ -256,6 +256,8 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GITHUB_REF: ${{ github.ref }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
         run: |
           mkdir -p dist-release
           BUILD_TOOLS="$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)"
@@ -268,7 +270,7 @@ jobs:
           "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED_APK" /tmp/mathra-aligned.apk
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/release.keystore
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > /tmp/release.keystore
             OUT_APK="dist-release/Mathra-android-arm64-release.apk"
             "$BUILD_TOOLS/apksigner" sign \
               --v4-signing-enabled false \
@@ -280,7 +282,11 @@ jobs:
               /tmp/mathra-aligned.apk
             rm -f /tmp/release.keystore
           else
-            echo "Notice: ANDROID_KEYSTORE_BASE64 secret not set; signing with ephemeral CI keystore."
+            if [[ "$GITHUB_REF" == refs/tags/v* ]] || [ "$PUBLISH_RELEASE" = "true" ]; then
+              echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing on a release build! Refusing to sign with an ephemeral keystore because that breaks in-place Android updates." >&2
+              exit 1
+            fi
+            echo "Notice: ANDROID_KEYSTORE_BASE64 secret not set on non-release run; signing with ephemeral CI keystore."
             keytool -genkeypair -v \
               -keystore /tmp/ci-debug.keystore \
               -storepass android \
@@ -294,7 +300,7 @@ jobs:
             "$BUILD_TOOLS/apksigner" sign \
               --v4-signing-enabled false \
               --ks /tmp/ci-debug.keystore \
-              --ks-pass pass:android \
+              -ks-pass pass:android \
               --ks-key-alias androiddebugkey \
               --key-pass pass:android \
               --out "$OUT_APK" \
@@ -303,7 +309,7 @@ jobs:
           fi
 
           rm -f /tmp/mathra-aligned.apk dist-release/*.idsig
-          "$BUILD_TOOLS/apksigner" verify --verbose "$OUT_APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_APK"
           ls -lh dist-release
 
       - name: Upload Android artifacts

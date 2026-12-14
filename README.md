@@ -47,17 +47,17 @@ Mathra dirancang sebagai ruang belajar matematika visual tempat pengguna bisa be
 
 Lihat catatan lengkap seluruh versi di [CHANGELOG.md](CHANGELOG.md).
 
-- Bedah langkah `Dari mana?` dan alur kalkulus yang lebih utuh: baris langkah tertentu kini bisa dibuka satu tingkat untuk melihat asal perhitungannya tanpa memenuhi tampilan utama. Pada integral tentu, Mathra menampilkan alasan metode, pergeseran batas $x \to u$, serta bentuk substitusi mentah sebelum hasil akhir; aturan pembagian turunan menyederhanakan faktor polinomial secara eksak (`poly_gcd`), dan integral parsial merapikan susunan $uv$ serta menjabarkan $\int v\,du$ sebelum pemfaktoran.
-- Mode `Penuh` yang lebih nyaman dibaca dan ringan: rumus langkah utama dirender memakai `\displaystyle`, skalanya otomatis membesar saat layar penuh, dan tersedia tombol zoom `A−` / `A+` (`90%` sampai `150%`) yang tersimpan otomatis. Latar modal juga diganti ke scrim solid tanpa blur berat sehingga buka-tutup `Dari mana?` tetap responsif tanpa menggeser posisi gulir.
-- Kartu catatan LaTeX dan tempel rumus dari luar: kartu catatan (`DATA SLATE`) merender rumus `$...$` maupun `$$...$$` saat dibaca dan kembali ke teks mentah saat disunting. Menempel rumus lewat `Ctrl+V` di papan otomatis membersihkan pembatas LaTeX dan mengubah matriks array `[[...]]` menjadi `\begin{bmatrix}...\end{bmatrix}`, sedangkan teks biasa atau objek JSON dialihkan aman ke kartu catatan.
-- Konsistensi notasi dan perbaikan lintas platform: penyajian KaTeX diperluas ke kartu Operasi Pecahan, label FPB, banner grafik turunan, serta Eliminasi Gauss-Jordan (panah transformasi dan kebalikan pivot pecahan). Porogapit desimal kini selalu menulis `0,` beserta penanda digit pinjaman, kontras Porogapit bulat diperkuat di tema gelap, router `det(M)` langsung memunculkan metode determinan matriks, angka besar seperti `8^50` tidak terpotong oleh scrollbar, dan tata letak Sektor Latihan diperbaiki untuk Windows WebView2 serta rotasi layar Android.
+- Bedah langkah `Dari mana?` dan kalkulus lebih jelas: baris langkah tertentu kini bisa dibuka satu tingkat untuk melihat asal hitungannya tanpa memenuhi tampilan utama. Pada integral tentu, Mathra menampilkan alasan metode, pergeseran batas $x \to u$, serta bentuk substitusi mentah sebelum angka akhir; aturan pembagian turunan menyederhanakan faktor polinomial secara eksak, dan integral parsial merapikan hasil kali $uv$ serta menjabarkan $\int v\,du$ sebelum difaktorkan.
+- Mode `Penuh` yang lebih lega dan ringan: rumus langkah utama memakai tampilan besar (display style) yang otomatis membesar di layar penuh, lengkap dengan tombol zoom `A−` / `A+` (`90%` sampai `150%`) yang tersimpan otomatis. Latar modal juga tidak lagi memakai blur berat sehingga buka-tutup `Dari mana?` lebih responsif dan tidak menggeser posisi gulir.
+- Catatan LaTeX dan tempel rumus cepat: kartu catatan (`DATA SLATE`) merender rumus `$...$` maupun `$$...$$` saat dibaca dan kembali ke teks mentah saat diklik ganda untuk disunting. Menempel rumus lewat `Ctrl+V` di papan otomatis membersihkan pembatas LaTeX dan mengubah matriks array `[[...]]` menjadi matriks LaTeX, sedangkan teks biasa atau objek JSON masuk aman ke kartu catatan.
+- Perapian notasi dan perbaikan lintas platform: kartu Operasi Pecahan, label FPB, banner grafik turunan, serta Eliminasi Gauss-Jordan (panah transformasi dan kebalikan eksak pivot pecahan) kini tampil rapi dengan KaTeX. Porogapit desimal selalu menulis `0,` beserta penanda digit pinjaman, kontras Porogapit bulat diperkuat di tema gelap, `det(M)` langsung menawarkan metode determinan matriks, angka besar seperti `8^50` tidak terpotong scrollbar, dan tata letak Sektor Latihan diperbaiki untuk Windows serta rotasi layar Android.
 
 ## Pembaruan v0.2.5 · Sektor Latihan Orbital & Remedial
 
-- **Tab Sektor Latihan (12 Topik Eksak Deterministik):** Latihan soal offline tanpa AI yang langsung terhubung ke mesin `mathra-core` dengan opsi Pilihan Ganda instan dan Mode Isian Eksak. Mencakup 12 topik dari SD sampai Kuliah: Kabataku, Pecahan, Linear 1 Variabel, Kuadrat, SPLDV, Statistika Deskriptif (Mean), Eksponen & Logaritma, Turunan Dasar, Integral Dasar, Determinan Matriks, Kombinatorika & Faktorial, serta Biner & Bitwise. Setiap soal punya tombol **`Buka di Papan ↗`** untuk membedah langkah penyelesaiannya.
-- **Tata Letak Orbital Berbasis Massa & Arketipe Kosmik:** Objek latihan otomatis membentuk sistem **Orbital** (3 cincin: Bintang, Planet, Gugus Asteroid), **Circumbinary**, **Dual-Hub** (dengan koridor jembatan tengah yang lega), atau **Jittered Grid** untuk sesi `4 | 6 | 8 | 12 | 16` objek. Tersedia 8 arketipe visual dengan bioma prosedural, pesawat probe **Recon Ship** berotasi dinamis, 6 wujud **remnant** permanen (*Puing*, *Inti*, *Retakan*, *Offline*, *Nebula*, *Tersebar*), dan **Kotak Hitam Evaluasi** untuk meninjau kesalahan.
-- **Mode Remedial (`Pindai Titik Lemah`) & Zoom Rumus Soal:** Riwayat latihan tersimpan lokal secara offline untuk mengurutkan topik prioritas remedial lewat tombol **`Pindai Titik Lemah`** di konfigurasi sektor maupun **`Latih Titik Lemah`** pada banner `Sektor Tuntas`. Panel soal dilengkapi kontrol skala font KaTeX tajam (`A− / 1× / A+`) tanpa blur dan mode **Quick Inspect (`⤢`)** skala besar.
-- **Mode Ringan & Optimasi 60fps:** Saklar **Mode Ringan** di Pengaturan mematikan animasi berat untuk perangkat hemat daya, dilengkapi palet tinta astronomi Tema Terang dan optimasi viewport culling di Papan Utama.
+- Tab Sektor Latihan (12 topik eksak): latihan soal offline langsung dari mesin `mathra-core` dengan Pilihan Ganda instan dan Mode Isian Eksak, mencakup Kabataku, Pecahan, Linear, Kuadrat, SPLDV, Statistika Mean, Eksponen & Logaritma, Turunan Dasar, Integral Dasar, Determinan Matriks, Kombinatorika, serta Biner & Bitwise. Setiap soal memiliki tombol `Buka di Papan ↗` untuk melihat langkahnya.
+- Tata letak orbital dan arketipe kosmik: objek latihan otomatis membentuk sistem Orbital (3 cincin untuk Bintang, Planet, dan Gugus Asteroid), Circumbinary, Dual-Hub, atau Jittered Grid untuk sesi `4 | 6 | 8 | 12 | 16` objek. Tersedia 8 arketipe visual dengan bioma prosedural, pesawat probe berotasi dinamis, 6 wujud remnant permanen, dan Kotak Hitam Evaluasi untuk meninjau kesalahan.
+- Mode remedial dan zoom rumus soal: riwayat latihan tersimpan lokal secara offline untuk memilih topik terlemah lewat `Pindai Titik Lemah` atau `Latih Titik Lemah` di banner `Sektor Tuntas`. Panel soal dilengkapi zoom font KaTeX (`A− / 1× / A+`) dan mode perbesar instan (`⤢`).
+- Mode Ringan dan optimasi 60fps: saklar Mode Ringan di Pengaturan mematikan animasi berat untuk perangkat hemat daya, dilengkapi palet tinta astronomi untuk Tema Terang dan culling kartu di luar layar.
 
 ## Pembaruan v0.2.0 · Cosmos
 
@@ -80,9 +80,10 @@ Lihat catatan lengkap seluruh versi di [CHANGELOG.md](CHANGELOG.md).
 Unduh file siap pakai terbaru melalui halaman [GitHub Releases](https://github.com/shofawi/Mathra/releases).
 
 ### Android (ARM64)
-1. Unduh file `Mathra-arm64-signed.apk` dari halaman Releases.
+1. Unduh file `Mathra-android-arm64-release.apk` dari halaman Releases.
 2. Buka file APK di ponsel Android kamu dan izinkan pemasangan dari sumber tidak dikenal jika diminta.
 3. Jalankan Mathra. Seluruh fitur langsung berjalan offline tanpa login atau koneksi internet.
+4. Catatan pembaruan: jika di ponsel sebelumnya terpasang versi lama atau build uji lokal dengan tanda tangan berbeda, hapus pemasangan lama satu kali saja sebelum memasang `Mathra-android-arm64-release.apk`. Pembaruan rilis resmi berikutnya bisa langsung menimpa tanpa menghapus aplikasi.
 
 ### Windows (x64)
 1. Unduh installer `.exe` (NSIS), `.msi`, atau versi portable `Mathra-windows-x64-portable.exe` dari halaman Releases.
@@ -119,8 +120,9 @@ install -Dm755 mathra-app ~/.local/bin/mathra
 - Buka cabang **Cara hitung** untuk menampilkan kartu pabrik solver yang sesuai dengan jenis soalnya. Di dalam kartu metode, kamu bisa:
   - Menekan **Putar** atau tombol panah `◀` / `▶` untuk melihat setiap langkah bergantian.
   - Menekan **Semua** untuk membuka seluruh ringkasan langkah sekaligus.
+  - Menekan **Dari mana?** pada langkah tertentu untuk melihat uraian tambahan satu tingkat (misalnya rincian turunan $u, v, u', v'$ atau proses substitusi).
   - Menekan **PNG** untuk menyimpan diagram SVG menjadi gambar beresolusi tinggi.
-  - Menekan **Penuh** agar tampilan lebih lega di layar ponsel maupun proyektor.
+  - Menekan **Penuh** agar tampilan lebih lega di layar ponsel maupun proyektor, lalu atur ukuran rumus dengan tombol `A−` / `A+`.
 
 ### 3. Menggabungkan kartu jadi operasi atau sistem persamaan
 - Seret satu kartu tepat ke atas kartu lain lalu lepaskan.
@@ -151,6 +153,7 @@ install -Dm755 mathra-app ~/.local/bin/mathra
 | `Shift + 0` | Mengembalikan zoom papan ke `100%` |
 | `Shift + F` | Masuk atau keluar dari Mode SS Bersih |
 | `Esc` | Keluar dari Mode SS Bersih, mode sambung jalur, atau menutup dialog |
+| `Ctrl + V` | Menempel rumus LaTeX atau matriks `[[...]]` langsung ke papan (teks biasa/JSON masuk ke kartu catatan) |
 | `Ctrl + Z` / `Ctrl + Y` | Undo dan Redo perubahan kartu di papan |
 | `Ctrl + \` | Membuka atau menyembunyikan panel Keypad kiri |
 
@@ -209,6 +212,8 @@ npm --prefix app run tauri -- build --no-bundle -- --offline
 # Android ARM64 APK (membutuhkan JDK 21, Android SDK, NDK, dan target aarch64-linux-android)
 cd app
 npx tauri android build --apk --target aarch64
+# Hasil build lokal berada di app/src-tauri/gen/android/app/build/outputs/apk/universal/release/ (*release-unsigned.apk).
+# Agar bisa menimpa APK rilis GitHub di HP tanpa uninstall, sign APK hasil build lokal dengan `zipalign` + `apksigner` memakai keystore rilis yang sama seperti secret GitHub Actions.
 ```
 
 ## Lisensi
