@@ -878,6 +878,22 @@ fn simplify_once(expr: &Expr) -> Expr {
                     {
                         return scale_expr(c1 * c2, (**inner_r).clone());
                     }
+                    // Lift scalar out of right-hand product: `u * (c * v) -> (c * u) * v`.
+                    if !matches!(&l, Expr::Literal(_))
+                        && let Expr::Binary {
+                            op: BinaryOp::Mul,
+                            left: inner_l,
+                            right: inner_r,
+                        } = &r
+                        && let Expr::Literal(ExactValue::Rational(c)) = inner_l.as_ref()
+                    {
+                        let scaled_l = scale_expr(c.clone(), l);
+                        return simplify_once(&Expr::Binary {
+                            op: BinaryOp::Mul,
+                            left: Box::new(scaled_l),
+                            right: inner_r.clone(),
+                        });
+                    }
                     // Pull unary neg out of left or right factor: `(-u) * v -> -(u * v)`, `u * (-v) -> -(u * v)`.
                     if let Expr::Unary {
                         op: UnaryOp::Neg,
@@ -1076,10 +1092,121 @@ fn power_expr(base: Expr, exp: RBig) -> Expr {
 // 2. SYMBOLIC DIFFERENTIATION
 // =============================================================================
 
+fn poly_div_rem(a: &[RBig], b: &[RBig]) -> Option<(Vec<RBig>, Vec<RBig>)> {
+    let b = poly_trim(b.to_vec());
+    if b.is_empty() {
+        return None;
+    }
+    let mut rem = poly_trim(a.to_vec());
+    let deg_b = b.len() - 1;
+    let lead_b = b[deg_b].clone();
+    if rem.len() < b.len() {
+        return Some((Vec::new(), rem));
+    }
+    let mut quot = vec![RBig::ZERO; rem.len() - b.len() + 1];
+    while rem.len() >= b.len() {
+        let shift = rem.len() - b.len();
+        let coeff = &rem[rem.len() - 1] / &lead_b;
+        quot[shift] = coeff.clone();
+        for (i, bc) in b.iter().enumerate() {
+            let sub = &coeff * bc;
+            rem[shift + i] = &rem[shift + i] - sub;
+        }
+        rem = poly_trim(rem);
+    }
+    Some((poly_trim(quot), rem))
+}
+
+fn poly_gcd(a: &[RBig], b: &[RBig]) -> Vec<RBig> {
+    let mut x = poly_trim(a.to_vec());
+    let mut y = poly_trim(b.to_vec());
+    for _ in 0..32 {
+        if y.is_empty() {
+            break;
+        }
+        let Some((_, r)) = poly_div_rem(&x, &y) else {
+            break;
+        };
+        x = y;
+        y = r;
+    }
+    if x.is_empty() {
+        return vec![RBig::ONE];
+    }
+    let lead = x[x.len() - 1].clone();
+    if !lead.is_zero() {
+        for c in &mut x {
+            *c = &*c / &lead;
+        }
+    }
+    poly_trim(x)
+}
+
+/// Simplifies a rational polynomial quotient `num / den` in `var` using exact `RBig` polynomial
+/// arithmetic and Euclidean GCD. Returns `Some((simplified_expr, did_cancel_factor))`.
+fn simplify_rational_poly_quotient(num: &Expr, den: &Expr, var: &str) -> Option<(Expr, bool)> {
+    let p = extract_poly_coeffs(num, var, 12)?;
+    let q = extract_poly_coeffs(den, var, 12)?;
+    if q.is_empty() {
+        return None;
+    }
+    if p.is_empty() {
+        return Some((Expr::Literal(ExactValue::zero()), false));
+    }
+    let g = poly_gcd(&p, &q);
+    if g.len() > 1 {
+        let (p_red, rem_p) = poly_div_rem(&p, &g)?;
+        let (q_red, rem_q) = poly_div_rem(&q, &g)?;
+        if !rem_p.is_empty() || !rem_q.is_empty() || q_red.is_empty() {
+            return None;
+        }
+        if q_red.len() == 1 {
+            let scale = RBig::ONE / &q_red[0];
+            let p_scaled = poly_scale(&p_red, &scale);
+            return Some((simplify_expr(&poly_to_expr(&p_scaled, var)), true));
+        }
+        let lead_q = q_red[q_red.len() - 1].clone();
+        let (p_norm, q_norm) = if lead_q < RBig::ZERO {
+            (poly_scale(&p_red, &RBig::from(-1)), poly_scale(&q_red, &RBig::from(-1)))
+        } else {
+            (p_red, q_red)
+        };
+        return Some((
+            simplify_expr(&Expr::Binary {
+                op: BinaryOp::Div,
+                left: Box::new(poly_to_expr(&p_norm, var)),
+                right: Box::new(poly_to_expr(&q_norm, var)),
+            }),
+            true,
+        ));
+    }
+    // No common non-constant factor: still clean up unexpanded polynomial numerator while preserving
+    // factored denominator (e.g. `(x - 1)^2`).
+    let clean_num = poly_to_expr(&p, var);
+    Some((
+        simplify_expr(&Expr::Binary {
+            op: BinaryOp::Div,
+            left: Box::new(clean_num),
+            right: Box::new(den.clone()),
+        }),
+        false,
+    ))
+}
+
 /// Computes the exact simplified symbolic derivative `d(expr)/d(var)`.
 pub fn differentiate_expr(expr: &Expr, var: &str) -> Result<Expr, MathError> {
     let raw = diff_raw(expr, var)?;
-    Ok(simplify_expr(&raw))
+    let simplified = simplify_expr(&raw);
+    if let Expr::Binary {
+        op: BinaryOp::Div,
+        left,
+        right,
+    } = &simplified
+        && let Some((rat_simplified, _)) = simplify_rational_poly_quotient(left, right, var)
+    {
+        return Ok(rat_simplified);
+    }
+    Ok(simplified)
 }
 
 fn diff_raw(expr: &Expr, var: &str) -> Result<Expr, MathError> {
@@ -3354,6 +3481,252 @@ fn eval_calculus_str_rad(
     }
 }
 
+/// Structurally substitutes `var` with `value` without evaluating or simplifying the AST,
+/// preserving the raw substituted expression so students can see where numbers come from
+/// before exact `RBig` evaluation (Show-Before-Eval).
+#[must_use]
+pub fn substitute_unevaluated(expr: &Expr, var: &str, value: &Expr) -> Expr {
+    let safe_val = match value {
+        Expr::Literal(v) if v.is_negative() => Expr::Unary {
+            op: UnaryOp::Neg,
+            expr: Box::new(Expr::Literal(v.abs())),
+        },
+        other => other.clone(),
+    };
+    substitute_expr(expr, var, &safe_val)
+}
+
+fn format_unevaluated_diff(expr: &Expr, var: &str, upper: &Expr, lower: &Expr) -> String {
+    let hi = substitute_unevaluated(expr, var, upper);
+    let lo = substitute_unevaluated(expr, var, lower);
+    let hi_is_sum = matches!(
+        hi,
+        Expr::Binary {
+            op: BinaryOp::Add | BinaryOp::Sub,
+            ..
+        }
+    );
+    let lo_needs_paren = matches!(
+        lo,
+        Expr::Binary {
+            op: BinaryOp::Add | BinaryOp::Sub,
+            ..
+        } | Expr::Unary {
+            op: UnaryOp::Neg,
+            ..
+        }
+    ) || lo.to_latex().starts_with('-');
+    let hi_tex = if hi_is_sum {
+        format!(r"\left({}\right)", hi.to_latex())
+    } else {
+        hi.to_latex()
+    };
+    let lo_tex = if lo_needs_paren {
+        format!(r"\left({}\right)", lo.to_latex())
+    } else {
+        lo.to_latex()
+    };
+    format!("{hi_tex} - {lo_tex}")
+}
+
+fn format_diff_term_latex(expr: &Expr, var: &str) -> String {
+    if is_one_lit(expr) {
+        return format!("d{var}");
+    }
+    if is_neg_one_lit(expr) {
+        return format!("-d{var}");
+    }
+    format!(r"{}\, d{var}", format_integrand_latex(expr))
+}
+
+fn build_derivative_sub_steps(ast: &Expr, var: &str, deriv: &Expr) -> Vec<LinearStep> {
+    let mul_pair_expr = |a: &Expr, b: &Expr| -> Expr {
+        if is_one_lit(a) {
+            b.clone()
+        } else if is_one_lit(b) {
+            a.clone()
+        } else {
+            Expr::Binary {
+                op: BinaryOp::Mul,
+                left: Box::new(a.clone()),
+                right: Box::new(b.clone()),
+            }
+        }
+    };
+
+    match ast {
+        Expr::Binary {
+            op: BinaryOp::Div,
+            left: u,
+            right: v,
+        } if v.referenced_vars().contains(var) => {
+            let (Ok(du), Ok(dv)) = (differentiate_expr(u, var), differentiate_expr(v, var)) else {
+                return Vec::new();
+            };
+            let u_s = format!(r"u = {}, \quad u' = {}", u.to_latex(), du.to_latex());
+            let v_s = format!(r"v = {}, \quad v' = {}", v.to_latex(), dv.to_latex());
+            let num_raw_expr = Expr::Binary {
+                op: BinaryOp::Sub,
+                left: Box::new(mul_pair_expr(&du, v)),
+                right: Box::new(mul_pair_expr(u, &dv)),
+            };
+            let den_sq_expr = Expr::Binary {
+                op: BinaryOp::Pow,
+                left: v.clone(),
+                right: Box::new(Expr::Literal(ExactValue::from_int(2))),
+            };
+            let raw_formula = Expr::Binary {
+                op: BinaryOp::Div,
+                left: Box::new(num_raw_expr.clone()),
+                right: Box::new(den_sq_expr.clone()),
+            }
+            .to_latex();
+
+            let cancelled_note = match simplify_rational_poly_quotient(&num_raw_expr, &den_sq_expr, var) {
+                Some((_, true)) => {
+                    let expanded_num_tex = extract_poly_coeffs(&num_raw_expr, var, 12)
+                        .map(|p| poly_to_expr(&p, var).to_latex());
+                    if let Some(exp_tex) = expanded_num_tex {
+                        format!(
+                            "Jabarkan pembilang menjadi ${exp_tex}$, lalu coret faktor sama (berlaku untuk ${} \\neq 0$)",
+                            v.to_latex()
+                        )
+                    } else {
+                        format!(
+                            "Coret faktor sama pada pembilang dan penyebut (berlaku untuk ${} \\neq 0$)",
+                            v.to_latex()
+                        )
+                    }
+                }
+                _ => "Jabarkan pembilang lalu sederhanakan hasil akhirnya".to_string(),
+            };
+
+            vec![
+                LinearStep::new(
+                    LinearStepKind::Initial,
+                    "Ambil pembilang $u$ lalu cari turunannya $u'$",
+                    u_s.clone(),
+                    u_s,
+                ),
+                LinearStep::new(
+                    LinearStepKind::Initial,
+                    "Ambil penyebut $v$ lalu cari turunannya $v'$",
+                    v_s.clone(),
+                    v_s,
+                ),
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    r"Masukkan ke rumus pembagian $\frac{u'v - uv'}{v^{2}}$",
+                    raw_formula.clone(),
+                    raw_formula,
+                ),
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    cancelled_note,
+                    format!("f'({var})"),
+                    deriv.to_latex(),
+                ),
+            ]
+        }
+        Expr::Binary {
+            op: BinaryOp::Mul,
+            left: u,
+            right: v,
+        } if u.referenced_vars().contains(var) && v.referenced_vars().contains(var) => {
+            let (Ok(du), Ok(dv)) = (differentiate_expr(u, var), differentiate_expr(v, var)) else {
+                return Vec::new();
+            };
+            let u_s = format!(r"u = {}, \quad u' = {}", u.to_latex(), du.to_latex());
+            let v_s = format!(r"v = {}, \quad v' = {}", v.to_latex(), dv.to_latex());
+            let raw_formula = Expr::Binary {
+                op: BinaryOp::Add,
+                left: Box::new(mul_pair_expr(&du, v)),
+                right: Box::new(mul_pair_expr(u, &dv)),
+            }
+            .to_latex();
+            vec![
+                LinearStep::new(
+                    LinearStepKind::Initial,
+                    "Tandai faktor pertama $u$ dan turunannya $u'$",
+                    u_s.clone(),
+                    u_s,
+                ),
+                LinearStep::new(
+                    LinearStepKind::Initial,
+                    "Tandai faktor kedua $v$ dan turunannya $v'$",
+                    v_s.clone(),
+                    v_s,
+                ),
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Masukkan ke rumus perkalian $u'v + uv'$",
+                    raw_formula.clone(),
+                    raw_formula,
+                ),
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Sederhanakan suku-sukunya",
+                    format!("f'({var})"),
+                    deriv.to_latex(),
+                ),
+            ]
+        }
+        Expr::Binary {
+            op: BinaryOp::Pow,
+            left: inner,
+            right: exp,
+        } if inner.referenced_vars().contains(var)
+            && !matches!(inner.as_ref(), Expr::Var(v) if v == var)
+            && !exp.referenced_vars().contains(var) =>
+        {
+            let Ok(du) = differentiate_expr(inner, var) else {
+                return Vec::new();
+            };
+            let u_s = format!(r"u = {}, \quad u' = {}", inner.to_latex(), du.to_latex());
+            vec![
+                LinearStep::new(
+                    LinearStepKind::Initial,
+                    "Misalkan bagian dalam kurung sebagai $u$, lalu turunkan",
+                    u_s.clone(),
+                    u_s,
+                ),
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Turunkan pangkat luar lalu kalikan dengan $u'$",
+                    format!(r"\frac{{d}}{{d{var}}}\left(u^{{{}}}\right) \cdot u'", exp.to_latex()),
+                    deriv.to_latex(),
+                ),
+            ]
+        }
+        Expr::Call { name, args }
+            if args.len() == 1
+                && args[0].referenced_vars().contains(var)
+                && !matches!(&args[0], Expr::Var(v) if v == var) =>
+        {
+            let inner = &args[0];
+            let Ok(du) = differentiate_expr(inner, var) else {
+                return Vec::new();
+            };
+            let u_s = format!(r"u = {}, \quad u' = {}", inner.to_latex(), du.to_latex());
+            vec![
+                LinearStep::new(
+                    LinearStepKind::Initial,
+                    "Tandai isi fungsi sebagai $u$ lalu cari turunannya $u'$",
+                    u_s.clone(),
+                    u_s,
+                ),
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Turunkan fungsi luar $\\operatorname{{{name}}}(u)$ lalu kalikan dengan $u'$"),
+                    format!(r"\left(\operatorname{{{name}}}(u)\right)' \cdot u'"),
+                    deriv.to_latex(),
+                ),
+            ]
+        }
+        _ => Vec::new(),
+    }
+}
+
 fn substitute_expr(expr: &Expr, var: &str, replacement: &Expr) -> Expr {
     match expr {
         Expr::Literal(_) => expr.clone(),
@@ -3430,31 +3803,37 @@ pub fn generate_derivative_steps(
     let rule = describe_diff_rule(&ast, var);
     let d1 = differentiate_expr(&ast, var)?;
 
+    let d1_subs = build_derivative_sub_steps(&ast, var, &d1);
     let mut steps = vec![
-        LinearStep {
-            kind: LinearStepKind::Initial,
-            description: format!("Fungsi awal terhadap ${var}$"),
-            left_latex: format!("f({var})"),
-            right_latex: ast.to_latex(),
-        },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: rule.to_string(),
-            left_latex: format!(r"\frac{{d}}{{d{var}}}\left({}\right)", ast.to_latex()),
-            right_latex: d1.to_latex(),
-        },
+        LinearStep::new(
+            LinearStepKind::Initial,
+            format!("Fungsi awal terhadap ${var}$"),
+            format!("f({var})"),
+            ast.to_latex(),
+        ),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            rule,
+            format!(r"\frac{{d}}{{d{var}}}\left({}\right)", ast.to_latex()),
+            d1.to_latex(),
+        )
+        .with_sub_steps(d1_subs),
     ];
 
     if order >= 2 {
         let rule2 = describe_diff_rule(&d1, var);
         let d2 = differentiate_expr(&d1, var)?;
         let d2_tex = d2.to_latex();
-        steps.push(LinearStep {
-            kind: LinearStepKind::Conclude,
-            description: format!("Turunkan sekali lagi ({rule2})"),
-            left_latex: format!("f''({var})"),
-            right_latex: d2_tex.clone(),
-        });
+        let d2_subs = build_derivative_sub_steps(&d1, var, &d2);
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                format!("Turunkan sekali lagi ({rule2})"),
+                format!("f''({var})"),
+                d2_tex.clone(),
+            )
+            .with_sub_steps(d2_subs),
+        );
         let conclude_step = steps.len().saturating_sub(1);
         if let Some(visual) = build_derivative_tangent_visual(
             &ast,
@@ -3487,6 +3866,7 @@ pub fn generate_derivative_steps(
         description: "Turunan pertama".into(),
         left_latex: format!("f'({var})"),
         right_latex: d1_tex.clone(),
+        sub_steps: Vec::new(),
     });
     let conclude_step = steps.len().saturating_sub(1);
     if let Some(visual) = build_derivative_tangent_visual(
@@ -3665,18 +4045,21 @@ pub fn generate_stationary_points_steps(
             description: "Cari turunan pertama f'(x)".into(),
             left_latex: format!("f'({var})"),
             right_latex: d1.to_latex(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: "Syarat stasioner: f'(x) = 0".into(),
             left_latex: d1.to_latex(),
             right_latex: "0".into(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::DivideByCoefficient,
             description: "Selesaikan persamaan f'(x) = 0".into(),
             left_latex: outcome.to_latex(),
             right_latex: outcome.to_latex(),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -3697,6 +4080,7 @@ pub fn generate_stationary_points_steps(
             description: "Uji turunan kedua f''(x)".into(),
             left_latex: format!("f''({var})"),
             right_latex: d2.to_latex(),
+            sub_steps: Vec::new(),
         });
         for x0 in &crit_vals {
             let mut local = env.clone();
@@ -3738,6 +4122,7 @@ pub fn generate_stationary_points_steps(
                         x0.to_latex(),
                         y0.to_latex()
                     ),
+                    sub_steps: Vec::new(),
                 });
             }
         }
@@ -3747,6 +4132,7 @@ pub fn generate_stationary_points_steps(
             description: "Hasil titik stasioner".into(),
             left_latex: r"\text{Hasil}".into(),
             right_latex: outcome.to_latex(),
+            sub_steps: Vec::new(),
         });
     }
 
@@ -3985,6 +4371,7 @@ pub fn generate_indefinite_integral_steps(
         description: format!("Integralkan terhadap ${var}$"),
         left_latex: integral_tex.clone(),
         right_latex: integral_tex.clone(),
+        sub_steps: Vec::new(),
     }];
 
     let method_title = match plan {
@@ -3994,6 +4381,7 @@ pub fn generate_indefinite_integral_steps(
                 description: format!("Cari antiturunan $F({var})$ lalu tambahkan konstanta $C$"),
                 left_latex: format!("F({var}) + C"),
                 right_latex: summary.clone(),
+                sub_steps: Vec::new(),
             });
             "Integral Tak Tentu (Antiturunan)"
         }
@@ -4005,6 +4393,7 @@ pub fn generate_indefinite_integral_steps(
                 ),
                 left_latex: format!("F({var}) + C"),
                 right_latex: summary.clone(),
+                sub_steps: Vec::new(),
             });
             "Integral Tak Tentu (Invers Trigonometri)"
         }
@@ -4022,6 +4411,7 @@ pub fn generate_indefinite_integral_steps(
                 description: format!("Misalkan ${sub_var}$ untuk menyederhanakan bentuk integral"),
                 left_latex: misal_tex.clone(),
                 right_latex: misal_tex,
+                sub_steps: Vec::new(),
             });
 
             // Step 2: Turunkan u lalu nyatakan dx dalam du (left == right so no stray `=`!).
@@ -4035,6 +4425,7 @@ pub fn generate_indefinite_integral_steps(
                 description: format!("Turunkan ${sub_var}$ terhadap ${var}$, lalu cari $d{var}$"),
                 left_latex: diff_imp_tex.clone(),
                 right_latex: diff_imp_tex,
+                sub_steps: Vec::new(),
             });
 
             // Step 3: Substitusi ke soal dan sederhanakan ke variabel u.
@@ -4060,6 +4451,7 @@ pub fn generate_indefinite_integral_steps(
                 ),
                 left_latex: sub_left,
                 right_latex: int_u_tex.clone(),
+                sub_steps: Vec::new(),
             });
 
             // Step 4: Integralkan dalam variabel u.
@@ -4069,6 +4461,7 @@ pub fn generate_indefinite_integral_steps(
                 description: format!("Integralkan terhadap ${sub_var}$ lalu tambah konstanta $C$"),
                 left_latex: int_u_tex,
                 right_latex: antideriv_in_u_tex.clone(),
+                sub_steps: Vec::new(),
             });
 
             // Step 5 (and optional positivity note): Kembalikan u = ... ke variabel asal.
@@ -4082,6 +4475,7 @@ pub fn generate_indefinite_integral_steps(
                     description: format!("Kembalikan ${sub_var} = {u_tex}$ ke variabel asal"),
                     left_latex: antideriv_in_u_tex.clone(),
                     right_latex: raw_summary,
+                    sub_steps: Vec::new(),
                 });
                 steps.push(LinearStep {
                     kind: LinearStepKind::Conclude,
@@ -4091,6 +4485,7 @@ pub fn generate_indefinite_integral_steps(
                     ),
                     left_latex: integral_tex.clone(),
                     right_latex: summary.clone(),
+                    sub_steps: Vec::new(),
                 });
             } else {
                 steps.push(LinearStep {
@@ -4098,6 +4493,7 @@ pub fn generate_indefinite_integral_steps(
                     description: format!("Kembalikan ${sub_var} = {u_tex}$ ke hasil akhir"),
                     left_latex: integral_tex.clone(),
                     right_latex: summary.clone(),
+                    sub_steps: Vec::new(),
                 });
             }
 
@@ -4130,21 +4526,20 @@ pub fn generate_indefinite_integral_steps(
             tabular_rows,
         } => {
             // Step 1: Pilih u dan dv (left == right so no stray `=`!).
+            let dv_diff_tex = format_diff_term_latex(&dv_expr, var);
+            let du_diff_tex = format_diff_term_latex(&du_expr, var);
             let pick_tex = format!(
-                r"u = {}, \quad dv = {}\, d{var}",
-                u_expr.to_latex(),
-                format_integrand_latex(&dv_expr)
+                r"u = {}, \quad dv = {dv_diff_tex}",
+                u_expr.to_latex()
             );
             if tabular_rows.len() >= 3 {
                 // Polynomial of degree >= 2: tabular integration by parts.
-                steps.push(LinearStep {
-                    kind: LinearStepKind::CombineLikeTerms,
-                    description:
-                        "Pakai integral parsial tabular: turunkan $u$ sampai $0$ dan integralkan $dv$ berulang"
-                            .into(),
-                    left_latex: pick_tex.clone(),
-                    right_latex: pick_tex,
-                });
+                steps.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Polinomial berderajat tinggi paling cepat diselesaikan dengan tabel parsial: turunkan $u$ sampai $0$ dan integralkan $dv$ berulang",
+                    pick_tex.clone(),
+                    pick_tex,
+                ));
 
                 // Step 2: Signed diagonal product terms (+, −, +, ...).
                 let mut d_col_latex = Vec::with_capacity(tabular_rows.len() + 1);
@@ -4180,27 +4575,26 @@ pub fn generate_indefinite_integral_steps(
                 d_col_latex.push("0".to_string());
 
                 let diag_tex = diag_parts.join("");
-                steps.push(LinearStep {
-                    kind: LinearStepKind::CombineLikeTerms,
-                    description:
-                        "Kalikan secara diagonal dengan tanda bergantian (+, −, +)".into(),
-                    left_latex: diag_tex.clone(),
-                    right_latex: diag_tex,
-                });
+                steps.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Kalikan secara diagonal dengan tanda bergantian (+, -, +)",
+                    diag_tex.clone(),
+                    diag_tex,
+                ));
 
-                steps.push(LinearStep {
-                    kind: LinearStepKind::CombineLikeTerms,
-                    description: "Sederhanakan, gabungkan suku sejenis, lalu tambah $C$".into(),
-                    left_latex: format!("F({var}) + C"),
-                    right_latex: summary.clone(),
-                });
+                steps.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Sederhanakan, gabungkan suku sejenis, lalu tambah $C$",
+                    format!("F({var}) + C"),
+                    summary.clone(),
+                ));
 
-                steps.push(LinearStep {
-                    kind: LinearStepKind::Conclude,
-                    description: "Hasil integral tak tentu".into(),
-                    left_latex: integral_tex,
-                    right_latex: summary.clone(),
-                });
+                steps.push(LinearStep::new(
+                    LinearStepKind::Conclude,
+                    "Hasil integral tak tentu",
+                    integral_tex,
+                    summary.clone(),
+                ));
 
                 let visual = IntegralVisualTrace::TabularByParts {
                     var: var.to_string(),
@@ -4223,24 +4617,25 @@ pub fn generate_indefinite_integral_steps(
             }
 
             // Single-step integration by parts: u*v - integral(v du).
-            steps.push(LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: "Pilih $u$ untuk diturunkan dan $dv$ untuk diintegralkan".into(),
-                left_latex: pick_tex.clone(),
-                right_latex: pick_tex,
-            });
+            let pick_desc = if matches!(&u_expr, Expr::Call { name, .. } if name == "ln") {
+                "Menurut aturan LIATE, pilih fungsi logaritma sebagai $u$ agar turunannya jadi aljabar, lalu sisanya sebagai $dv$"
+            } else {
+                "Menurut aturan LIATE, pilih $u$ yang turunannya cepat menyederhana dan $dv$ yang mudah diintegralkan"
+            };
+            steps.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                pick_desc,
+                pick_tex.clone(),
+                pick_tex,
+            ));
 
-            let du_v_tex = format!(
-                r"du = {}\, d{var}, \quad v = {}",
-                format_integrand_latex(&du_expr),
-                v_expr.to_latex()
-            );
-            steps.push(LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: "Cari turunan $du$ dan antiturunan $v$".into(),
-                left_latex: du_v_tex.clone(),
-                right_latex: du_v_tex,
-            });
+            let du_v_tex = format!(r"du = {du_diff_tex}, \quad v = {}", v_expr.to_latex());
+            steps.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Turunkan $u$ untuk mendapat $du$, lalu integralkan $dv$ untuk mendapat $v$",
+                du_v_tex.clone(),
+                du_v_tex,
+            ));
 
             let uv_expr = simplify_expr(&Expr::Binary {
                 op: BinaryOp::Mul,
@@ -4250,19 +4645,51 @@ pub fn generate_indefinite_integral_steps(
             let uv_tex = uv_expr.to_latex();
             let v_du_tex = format_integrand_latex(&v_du_expr);
             let formula_applied = format!(r"{uv_tex} - \int {v_du_tex}\, d{var}");
-            steps.push(LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: r"Terapkan rumus $\int u\, dv = u \cdot v - \int v\, du$".into(),
-                left_latex: r"u \cdot v - \int v\, du".into(),
-                right_latex: formula_applied,
-            });
+            steps.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                r"Masukkan ke rumus integral parsial $\int u\, dv = u \cdot v - \int v\, du$",
+                r"u \cdot v - \int v\, du",
+                formula_applied.clone(),
+            ));
 
-            steps.push(LinearStep {
-                kind: LinearStepKind::Conclude,
-                description: "Hasil integral tak tentu".into(),
-                left_latex: integral_tex,
-                right_latex: summary.clone(),
-            });
+            let mut conclude_desc = "Hasil integral tak tentu";
+            if let Some(rem_anti) = antiderivative_expr(&v_du_expr, var) {
+                let rem_tex = rem_anti.to_latex();
+                let expanded_expr = simplify_expr(&Expr::Binary {
+                    op: BinaryOp::Sub,
+                    left: Box::new(uv_expr.clone()),
+                    right: Box::new(rem_anti.clone()),
+                });
+                let expanded_tex = expanded_expr.to_latex();
+                let expanded_summary = format!("{expanded_tex} + C");
+                let rem_sub = vec![LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Cari antiturunan integral sisa terhadap ${var}$"),
+                    format!(r"\int {v_du_tex}\, d{var}"),
+                    rem_tex.clone(),
+                )];
+                steps.push(
+                    LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!(
+                            "Hitung integral sisanya ($\\int {v_du_tex}\\,d{var} = {rem_tex}$), lalu gabungkan"
+                        ),
+                        formula_applied,
+                        expanded_summary,
+                    )
+                    .with_sub_steps(rem_sub),
+                );
+                if expanded_tex != anti.to_latex() {
+                    conclude_desc = "Faktorkan bentuk akhir agar lebih ringkas";
+                }
+            }
+
+            steps.push(LinearStep::new(
+                LinearStepKind::Conclude,
+                conclude_desc,
+                integral_tex,
+                summary.clone(),
+            ));
 
             let visual = IntegralVisualTrace::SingleByParts {
                 var: var.to_string(),
@@ -4290,6 +4717,7 @@ pub fn generate_indefinite_integral_steps(
         description: "Hasil integral tak tentu".into(),
         left_latex: integral_tex,
         right_latex: summary.clone(),
+        sub_steps: Vec::new(),
     });
 
     Ok(MethodStepsOutput::StepsList {
@@ -4335,7 +4763,7 @@ fn generate_definite_integral_steps_rad(
     let f64_env: BTreeMap<String, f64> = env.iter().map(|(k, v)| (k.clone(), v.to_f64())).collect();
     let gk_check = integrate_gauss_kronrod_f64(&ast, &var, a_val.to_f64(), b_val.to_f64(), &f64_env);
 
-    if !force_numeric && let Some(anti) = antiderivative_expr(&ast, &var) {
+    if !force_numeric && let Some((anti, plan)) = antiderivative_with_plan(&ast, &var) {
         let fa_expr = substitute_expr(&anti, &var, &a_ast);
         let fb_expr = substitute_expr(&anti, &var, &b_ast);
         if let (Ok(fa), Ok(fb)) = (fa_expr.eval(env), fb_expr.eval(env))
@@ -4353,35 +4781,243 @@ fn generate_definite_integral_steps_rad(
                 }
             }
             let fa_fmt = if fa.is_negative() {
-                format!("({})", fa.to_latex())
+                format!(r"\left({}\right)", fa.to_latex())
             } else {
                 fa.to_latex()
             };
             let body_tex = format_integrand_latex(&ast);
             let a_tex = a_ast.to_latex();
             let b_tex = b_ast.to_latex();
+            let integral_tex = format!(r"\int_{{{a_tex}}}^{{{b_tex}}} {body_tex}\, d{var}");
             let result_latex = diff.to_latex();
             let result_f64 = diff.to_f64();
-            let steps = vec![
-                LinearStep {
-                    kind: LinearStepKind::Initial,
-                    description: format!("Cari antiturunan $F({var})$"),
-                    left_latex: format!("F({var})"),
-                    right_latex: anti.to_latex(),
-                },
-                LinearStep {
-                    kind: LinearStepKind::CombineLikeTerms,
-                    description: format!("Hitung batas atas $F({b_tex})$ dan batas bawah $F({a_tex})$"),
-                    left_latex: format!("F({b_tex}) - F({a_tex})"),
-                    right_latex: format!("{} - {fa_fmt}", fb.to_latex()),
-                },
-                LinearStep {
-                    kind: LinearStepKind::Conclude,
-                    description: "Hasil integral tentu (Teorema Dasar Kalkulus)".into(),
-                    left_latex: format!(r"\int_{{{a_tex}}}^{{{b_tex}}} {body_tex}\, d{var}"),
-                    right_latex: result_latex.clone(),
-                },
-            ];
+
+            let mut steps: Vec<LinearStep> = Vec::new();
+            match plan {
+                AntiderivPlan::Substitution {
+                    sub_var,
+                    u_expr,
+                    du_expr,
+                    integrand_in_u,
+                    antideriv_in_u,
+                } => {
+                    let ua_raw = substitute_unevaluated(&u_expr, &var, &a_ast);
+                    let ub_raw = substitute_unevaluated(&u_expr, &var, &b_ast);
+                    if let (Ok(ua_val), Ok(ub_val)) = (ua_raw.eval(env), ub_raw.eval(env))
+                        && let (Ok(ga_val), Ok(gb_val)) = (
+                            substitute_expr(&antideriv_in_u, &sub_var, &Expr::Literal(ua_val.clone()))
+                                .eval(env),
+                            substitute_expr(&antideriv_in_u, &sub_var, &Expr::Literal(ub_val.clone()))
+                                .eval(env),
+                        )
+                        && gb_val.checked_sub(&ga_val).ok().as_ref() == Some(&diff)
+                    {
+                        let u_tex = u_expr.to_latex();
+                        let du_tex = du_expr.to_latex();
+                        let ua_tex = ua_val.to_latex();
+                        let ub_tex = ub_val.to_latex();
+                        let dx_rhs = format_dx_rhs_latex(&du_expr, &sub_var);
+                        let integrand_in_u_tex = format_integrand_latex(&integrand_in_u);
+                        let int_u_bounds_tex =
+                            format!(r"\int_{{{ua_tex}}}^{{{ub_tex}}} {integrand_in_u_tex}\, d{sub_var}");
+
+                        let simplified_ast = simplify_expr(&ast);
+                        let (subbed_ast, replaced) =
+                            replace_subexpr(&simplified_ast, &u_expr, &Expr::Var(sub_var.clone()));
+                        let sub_left = if replaced {
+                            format!(
+                                r"\int_{{{ua_tex}}}^{{{ub_tex}}} {} \cdot {dx_rhs}",
+                                format_integrand_latex(&subbed_ast)
+                            )
+                        } else {
+                            integral_tex.clone()
+                        };
+
+                        let ga_fmt = if ga_val.is_negative() {
+                            format!(r"\left({}\right)", ga_val.to_latex())
+                        } else {
+                            ga_val.to_latex()
+                        };
+                        let raw_bounds_diff = format_unevaluated_diff(
+                            &antideriv_in_u,
+                            &sub_var,
+                            &Expr::Literal(ub_val.clone()),
+                            &Expr::Literal(ua_val.clone()),
+                        );
+                        let bounds_shift_tex = format!(
+                            r"{var} = {a_tex} \implies {sub_var} = {ua_tex}, \quad {var} = {b_tex} \implies {sub_var} = {ub_tex}"
+                        );
+                        let sub_details = vec![
+                            LinearStep::new(
+                                LinearStepKind::Initial,
+                                format!("Hitung batas bawah dengan memasukkan ${var} = {a_tex}$ ke ${sub_var} = {u_tex}$"),
+                                format!("{sub_var}({a_tex})"),
+                                format!("{} = {ua_tex}", ua_raw.to_latex()),
+                            ),
+                            LinearStep::new(
+                                LinearStepKind::Initial,
+                                format!("Hitung batas atas dengan memasukkan ${var} = {b_tex}$ ke ${sub_var} = {u_tex}$"),
+                                format!("{sub_var}({b_tex})"),
+                                format!("{} = {ub_tex}", ub_raw.to_latex()),
+                            ),
+                            LinearStep::new(
+                                LinearStepKind::CombineLikeTerms,
+                                format!("Turunkan ${sub_var}$ terhadap ${var}$ agar $d{var}$ bisa diganti $d{sub_var}$"),
+                                format!(r"\frac{{d{sub_var}}}{{d{var}}} = {du_tex} \implies d{var} = {dx_rhs}"),
+                                format!(r"\frac{{d{sub_var}}}{{d{var}}} = {du_tex} \implies d{var} = {dx_rhs}"),
+                            ),
+                            LinearStep::new(
+                                LinearStepKind::CombineLikeTerms,
+                                format!("Masukkan ke integral sehingga faktor ${var}$ saling mencoret"),
+                                sub_left,
+                                int_u_bounds_tex.clone(),
+                            ),
+                        ];
+
+                        steps.push(LinearStep::new(
+                            LinearStepKind::Initial,
+                            format!(
+                                "Turunan ${u_tex}$ adalah ${du_tex}$, yang sebanding dengan faktor lain di luar kurung. Kita pakai substitusi ${sub_var} = {u_tex}$."
+                            ),
+                            integral_tex.clone(),
+                            integral_tex.clone(),
+                        ));
+                        steps.push(
+                            LinearStep::new(
+                                LinearStepKind::CombineLikeTerms,
+                                format!("Geser batas integrasi dari ${var}$ ke ${sub_var}$ supaya tidak perlu substitusi balik"),
+                                bounds_shift_tex.clone(),
+                                bounds_shift_tex,
+                            )
+                            .with_sub_steps(sub_details),
+                        );
+                        steps.push(LinearStep::new(
+                            LinearStepKind::CombineLikeTerms,
+                            format!("Integralkan bentuk sederhana dalam ${sub_var}$"),
+                            int_u_bounds_tex,
+                            format!(
+                                r"\left[{}\right]_{{{ua_tex}}}^{{{ub_tex}}}",
+                                antideriv_in_u.to_latex()
+                            ),
+                        ));
+                        steps.push(LinearStep::new(
+                            LinearStepKind::CombineLikeTerms,
+                            format!("Masukkan batas atas ${sub_var} = {ub_tex}$ lalu kurangi batas bawah ${sub_var} = {ua_tex}$"),
+                            raw_bounds_diff,
+                            format!("{} - {ga_fmt}", gb_val.to_latex()),
+                        ));
+                        steps.push(LinearStep::new(
+                            LinearStepKind::Conclude,
+                            "Sederhanakan selisih batas untuk mendapat hasil eksak",
+                            integral_tex.clone(),
+                            result_latex.clone(),
+                        ));
+                    }
+                }
+                AntiderivPlan::ByParts {
+                    u_expr,
+                    dv_expr,
+                    du_expr,
+                    v_expr,
+                    v_du_expr,
+                    ..
+                } => {
+                    let pick_tex = format!(
+                        r"u = {}, \quad dv = {}",
+                        u_expr.to_latex(),
+                        format_diff_term_latex(&dv_expr, &var)
+                    );
+                    let du_v_tex = format!(
+                        r"du = {}, \quad v = {}",
+                        format_diff_term_latex(&du_expr, &var),
+                        v_expr.to_latex()
+                    );
+                    let uv_expr = simplify_expr(&Expr::Binary {
+                        op: BinaryOp::Mul,
+                        left: Box::new(u_expr.clone()),
+                        right: Box::new(v_expr.clone()),
+                    });
+                    let parts_subs = vec![
+                        LinearStep::new(
+                            LinearStepKind::Initial,
+                            "Pilih $u$ dan $dv$ mengikuti aturan LIATE",
+                            pick_tex.clone(),
+                            pick_tex,
+                        ),
+                        LinearStep::new(
+                            LinearStepKind::CombineLikeTerms,
+                            "Cari turunan $du$ dan antiturunan $v$",
+                            du_v_tex.clone(),
+                            du_v_tex,
+                        ),
+                        LinearStep::new(
+                            LinearStepKind::CombineLikeTerms,
+                            r"Terapkan $u \cdot v - \int v\,du$ lalu sederhanakan",
+                            format!(
+                                r"{} - \int {}\, d{var}",
+                                uv_expr.to_latex(),
+                                format_integrand_latex(&v_du_expr)
+                            ),
+                            anti.to_latex(),
+                        ),
+                    ];
+                    let raw_diff = format_unevaluated_diff(&anti, &var, &b_ast, &a_ast);
+                    steps.push(
+                        LinearStep::new(
+                            LinearStepKind::Initial,
+                            format!(
+                                "Integran berupa perkalian dua jenis fungsi, jadi kita cari antiturunan $F({var})$ lewat integral parsial (aturan LIATE)"
+                            ),
+                            format!("F({var})"),
+                            anti.to_latex(),
+                        )
+                        .with_sub_steps(parts_subs),
+                    );
+                    steps.push(LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!("Masukkan batas atas ${var} = {b_tex}$ lalu kurangi batas bawah ${var} = {a_tex}$"),
+                        raw_diff,
+                        format!("{} - {fa_fmt}", fb.to_latex()),
+                    ));
+                    steps.push(LinearStep::new(
+                        LinearStepKind::Conclude,
+                        "Sederhanakan selisih batas untuk mendapat hasil eksak",
+                        integral_tex.clone(),
+                        result_latex.clone(),
+                    ));
+                }
+                AntiderivPlan::Direct | AntiderivPlan::InverseTrig { .. } => {}
+            }
+
+            if steps.is_empty() {
+                let raw_diff = format_unevaluated_diff(&anti, &var, &b_ast, &a_ast);
+                let eval_diff = format!("{} - {fa_fmt}", fb.to_latex());
+                let eval_left = if raw_diff == eval_diff {
+                    format!("F({b_tex}) - F({a_tex})")
+                } else {
+                    raw_diff
+                };
+                steps = vec![
+                    LinearStep::new(
+                        LinearStepKind::Initial,
+                        format!("Cari antiturunan $F({var})$ dari aturan integrasi dasar"),
+                        format!("F({var})"),
+                        anti.to_latex(),
+                    ),
+                    LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!("Masukkan batas atas ${var} = {b_tex}$ lalu kurangi batas bawah ${var} = {a_tex}$"),
+                        eval_left,
+                        eval_diff,
+                    ),
+                    LinearStep::new(
+                        LinearStepKind::Conclude,
+                        "Hitung selisih batas untuk mendapat hasil eksak",
+                        integral_tex,
+                        result_latex.clone(),
+                    ),
+                ];
+            }
             if let Some(visual) = build_definite_riemann_visual(
                 &ast,
                 &var,
@@ -4426,18 +5062,21 @@ fn generate_definite_integral_steps_rad(
             description: "Susun integral tentu pada selang batas".into(),
             left_latex: format!(r"\int_{{{a_tex}}}^{{{b_tex}}} {body_tex}\, d{var}"),
             right_latex: format!(r"\int_{{{a_tex}}}^{{{b_tex}}} {body_tex}\, d{var}"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: "Hitung luas dengan kuadratur adaptif Gauss-Kronrod 15 titik".into(),
             left_latex: r"\text{Pendekatan}".into(),
             right_latex: clean.clone(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: "Nilai integral tentu (akurasi tinggi)".into(),
             left_latex: r"\text{Hasil}".into(),
             right_latex: clean.clone(),
+            sub_steps: Vec::new(),
         },
     ];
     if let Some(visual) = build_definite_riemann_visual(
@@ -4692,6 +5331,7 @@ fn eval_limit_at_infinity_with_steps(
         ),
         left_latex: lim_tex.clone(),
         right_latex: lim_tex.clone(),
+        sub_steps: Vec::new(),
     }];
 
     // Constant expression wrt `var`.
@@ -4702,6 +5342,7 @@ fn eval_limit_at_infinity_with_steps(
             description: "Fungsi konstan tetap sama saat variabel menuju tak hingga".into(),
             left_latex: lim_tex,
             right_latex: val.to_latex(),
+            sub_steps: Vec::new(),
         });
         return Ok((val.clone(), val.is_exact(), steps));
     }
@@ -4728,6 +5369,7 @@ fn eval_limit_at_infinity_with_steps(
                 description: "Pembilang bernilai 0 sehingga limit bernilai 0".into(),
                 left_latex: lim_tex,
                 right_latex: zero.to_latex(),
+                sub_steps: Vec::new(),
             });
             return Ok((zero, true, steps));
         }
@@ -4741,12 +5383,14 @@ fn eval_limit_at_infinity_with_steps(
                 ),
                 left_latex: format!(r"\deg(P) = {deg_p} < \deg(Q) = {deg_q}"),
                 right_latex: "0".into(),
+                sub_steps: Vec::new(),
             });
             steps.push(LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: "Limit fungsi rasional menuju 0".into(),
                 left_latex: lim_tex,
                 right_latex: zero.to_latex(),
+                sub_steps: Vec::new(),
             });
             return Ok((zero, true, steps));
         }
@@ -4765,12 +5409,14 @@ fn eval_limit_at_infinity_with_steps(
                     ExactValue::Rational(lead_q).to_latex()
                 ),
                 right_latex: ratio.to_latex(),
+                sub_steps: Vec::new(),
             });
             steps.push(LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: "Hasil limit tak hingga (eksak)".into(),
                 left_latex: lim_tex,
                 right_latex: ratio.to_latex(),
+                sub_steps: Vec::new(),
             });
             return Ok((ratio, true, steps));
         }
@@ -4852,12 +5498,14 @@ fn eval_limit_at_infinity_with_steps(
                     format_clean_f64(v3)
                 ),
                 right_latex: val.to_latex(),
+                sub_steps: Vec::new(),
             });
             steps.push(LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: "Hasil limit tak hingga".into(),
                 left_latex: lim_tex,
                 right_latex: val.to_latex(),
+                sub_steps: Vec::new(),
             });
             return Ok((val, is_exact_zero_or_int, steps));
         }
@@ -4887,6 +5535,7 @@ fn eval_limit_with_steps(
         description: format!("Substitusi langsung ${var} = {}$", target_val.to_latex()),
         left_latex: format!(r"\lim_{{{var} \to {}}} {}", target_val.to_latex(), ast.to_latex()),
         right_latex: format!(r"\lim_{{{var} \to {}}} {}", target_val.to_latex(), ast.to_latex()),
+        sub_steps: Vec::new(),
     }];
 
     let f64_env: BTreeMap<String, f64> = env.iter().map(|(k, v)| (k.clone(), v.to_f64())).collect();
@@ -4909,6 +5558,7 @@ fn eval_limit_with_steps(
                 description: "Substitusi langsung menghasilkan nilai terdefinisi".into(),
                 left_latex: format!(r"\lim_{{{var} \to {}}} {}", target_val.to_latex(), ast.to_latex()),
                 right_latex: direct.to_latex(),
+                sub_steps: Vec::new(),
             });
             return Ok((direct.clone(), direct.is_exact(), steps));
         }
@@ -4954,6 +5604,7 @@ fn eval_limit_with_steps(
                     target_val.to_latex()
                 ),
                 right_latex: next_lim_tex.clone(),
+                sub_steps: Vec::new(),
             });
 
             if let (Ok(nv), Ok(dv)) = (num.eval(&sub_env), den.eval(&sub_env))
@@ -4968,6 +5619,7 @@ fn eval_limit_with_steps(
                     ),
                     left_latex: next_lim_tex,
                     right_latex: q.to_latex(),
+                    sub_steps: Vec::new(),
                 });
                 return Ok((q.clone(), q.is_exact(), steps));
             }
@@ -5009,6 +5661,7 @@ fn eval_limit_with_steps(
                 description: "Limit kiri dan kanan konvergen secara numerik".into(),
                 left_latex: r"\text{Hasil}".into(),
                 right_latex: val.to_latex(),
+                sub_steps: Vec::new(),
             });
             return Ok((val, false, steps));
         }
@@ -5781,5 +6434,109 @@ mod tests {
                 "expected SingleByParts visual for `{expr_src}`, got {out:?}"
             );
         }
+    }
+
+    #[test]
+    fn definite_integral_substitution_propagates_plan_bounds_and_show_before_eval() {
+        let env = BTreeMap::new();
+        let out = generate_definite_integral_steps(r"\int_{0}^{2} x * (1 + x^2)^3 dx", &env, false)
+            .unwrap();
+        let MethodStepsOutput::IntegralVisual {
+            summary_latex,
+            steps,
+            ..
+        } = out
+        else {
+            panic!("expected IntegralVisual for definite integral");
+        };
+        assert_eq!(summary_latex, "78");
+        assert!(
+            steps.iter().any(|s| s.left_latex.contains("u = 1") && s.left_latex.contains("u = 5")),
+            "expected shifted u bounds 1 and 5 in steps: {steps:?}"
+        );
+        assert!(
+            steps.iter().any(|s| !s.sub_steps.is_empty()),
+            "expected sub_steps (`Dari mana?`) on definite substitution: {steps:?}"
+        );
+        assert!(
+            steps.iter().any(|s| s.left_latex.contains("5^{4}") && s.left_latex.contains("1^{4}")),
+            "expected Show-Before-Eval raw substitution 5^4 and 1^4: {steps:?}"
+        );
+    }
+
+    #[test]
+    fn by_parts_x_exp_3x_omits_unit_du_simplifies_uv_and_expands_before_factoring() {
+        let ast = parse_expr("x * e^(3*x)").unwrap();
+        let (anti, plan) = antiderivative_with_plan(&ast, "x").unwrap();
+        assert!(matches!(plan, AntiderivPlan::ByParts { .. }));
+        assert!(verify_antiderivative_ftc(&ast, &anti, "x"));
+
+        let out = generate_indefinite_integral_steps("x * e^(3*x)", "x").unwrap();
+        let MethodStepsOutput::IntegralVisual { steps, .. } = out else {
+            panic!("expected IntegralVisual for x*e^(3x)");
+        };
+        assert!(
+            steps.iter().all(|s| !s.left_latex.contains(r"du = 1\, dx") && !s.left_latex.contains("du = 1 dx")),
+            "must omit unit coefficient in du = dx: {steps:?}"
+        );
+        assert!(
+            steps.iter().any(|s| s.left_latex.contains("du = dx")),
+            "expected clean `du = dx` in steps: {steps:?}"
+        );
+        assert!(
+            steps.iter().all(|s| !s.right_latex.contains(r"x \cdot \frac{1}{3} \cdot e^{3x}")),
+            "must canonicalize u*v scalar to front: {steps:?}"
+        );
+        assert!(
+            steps.iter().any(|s| s.right_latex.contains(r"\frac{1}{3}x e^{3x}")),
+            "expected canonical `\\frac{{1}}{{3}}x e^{{3x}}`: {steps:?}"
+        );
+        assert!(
+            steps.iter().any(|s| s.right_latex.contains(r"\frac{1}{9}e^{3x}")),
+            "expected expanded intermediate term `\\frac{{1}}{{9}}e^{{3x}}`: {steps:?}"
+        );
+    }
+
+    #[test]
+    fn derivative_quotient_rule_attaches_u_v_sub_steps() {
+        let out = generate_derivative_steps("(x^2 - 4) / (x - 2)", "x", 1).unwrap();
+        let (summary_latex, steps) = match out {
+            MethodStepsOutput::IntegralVisual {
+                summary_latex,
+                steps,
+                ..
+            }
+            | MethodStepsOutput::StepsList {
+                summary_latex,
+                steps,
+                ..
+            } => (summary_latex, steps),
+            other => panic!("unexpected derivative output: {other:?}"),
+        };
+        assert_eq!(summary_latex, "1", "rational quotient (x^2-4)/(x-2) derivative must simplify to 1");
+        assert!(
+            !steps[1].sub_steps.is_empty(),
+            "quotient rule step must expose u/v sub_steps: {steps:?}"
+        );
+        assert!(
+            steps[1].sub_steps.iter().any(|sub| sub.left_latex.contains("u =") && sub.left_latex.contains("u' =")),
+            "expected u and u' declaration in sub_steps: {:?}",
+            steps[1].sub_steps
+        );
+        assert!(
+            steps[1].sub_steps.iter().any(|sub| sub.left_latex.contains("v =") && sub.left_latex.contains("v' =")),
+            "expected v and v' declaration in sub_steps: {:?}",
+            steps[1].sub_steps
+        );
+        assert!(
+            steps[1].sub_steps.iter().all(|sub| !sub.left_latex.contains(r"2x \cdot \left(x - 2\right)")),
+            "quotient sub_steps must not emit manual cdot before parens: {:?}",
+            steps[1].sub_steps
+        );
+        assert!(
+            steps[1].sub_steps.iter().any(|sub| sub.description.contains(r"x - 2 \neq 0")),
+            "expected domain cancellation note x - 2 != 0: {:?}",
+            steps[1].sub_steps
+        );
     }
 }

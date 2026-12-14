@@ -414,18 +414,21 @@ pub fn eval_ratio_scale_str(
                 description: "Susun perbandingan senilai (makin besar A, makin besar B).".into(),
                 left_latex: format!(r"\frac{{{}}}{{{}}}", fmt_rbig_latex(&a1), fmt_rbig_latex(&b1)),
                 right_latex: format!(r"\frac{{{}}}{{x}}", fmt_rbig_latex(&a2)),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: format!("Cari nilai satuan (1 unit = {b1_s} ÷ {a1_s} = {rate_s}) atau kalikan silang."),
                 left_latex: "x".into(),
                 right_latex: format!(r"\frac{{{}\times {}}}{{{}}}", fmt_rbig_latex(&a2), fmt_rbig_latex(&b1), fmt_rbig_latex(&a1)),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Hasil perbandingan senilai: x = {b2_s} (rasio tetap {rate_s})."),
                 left_latex: "x".into(),
                 right_latex: fmt_rbig_latex(&b2),
+                sub_steps: Vec::new(),
             },
         ];
 
@@ -504,18 +507,21 @@ pub fn eval_ratio_scale_str(
                 description: "Susun perbandingan berbalik nilai (hasil kali sejajar selalu tetap).".into(),
                 left_latex: format!(r"{}\times {}", fmt_rbig_latex(&a1), fmt_rbig_latex(&b1)),
                 right_latex: format!(r"{}\times x", fmt_rbig_latex(&a2)),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: format!("Total hasil kali tetap = {a1_s} × {b1_s} = {work_s}, lalu bagi dengan {a2_s}."),
                 left_latex: "x".into(),
                 right_latex: format!(r"\frac{{{}}}{{{}}}", fmt_rbig_latex(&total_work), fmt_rbig_latex(&a2)),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Hasil perbandingan berbalik nilai: x = {b2_s}."),
                 left_latex: "x".into(),
                 right_latex: fmt_rbig_latex(&b2),
+                sub_steps: Vec::new(),
             },
         ];
 
@@ -576,18 +582,21 @@ pub fn eval_ratio_scale_str(
                     description: format!("Diketahui skala 1 : {sf_s} dan jarak pada peta (JP) = {jp_s}."),
                     left_latex: format!(r"\text{{Skala}} = 1:{sf_s}"),
                     right_latex: format!(r"\text{{JP}} = {jp_cm_s}\;\text{{cm}}"),
+                    sub_steps: Vec::new(),
                 },
                 LinearStep {
                     kind: LinearStepKind::CombineLikeTerms,
                     description: format!("Hitung Jarak Sebenarnya: JS = JP × {sf_s} = {js_cm_s} cm."),
                     left_latex: r"\text{JS}".into(),
                     right_latex: format!(r"{jp_cm_s} \times {sf_s} = {js_cm_s}\;\text{{cm}}"),
+                    sub_steps: Vec::new(),
                 },
                 LinearStep {
                     kind: LinearStepKind::Conclude,
                     description: format!("Konversi satuan: {js_cm_s} cm = {js_smart_val} {js_smart_unit}."),
                     left_latex: r"\text{JS}".into(),
                     right_latex: format!(r"{js_smart_val}\;\text{{{js_smart_unit}}}"),
+                    sub_steps: Vec::new(),
                 },
             ];
 
@@ -640,18 +649,21 @@ pub fn eval_ratio_scale_str(
                     description: format!("Ubah Jarak Sebenarnya ke cm: {js_s} = {js_cm_s} cm."),
                     left_latex: format!(r"\text{{JS}} = {js_cm_s}\;\text{{cm}}"),
                     right_latex: format!(r"\text{{Skala}} = 1:{sf_s}"),
+                    sub_steps: Vec::new(),
                 },
                 LinearStep {
                     kind: LinearStepKind::CombineLikeTerms,
                     description: format!("Hitung Jarak Peta: JP = {js_cm_s} ÷ {sf_s}."),
                     left_latex: r"\text{JP}".into(),
                     right_latex: format!(r"\frac{{{js_cm_s}}}{{{sf_s}}}"),
+                    sub_steps: Vec::new(),
                 },
                 LinearStep {
                     kind: LinearStepKind::Conclude,
                     description: format!("Jarak pada peta adalah {jp_cm_s} cm."),
                     left_latex: r"\text{JP}".into(),
                     right_latex: format!(r"{jp_cm_s}\;\text{{cm}}"),
+                    sub_steps: Vec::new(),
                 },
             ];
 
@@ -701,18 +713,21 @@ pub fn eval_ratio_scale_str(
                     description: format!("Samakan satuan ke cm: JP = {jp_cm_s} cm dan JS = {js_cm_s} cm."),
                     left_latex: format!(r"\text{{JP}} = {jp_cm_s}\;\text{{cm}}"),
                     right_latex: format!(r"\text{{JS}} = {js_cm_s}\;\text{{cm}}"),
+                    sub_steps: Vec::new(),
                 },
                 LinearStep {
                     kind: LinearStepKind::CombineLikeTerms,
                     description: format!("Bagi kedua ruas dengan JP ({jp_cm_s}) agar bentuk menjadi 1 : n."),
                     left_latex: r"\text{Skala}".into(),
                     right_latex: format!(r"1 : \frac{{{js_cm_s}}}{{{jp_cm_s}}}"),
+                    sub_steps: Vec::new(),
                 },
                 LinearStep {
                     kind: LinearStepKind::Conclude,
                     description: format!("Skala peta adalah 1 : {ratio_s}."),
                     left_latex: r"\text{Skala}".into(),
                     right_latex: format!(r"1 : {ratio_s}"),
+                    sub_steps: Vec::new(),
                 },
             ];
 
@@ -810,18 +825,21 @@ pub fn eval_clock_angle_str(
             description: format!("Pada pukul {time_label} (format 12 jam: {h12} jam {m_raw} menit), tiap angka jam = 30° dan tiap menit = 6°."),
             left_latex: format!(r"H = {h12}"),
             right_latex: format!(r"M = {m_raw}"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Sudut jarum pendek (jam): 30° × {h12} + 0.5° × {m_raw} = {ha_s}°."),
             left_latex: r"\theta_{\text{jam}}".into(),
             right_latex: format!(r"30({h12}) + 0.5({m_raw}) = {ha_s}^\circ"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Sudut jarum panjang (menit): 6° × {m_raw} = {ma_s}°."),
             left_latex: r"\theta_{\text{menit}}".into(),
             right_latex: format!(r"6({m_raw}) = {ma_s}^\circ"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
@@ -832,6 +850,7 @@ pub fn eval_clock_angle_str(
             },
             left_latex: r"\theta_{\text{kecil}}".into(),
             right_latex: format!(r"{sm_s}^\circ\;\;(\text{{refleks }} {rf_s}^\circ)"),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -934,12 +953,14 @@ pub fn generate_lattice_mul_trace(
             description: format!("Buat kotak kisi {cols} kolom ({abs_a_str}) × {rows} baris ({abs_b_str}), belah diagonal (kiri atas = puluhan, kanan bawah = satuan)."),
             left_latex: format!(r"{a} \times {b}"),
             right_latex: format!(r"{cols}\times {rows}\;\text{{kotak}}"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Isi seluruh {} kotak dengan hasil kali setiap pasangan digit.", rows * cols),
             left_latex: r"\text{Kotak kisi}".into(),
             right_latex: format!(r"{}\;\text{{hasil kali digit}}", rows * cols),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
@@ -950,12 +971,14 @@ pub fn generate_lattice_mul_trace(
                 .map(|v| v.to_string())
                 .collect::<Vec<_>>()
                 .join(", "),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: format!("Baca digit hasil dari kiri atas turun ke kanan bawah: {final_product}."),
             left_latex: format!(r"{a} \times {b}"),
             right_latex: final_product.clone(),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -1099,24 +1122,28 @@ pub fn eval_pie_chart_str(
             description: format!("Jumlahkan seluruh data ({} kategori) untuk mencari total keseluruhan.", slices.len()),
             left_latex: r"\text{Total}".into(),
             right_latex: format!("{sum_terms} = {total_s}"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Hitung persen tiap bagian = (nilai ÷ {total_s}) × 100%. Contoh {}: {} = {}.", first.label, first.fraction_str, first.percent_str),
             left_latex: r"\text{Persen}".into(),
             right_latex: format!(r"\frac{{\text{{bagian}}}}{{{total_s}}} \times 100\%"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Hitung sudut pusat tiap bagian = (nilai ÷ {total_s}) × 360°. Contoh {}: {}.", first.label, first.angle_deg_str),
             left_latex: r"\text{Sudut}".into(),
             right_latex: format!(r"\frac{{\text{{bagian}}}}{{{total_s}}} \times 360^\circ"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: format!("Diagram lingkaran selesai dengan {} juring tepat berjumlah 100% dan 360°.", slices.len()),
             left_latex: r"\text{Total}".into(),
             right_latex: format!(r"{total_s}\;(100\% = 360^\circ)"),
+            sub_steps: Vec::new(),
         },
     ];
 

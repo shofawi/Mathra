@@ -76,6 +76,7 @@ pub fn generate_eigen_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathE
                 description: "Susun persamaan karakteristik det(A − λI) = 0".into(),
                 left_latex: r"\lambda^2 - \operatorname{tr}(A)\lambda + \det(A)".into(),
                 right_latex: "0".into(),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
@@ -86,12 +87,14 @@ pub fn generate_eigen_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathE
                     det.to_latex()
                 ),
                 right_latex: "0".into(),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: "Hitung diskriminan Δ = tr(A)² − 4·det(A)".into(),
                 left_latex: r"\Delta".into(),
                 right_latex: disc.to_latex(),
+                sub_steps: Vec::new(),
             },
         ];
 
@@ -119,6 +122,7 @@ pub fn generate_eigen_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathE
             description: "Nilai eigen matriks A".into(),
             left_latex: summary_latex.clone(),
             right_latex: summary_latex.clone(),
+            sub_steps: Vec::new(),
         });
 
         return Ok(MethodStepsOutput::StepsList {
@@ -159,18 +163,21 @@ pub fn generate_eigen_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathE
             description: format!("Matriks persegi {r}×{c}"),
             left_latex: "A".into(),
             right_latex: val.to_latex(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: "Hitung spektrum nilai eigen melalui dekomposisi Schur real".into(),
             left_latex: r"\det(A - \lambda I)".into(),
             right_latex: "0".into(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: "Nilai eigen matriks A".into(),
             left_latex: summary_latex.clone(),
             right_latex: summary_latex.clone(),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -200,24 +207,28 @@ pub fn generate_lu_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathErro
             description: "Matriks awal A".into(),
             left_latex: "A".into(),
             right_latex: val.to_latex(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: "Matriks permutasi baris P (pivoting parsial)".into(),
             left_latex: "P".into(),
             right_latex: p_tex,
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: "Matriks segitiga bawah L".into(),
             left_latex: "L".into(),
             right_latex: l_tex,
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: "Matriks segitiga atas U (memenuhi P·A = L·U)".into(),
             left_latex: "U".into(),
             right_latex: u_tex,
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -260,12 +271,14 @@ pub fn generate_svd_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathErr
             description: "Faktorisasi nilai singular A = U·Σ·Vᵀ".into(),
             left_latex: "A".into(),
             right_latex: val.to_latex(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: "Nilai singular (σ₁ ≥ σ₂ ≥ ...)".into(),
             left_latex: sigma_list.clone(),
             right_latex: sigma_list.clone(),
+            sub_steps: Vec::new(),
         },
     ];
     if let Some(u) = &svd.u {
@@ -274,6 +287,7 @@ pub fn generate_svd_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathErr
             description: "Matriks ortogonal kiri U".into(),
             left_latex: "U".into(),
             right_latex: fmt_dmatrix_latex(u),
+            sub_steps: Vec::new(),
         });
     }
     if let Some(vt) = &svd.v_t {
@@ -282,6 +296,7 @@ pub fn generate_svd_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathErr
             description: "Matriks ortogonal kanan Vᵀ".into(),
             left_latex: r"V^{\mathsf{T}}".into(),
             right_latex: fmt_dmatrix_latex(vt),
+            sub_steps: Vec::new(),
         });
     }
     let summary_latex = format!(r"\operatorname{{rank}}(A) = {rank},\ \kappa(A) = {cond_tex}");
@@ -290,6 +305,7 @@ pub fn generate_svd_steps(val: &ExactValue) -> Result<MethodStepsOutput, MathErr
         description: "Rank numerik dan bilangan kondisi κ(A) = σ_max / σ_min".into(),
         left_latex: summary_latex.clone(),
         right_latex: summary_latex.clone(),
+        sub_steps: Vec::new(),
     });
 
     Ok(MethodStepsOutput::StepsList {
@@ -310,6 +326,7 @@ pub fn generate_gram_schmidt_steps(val: &ExactValue) -> Result<MethodStepsOutput
         description: format!("Ortogonalisasi {n} vektor kolom berdimensi {m}"),
         left_latex: "A".into(),
         right_latex: val.to_latex(),
+        sub_steps: Vec::new(),
     }];
 
     for j in 0..n {
@@ -327,6 +344,7 @@ pub fn generate_gram_schmidt_steps(val: &ExactValue) -> Result<MethodStepsOutput
                 description: format!("Kolom v{} bergantung linear (dilewati)", j + 1),
                 left_latex: format!("u_{{{}}}", j + 1),
                 right_latex: r"\vec{0}".into(),
+                sub_steps: Vec::new(),
             });
             continue;
         }
@@ -340,6 +358,7 @@ pub fn generate_gram_schmidt_steps(val: &ExactValue) -> Result<MethodStepsOutput
             description: format!("Kurangi proyeksi lalu normalisasi kolom ke-{}", j + 1),
             left_latex: format!("e_{{{}}}", q_cols.len() + 1),
             right_latex: vec_tex,
+            sub_steps: Vec::new(),
         });
         q_cols.push(e);
     }
@@ -357,6 +376,7 @@ pub fn generate_gram_schmidt_steps(val: &ExactValue) -> Result<MethodStepsOutput
         description: format!("Matriks basis ortonormal Q ({} vektor bebas linear)", q_cols.len()),
         left_latex: "Q".into(),
         right_latex: summary_latex.clone(),
+        sub_steps: Vec::new(),
     });
 
     Ok(MethodStepsOutput::StepsList {

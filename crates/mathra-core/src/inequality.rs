@@ -320,6 +320,7 @@ pub fn solve_inequality_str(
                 description: format!("Bandingkan nilai kedua ruas ({lv} {} {rv})", op.to_symbol()),
                 left_latex: format!("{} {} {}", lv.to_latex(), op.to_latex(), rv.to_latex()),
                 right_latex: format!(r"\text{{{txt}}}"),
+                sub_steps: Vec::new(),
             }],
             visual: None,
         });
@@ -348,6 +349,7 @@ pub fn solve_inequality_str(
                 description: "Pertidaksamaan awal".into(),
                 left_latex: format!("{} {} {}", lhs_ast.to_latex(), op.to_latex(), rhs_ast.to_latex()),
                 right_latex: format!("{} {} {}", lhs_ast.to_latex(), op.to_latex(), rhs_ast.to_latex()),
+                sub_steps: Vec::new(),
             }];
 
             if a.is_zero() {
@@ -362,6 +364,7 @@ pub fn solve_inequality_str(
                     description: format!("Suku {var} saling menghilangkan"),
                     left_latex: format!("{} {} 0", c.to_latex(), op.to_latex()),
                     right_latex: tex.clone(),
+                    sub_steps: Vec::new(),
                 });
                 return Ok(InequalitySolution {
                     variable: var.clone(),
@@ -398,6 +401,7 @@ pub fn solve_inequality_str(
                 description: "Pindahkan konstanta ke ruas kanan".into(),
                 left_latex: format!("{} {var} {} {}", a.to_latex(), op.to_latex(), rhs_c.to_latex()),
                 right_latex: format!("{} {var} {} {}", a.to_latex(), op.to_latex(), rhs_c.to_latex()),
+                sub_steps: Vec::new(),
             });
 
             let flipped = a.is_negative();
@@ -421,6 +425,7 @@ pub fn solve_inequality_str(
                 description: desc,
                 left_latex: latex.clone(),
                 right_latex: latex.clone(),
+                sub_steps: Vec::new(),
             });
 
             let closed = final_op.holds_for_zero();
@@ -436,6 +441,7 @@ pub fn solve_inequality_str(
                 description: format!("Arsir garis bilangan ({dot_note})"),
                 left_latex: latex.clone(),
                 right_latex: latex.clone(),
+                sub_steps: Vec::new(),
             });
 
             let (sl_x, sl_lbl) = pick_nice_sample_pair(None, Some(bound.to_f64()));
@@ -499,6 +505,7 @@ pub fn solve_inequality_str(
                 description: "Ubah ke bentuk baku kuadrat di ruas kiri".into(),
                 left_latex: format!("{} {} {}", lhs_ast.to_latex(), op.to_latex(), rhs_ast.to_latex()),
                 right_latex: format!("{} {} {}", lhs_ast.to_latex(), op.to_latex(), rhs_ast.to_latex()),
+                sub_steps: Vec::new(),
             }];
 
             if roots.is_empty() {
@@ -521,6 +528,7 @@ pub fn solve_inequality_str(
                     ),
                     left_latex: format!(r"\text{{Tanda di semua }} {variable} \text{{ adalah }} {sign_str}"),
                     right_latex: format!(r"\text{{Tanda di semua }} {variable} \text{{ adalah }} {sign_str}"),
+                    sub_steps: Vec::new(),
                 });
                 steps.push(LinearStep {
                     kind: LinearStepKind::Conclude,
@@ -531,6 +539,7 @@ pub fn solve_inequality_str(
                     },
                     left_latex: r"\text{Himpunan solusi}".into(),
                     right_latex: tex.clone(),
+                    sub_steps: Vec::new(),
                 });
                 let eval0 = eval_ineq_sample_label(&lhs_ast, &rhs_ast, &variable, 0.0, env);
                 let visual = InequalityVisualTrace {
@@ -585,6 +594,7 @@ pub fn solve_inequality_str(
                     description: format!("Cari akar kembar pembuat nol: {variable} = {r}"),
                     left_latex: format!("{variable} = {}", r.to_latex()),
                     right_latex: format!("{variable} = {}", r.to_latex()),
+                    sub_steps: Vec::new(),
                 });
                 let (sl_x, sl_lbl) = pick_nice_sample_pair(None, Some(r.to_f64()));
                 let (sr_x, sr_lbl) = pick_nice_sample_pair(Some(r.to_f64()), None);
@@ -597,12 +607,14 @@ pub fn solve_inequality_str(
                     ),
                     left_latex: format!(r"\text{{Kiri: }} {sign_str}, \quad \text{{Kanan: }} {sign_str}"),
                     right_latex: format!(r"\text{{Kiri: }} {sign_str}, \quad \text{{Kanan: }} {sign_str}"),
+                    sub_steps: Vec::new(),
                 });
                 steps.push(LinearStep {
                     kind: LinearStepKind::Conclude,
                     description: "Arsir daerah yang cocok pada garis bilangan".into(),
                     left_latex: r"\text{Solusi}".into(),
                     right_latex: tex.clone(),
+                    sub_steps: Vec::new(),
                 });
                 let visual = InequalityVisualTrace {
                     variable: variable.clone(),
@@ -657,6 +669,7 @@ pub fn solve_inequality_str(
                 description: format!("Cari akar pembuat nol untuk membagi garis bilangan: {variable}₁ = {r1} dan {variable}₂ = {r2}"),
                 left_latex: format!("{variable}_1 = {},\\ {variable}_2 = {}", r1.to_latex(), r2.to_latex()),
                 right_latex: format!("{variable}_1 = {},\\ {variable}_2 = {}", r1.to_latex(), r2.to_latex()),
+                sub_steps: Vec::new(),
             });
 
             // Sign outside (r1, r2) matches sign(a); inside (r1, r2) is opposite sign(a).
@@ -679,6 +692,7 @@ pub fn solve_inequality_str(
                 ),
                 left_latex: sign_summary.clone(),
                 right_latex: sign_summary,
+                sub_steps: Vec::new(),
             });
 
             let outer_holds = op.holds_for_f64(if a_pos { 1.0 } else { -1.0 });
@@ -720,6 +734,7 @@ pub fn solve_inequality_str(
                 description: format!("Arsir daerah yang sesuai tanda {} ({dot_note})", op.to_symbol()),
                 left_latex: r"\text{Himpunan solusi}".into(),
                 right_latex: tex.clone(),
+                sub_steps: Vec::new(),
             });
 
             let visual = InequalityVisualTrace {

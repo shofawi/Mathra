@@ -195,6 +195,7 @@ pub fn generate_ode_rk4_steps(
         ),
         left_latex: format!("y' = {}", ast.to_latex()),
         right_latex: format!("y' = {}", ast.to_latex()),
+        sub_steps: Vec::new(),
     }];
 
     let mut x = q.x0;
@@ -219,6 +220,7 @@ pub fn generate_ode_rk4_steps(
             ),
             left_latex: format!("y({:.2})", x_next),
             right_latex: format!("{y_next:.6}"),
+            sub_steps: Vec::new(),
         });
         if x_next.is_finite() && y_next.is_finite() {
             trajectory.push(OdeStepPoint {
@@ -238,6 +240,7 @@ pub fn generate_ode_rk4_steps(
         description: "Hasil metode Runge-Kutta Orde 4 (RK4)".into(),
         left_latex: summary_latex.clone(),
         right_latex: summary_latex.clone(),
+        sub_steps: Vec::new(),
     });
 
     if trajectory.len() >= 2
@@ -390,12 +393,14 @@ pub fn generate_newton_raphson_steps(
             description: format!("Ubah ke f({var}) = 0 dan hitung turunan f'({var})"),
             left_latex: step0_tex.clone(),
             right_latex: step0_tex,
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Tebakan awal {var}₀ = {x:.4}"),
             left_latex: format!("{var}_0"),
             right_latex: format!("{x:.6}"),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -414,6 +419,7 @@ pub fn generate_newton_raphson_steps(
             description: format!("Iterasi {iter}: f(x) = {fx:.6}, |Δx| = {delta:.2e}"),
             left_latex: format!("{var}_{{{iter}}}"),
             right_latex: format!("{x_next:.8}"),
+            sub_steps: Vec::new(),
         });
         if x_next.is_finite() {
             iterations.push(NewtonIterPoint {
@@ -446,6 +452,7 @@ pub fn generate_newton_raphson_steps(
         description: "Akar konvergen dengan metode Newton-Raphson".into(),
         left_latex: summary_latex.clone(),
         right_latex: summary_latex.clone(),
+        sub_steps: Vec::new(),
     });
 
     if !iterations.is_empty()

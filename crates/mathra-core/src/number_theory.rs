@@ -236,12 +236,14 @@ pub fn generate_prime_factor_steps(n: u64) -> Result<MethodStepsOutput, MathErro
                 description: "Uji keprimaan Miller-Rabin deterministik".into(),
                 left_latex: n.to_string(),
                 right_latex: n.to_string(),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("{n} hanya habis dibagi 1 dan dirinya sendiri"),
                 left_latex: summary.clone(),
                 right_latex: summary.clone(),
+                sub_steps: Vec::new(),
             },
         ];
         return Ok(MethodStepsOutput::AlgebraVisual {
@@ -272,6 +274,7 @@ pub fn generate_prime_factor_steps(n: u64) -> Result<MethodStepsOutput, MathErro
         description: "Pecah bertahap dengan faktor prima terkecil (Pohon Faktor)".into(),
         left_latex: n.to_string(),
         right_latex: n.to_string(),
+        sub_steps: Vec::new(),
     }];
 
     // Classic factor tree stops once the remaining right child is itself prime!
@@ -290,6 +293,7 @@ pub fn generate_prime_factor_steps(n: u64) -> Result<MethodStepsOutput, MathErro
             },
             left_latex: format!(r"{rem} \div {p}"),
             right_latex: next.to_string(),
+            sub_steps: Vec::new(),
         });
         splits.push(FactorTreeSplit {
             step_idx,
@@ -315,6 +319,7 @@ pub fn generate_prime_factor_steps(n: u64) -> Result<MethodStepsOutput, MathErro
         description: "Bentuk faktorisasi prima eksak".into(),
         left_latex: n.to_string(),
         right_latex: summary.clone(),
+        sub_steps: Vec::new(),
     });
 
     Ok(MethodStepsOutput::AlgebraVisual {
@@ -345,6 +350,7 @@ pub fn generate_egcd_steps(a: i128, b: i128) -> Result<MethodStepsOutput, MathEr
         description: format!("Cari FPB({a}, {b}) dan koefisien Bézout ax + by = FPB"),
         left_latex: format!(r"\gcd({a}, {b})"),
         right_latex: format!(r"\gcd({a}, {b})"),
+        sub_steps: Vec::new(),
     }];
 
     let mut r0 = a.abs();
@@ -359,6 +365,7 @@ pub fn generate_egcd_steps(a: i128, b: i128) -> Result<MethodStepsOutput, MathEr
             description: format!("Pembagian Euclid: {r0} = {q}·{r1} + {rem}"),
             left_latex: r0.to_string(),
             right_latex: format!(r"{q} \cdot {r1} + {rem}"),
+            sub_steps: Vec::new(),
         });
         rungs.push(EuclidRung {
             step_idx,
@@ -379,6 +386,7 @@ pub fn generate_egcd_steps(a: i128, b: i128) -> Result<MethodStepsOutput, MathEr
         description: "Identitas Bézout hasil substitusi balik Euclid".into(),
         left_latex: summary.clone(),
         right_latex: summary.clone(),
+        sub_steps: Vec::new(),
     });
 
     Ok(MethodStepsOutput::AlgebraVisual {

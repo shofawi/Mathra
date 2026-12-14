@@ -273,13 +273,7 @@ impl Expr {
                         BinaryOp::Sub => (1, " - "),
                         BinaryOp::Mul => (
                             2,
-                            if !(parent_prec == 2 && is_right_child)
-                                && should_omit_mul_dot(left, right)
-                            {
-                                ""
-                            } else {
-                                r" \cdot "
-                            },
+                            mul_latex_separator(left, right, parent_prec, is_right_child),
                         ),
                         _ => unreachable!(),
                     };
@@ -306,7 +300,13 @@ impl Expr {
                 match (name.as_str(), rendered.as_slice()) {
                     ("sqrt", [a]) => format!(r"\sqrt{{{a}}}"),
                     ("abs", [a]) => format!(r"\left|{a}\right|"),
-                    ("det", [a]) => format!(r"\det\left({a}\right)"),
+                    ("det", [a]) => {
+                        if matches!(args[0], Self::Matrix(_)) {
+                            format!(r"\det {a}")
+                        } else {
+                            format!(r"\det\left({a}\right)")
+                        }
+                    }
                     ("transpose", [a]) => format!(r"\left({a}\right)^{{\mathsf{{T}}}}"),
                     ("inv", [a]) => format!(r"\left({a}\right)^{{-1}}"),
                     ("fact", [a]) => {
@@ -406,13 +406,7 @@ impl Expr {
                         BinaryOp::Sub => (1, " - "),
                         BinaryOp::Mul => (
                             2,
-                            if !(parent_prec == 2 && is_right_child)
-                                && should_omit_mul_dot(left, right)
-                            {
-                                ""
-                            } else {
-                                r" \cdot "
-                            },
+                            mul_latex_separator(left, right, parent_prec, is_right_child),
                         ),
                         _ => unreachable!(),
                     };
@@ -439,7 +433,13 @@ impl Expr {
                 match (name.as_str(), rendered_args.as_slice()) {
                     ("sqrt", [a]) => format!(r"\sqrt{{{a}}}"),
                     ("abs", [a]) => format!(r"\left|{a}\right|"),
-                    ("det", [a]) => format!(r"\det\left({a}\right)"),
+                    ("det", [a]) => {
+                        if matches!(args[0], Self::Matrix(_)) {
+                            format!(r"\det {a}")
+                        } else {
+                            format!(r"\det\left({a}\right)")
+                        }
+                    }
                     ("transpose", [a]) => format!(r"\left({a}\right)^{{\mathsf{{T}}}}"),
                     ("inv", [a]) => format!(r"\left({a}\right)^{{-1}}"),
                     ("fact", [a]) => {
@@ -4054,9 +4054,63 @@ fn is_var_term_lhs_safe_before_paren(expr: &Expr) -> bool {
     }
 }
 
-fn should_omit_mul_dot(left: &Expr, right: &Expr) -> bool {
-    (is_nonneg_numeric_or_frac_lhs(left) && is_implicit_mul_safe_rhs(right))
+fn is_paren_group_lhs(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Binary {
+            op: BinaryOp::Add | BinaryOp::Sub,
+            ..
+        }
+    )
+}
+
+fn is_exp_e_rhs(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Binary {
+            op: BinaryOp::Pow,
+            left,
+            ..
+        } if matches!(left.as_ref(), Expr::Var(v) if v == "e")
+    )
+}
+
+fn is_non_e_var_term_lhs(expr: &Expr) -> bool {
+    match expr {
+        Expr::Var(name) => name != "e" && canonical_function_name(name, false).is_none(),
+        Expr::Binary {
+            op: BinaryOp::Pow,
+            left: base,
+            ..
+        } => matches!(base.as_ref(), Expr::Var(v) if v != "e"),
+        Expr::Binary {
+            op: BinaryOp::Mul,
+            left,
+            right,
+        } => is_nonneg_numeric_or_frac_lhs(left) && is_non_e_var_term_lhs(right),
+        _ => false,
+    }
+}
+
+fn mul_latex_separator(
+    left: &Expr,
+    right: &Expr,
+    parent_prec: u8,
+    is_right_child: bool,
+) -> &'static str {
+    if parent_prec == 2 && is_right_child {
+        return r" \cdot ";
+    }
+    if (is_nonneg_numeric_or_frac_lhs(left) && is_implicit_mul_safe_rhs(right))
         || (is_var_term_lhs_safe_before_paren(left) && is_paren_group_rhs(right))
+        || (is_paren_group_lhs(left) && is_exp_e_rhs(right))
+    {
+        return "";
+    }
+    if is_non_e_var_term_lhs(left) && is_exp_e_rhs(right) {
+        return " ";
+    }
+    r" \cdot "
 }
 
 fn starts_implicit_mul(tok: &Token) -> bool {
@@ -4082,6 +4136,7 @@ fn starts_function_arg(tok: &Token) -> bool {
             | TokenKind::SqrtSymbol
             | TokenKind::LatexSqrt
             | TokenKind::LatexFrac
+            | TokenKind::LatexBegin
             | TokenKind::Pipe
     )
 }
@@ -4281,6 +4336,9 @@ mod tests {
             ("x * (x - 2)", r"x\left(x - 2\right)"),
             ("3 * x^2 * (x + 1)", r"3x^{2}\left(x + 1\right)"),
             ("2 * x * (x - 2)^2", r"2x\left(x - 2\right)^{2}"),
+            ("x * e^(3 * x)", r"x e^{3x}"),
+            ("(1 / 3) * x * e^(3 * x)", r"\frac{1}{3}x e^{3x}"),
+            ("((1 / 3) * x - 1 / 9) * e^(3 * x)", r"\left(\frac{1}{3}x - \frac{1}{9}\right)e^{3x}"),
         ];
         for (src, expected_latex) in omit_cases {
             let ast = parse_expr(src).unwrap();
@@ -4317,5 +4375,28 @@ mod tests {
                 "roundtrip LaTeX mismatch for `{src}`"
             );
         }
+    }
+
+    #[test]
+    fn formats_det_of_matrix_without_double_parens_and_roundtrips() {
+        let src = r"det(\begin{bmatrix} 2 & 1 & 3 \\ 4 & 2 & 1 \\ 1 & 3 & 2 \end{bmatrix})";
+        let ast = parse_expr(src).unwrap();
+        let latex = ast.to_latex();
+        assert!(
+            !latex.contains(r"\det\left(\begin{pmatrix}"),
+            "det(Matrix) must not emit double parens det((...)): {latex}"
+        );
+        assert!(
+            latex.starts_with(r"\det \begin{pmatrix}"),
+            "expected clean \\det \\begin{{pmatrix}}..., got: {latex}"
+        );
+        let reparsed = parse_expr(&latex).unwrap_or_else(|e| {
+            panic!("roundtrip parse failed for `{latex}`: {e}")
+        });
+        assert_eq!(reparsed.to_latex(), latex);
+        assert_eq!(
+            reparsed.eval(&BTreeMap::new()).unwrap(),
+            ExactValue::from_int(25)
+        );
     }
 }

@@ -655,6 +655,7 @@ pub fn generate_elimination_steps(
         description: "Susun sistem dalam bentuk standar".into(),
         left_latex: fmt_system_cases_latex(&sys.vars, &sys.matrix, &sys.rhs),
         right_latex: fmt_system_cases_latex(&sys.vars, &sys.matrix, &sys.rhs),
+        sub_steps: Vec::new(),
     }];
 
     // Eliminate v -> find u
@@ -679,6 +680,7 @@ pub fn generate_elimination_steps(
         ),
         left_latex: fmt_coeff_var(&coeff_u, u),
         right_latex: fmt_rbig(&rhs_u),
+        sub_steps: Vec::new(),
     });
 
     if coeff_u.is_zero() {
@@ -691,6 +693,7 @@ pub fn generate_elimination_steps(
             description: msg.into(),
             left_latex: r"\text{Hasil}".into(),
             right_latex: sol.to_latex(),
+            sub_steps: Vec::new(),
         });
         return Ok(MethodStepsOutput::StepsList {
             method_title: "Metode Eliminasi".into(),
@@ -705,6 +708,7 @@ pub fn generate_elimination_steps(
         description: format!("Hitung nilai ${u}$"),
         left_latex: u.clone(),
         right_latex: fmt_rbig(&u_val),
+        sub_steps: Vec::new(),
     });
 
     // Eliminate u -> find v
@@ -729,6 +733,7 @@ pub fn generate_elimination_steps(
         ),
         left_latex: fmt_coeff_var(&coeff_v, v),
         right_latex: fmt_rbig(&rhs_v),
+        sub_steps: Vec::new(),
     });
 
     let v_val = &rhs_v / &coeff_v;
@@ -737,6 +742,7 @@ pub fn generate_elimination_steps(
         description: format!("Diperoleh nilai ${u}$ dan ${v}$"),
         left_latex: format!("({u}, {v})"),
         right_latex: format!("({}, {})", fmt_rbig(&u_val), fmt_rbig(&v_val)),
+        sub_steps: Vec::new(),
     });
 
     let eq1_latex = fmt_single_eq_latex(&sys.vars, &sys.matrix[0], c1);
@@ -813,6 +819,7 @@ pub fn generate_substitution_steps(
         description: "Susun kedua persamaan".into(),
         left_latex: fmt_system_cases_latex(&sys.vars, &sys.matrix, &sys.rhs),
         right_latex: fmt_system_cases_latex(&sys.vars, &sys.matrix, &sys.rhs),
+        sub_steps: Vec::new(),
     }];
 
     if a1.is_zero() {
@@ -822,6 +829,7 @@ pub fn generate_substitution_steps(
             description: "Hasil penyelesaian sistem".into(),
             left_latex: r"\text{Hasil}".into(),
             right_latex: sol.to_latex(),
+            sub_steps: Vec::new(),
         });
         return Ok(MethodStepsOutput::StepsList {
             method_title: "Metode Substitusi".into(),
@@ -839,6 +847,7 @@ pub fn generate_substitution_steps(
         description: format!("Nyatakan ${u}$ dalam ${v}$ dari pers. ({})", src_idx + 1),
         left_latex: u.clone(),
         right_latex: u_expr_tex.clone(),
+        sub_steps: Vec::new(),
     });
 
     // Substitute into second equation: a2*(p + q*v) + b2*v = c2
@@ -851,6 +860,7 @@ pub fn generate_substitution_steps(
         description: format!("Substitusikan ${u}$ ke pers. ({})", dst_idx + 1),
         left_latex: subst_lhs.clone(),
         right_latex: subst_rhs.clone(),
+        sub_steps: Vec::new(),
     });
 
     steps.push(LinearStep {
@@ -858,6 +868,7 @@ pub fn generate_substitution_steps(
         description: format!("Sederhanakan suku sejenis untuk ${v}$"),
         left_latex: fmt_coeff_var(&coeff_v, v),
         right_latex: fmt_rbig(&rhs_v),
+        sub_steps: Vec::new(),
     });
 
     if coeff_v.is_zero() {
@@ -866,6 +877,7 @@ pub fn generate_substitution_steps(
             description: "Sistem tidak memiliki solusi tunggal".into(),
             left_latex: r"\text{Hasil}".into(),
             right_latex: sol.to_latex(),
+            sub_steps: Vec::new(),
         });
         return Ok(MethodStepsOutput::StepsList {
             method_title: "Metode Substitusi".into(),
@@ -881,12 +893,14 @@ pub fn generate_substitution_steps(
         description: format!("Didapat nilai ${v}$"),
         left_latex: v.clone(),
         right_latex: fmt_rbig(&v_val),
+        sub_steps: Vec::new(),
     });
     steps.push(LinearStep {
         kind: LinearStepKind::Conclude,
         description: format!("Substitusi balik ${v} = {}$ untuk mencari ${u}$", fmt_rbig(&v_val)),
         left_latex: u.clone(),
         right_latex: fmt_rbig(&u_val),
+        sub_steps: Vec::new(),
     });
 
     let eq1_latex = fmt_single_eq_latex(&sys.vars, &sys.matrix[0], &sys.rhs[0]);
@@ -936,6 +950,7 @@ pub fn generate_mixed_steps(
         description: "Susun sistem dalam bentuk standar".into(),
         left_latex: fmt_system_cases_latex(&sys.vars, &sys.matrix, &sys.rhs),
         right_latex: fmt_system_cases_latex(&sys.vars, &sys.matrix, &sys.rhs),
+        sub_steps: Vec::new(),
     }];
 
     let (m1, m2, add_v) = choose_elim_multipliers(b1, b2);
@@ -954,6 +969,7 @@ pub fn generate_mixed_steps(
         description: format!("Langkah 1 (Eliminasi ${v}$)"),
         left_latex: fmt_coeff_var(&coeff_u, u),
         right_latex: fmt_rbig(&rhs_u),
+        sub_steps: Vec::new(),
     });
 
     if coeff_u.is_zero() {
@@ -962,6 +978,7 @@ pub fn generate_mixed_steps(
             description: "Sistem tidak memiliki solusi tunggal".into(),
             left_latex: r"\text{Hasil}".into(),
             right_latex: sol.to_latex(),
+            sub_steps: Vec::new(),
         });
         return Ok(MethodStepsOutput::StepsList {
             method_title: "Metode Campuran (Eliminasi + Substitusi)".into(),
@@ -976,6 +993,7 @@ pub fn generate_mixed_steps(
         description: format!("Diperoleh nilai ${u}$"),
         left_latex: u.clone(),
         right_latex: fmt_rbig(&u_val),
+        sub_steps: Vec::new(),
     });
 
     // Substitute u_val into whichever equation has nonzero b.
@@ -994,12 +1012,14 @@ pub fn generate_mixed_steps(
         ),
         left_latex: fmt_coeff_var(bu, v),
         right_latex: fmt_rbig(&rem),
+        sub_steps: Vec::new(),
     });
     steps.push(LinearStep {
         kind: LinearStepKind::Conclude,
         description: format!("Diperoleh nilai ${v}$"),
         left_latex: v.clone(),
         right_latex: fmt_rbig(&v_val),
+        sub_steps: Vec::new(),
     });
 
     let eq1_latex = fmt_single_eq_latex(&sys.vars, &sys.matrix[0], c1);
@@ -1064,6 +1084,7 @@ pub fn generate_cramer_steps(
         description: "Hitung determinan utama D dari matriks koefisien".into(),
         left_latex: format!("D = {}", fmt_det_matrix_latex(&sys.matrix)),
         right_latex: d_latex.clone(),
+        sub_steps: Vec::new(),
     }];
 
     if d.is_zero() {
@@ -1072,6 +1093,7 @@ pub fn generate_cramer_steps(
             description: "Determinan D = 0, sistem tidak punya solusi tunggal".into(),
             left_latex: r"\text{Hasil}".into(),
             right_latex: summary_latex.clone(),
+            sub_steps: Vec::new(),
         });
         return Ok(MethodStepsOutput::AlgebraVisual {
             method_title: "Aturan Cramer (Determinan)".into(),
@@ -1104,6 +1126,7 @@ pub fn generate_cramer_steps(
             description: format!("Ganti kolom ${var}$ dengan konstanta untuk menghitung $D_{{{var}}}$"),
             left_latex: format!("D_{{{var}}} = {}", fmt_det_matrix_latex(&replaced)),
             right_latex: fmt_rbig(&dk),
+            sub_steps: Vec::new(),
         });
         let val_step_idx = steps.len();
         steps.push(LinearStep {
@@ -1111,6 +1134,7 @@ pub fn generate_cramer_steps(
             description: format!("Bagi $D_{{{var}}}$ dengan $D$"),
             left_latex: format!(r"{var} = \frac{{{}}}{{{}}}", fmt_rbig(&dk), fmt_rbig(&d)),
             right_latex: fmt_rbig(&val),
+            sub_steps: Vec::new(),
         });
         var_frames.push(CramerVarFrame {
             var: var.clone(),
@@ -1141,6 +1165,32 @@ pub fn generate_cramer_steps(
     })
 }
 
+fn fmt_row_scale_op(row_1based: usize, piv: &RBig) -> String {
+    let inv = RBig::ONE / piv;
+    if inv == -RBig::ONE {
+        format!(r"B_{{{row_1based}}} \leftarrow -B_{{{row_1based}}}")
+    } else {
+        format!(
+            r"B_{{{row_1based}}} \leftarrow {} B_{{{row_1based}}}",
+            fmt_rbig(&inv)
+        )
+    }
+}
+
+fn fmt_row_elim_op(target_1based: usize, pivot_1based: usize, factor: &RBig) -> String {
+    let abs_f = factor.clone().abs();
+    let coeff = if abs_f == RBig::ONE {
+        String::new()
+    } else {
+        format!("{} ", fmt_rbig(&abs_f))
+    };
+    if *factor < RBig::ZERO {
+        format!(r"B_{{{target_1based}}} \leftarrow B_{{{target_1based}}} + {coeff}B_{{{pivot_1based}}}")
+    } else {
+        format!(r"B_{{{target_1based}}} \leftarrow B_{{{target_1based}}} - {coeff}B_{{{pivot_1based}}}")
+    }
+}
+
 /// 5. Eliminasi Gauss-Jordan / OBE (untuk sistem n×n hingga 6×6).
 pub fn generate_gauss_jordan_system_steps(
     input: &str,
@@ -1160,15 +1210,16 @@ pub fn generate_gauss_jordan_system_steps(
     let mut steps = vec![LinearStep {
         kind: LinearStepKind::Initial,
         description: format!(
-            "Bentuk matriks diperbesar [A | b] untuk variabel ({})",
+            "Bentuk matriks diperbesar $[A \\mid b]$ untuk variabel ${}$",
             sys.vars.join(", ")
         ),
         left_latex: fmt_augmented_matrix_latex(&aug, n),
         right_latex: fmt_augmented_matrix_latex(&aug, n),
+        sub_steps: Vec::new(),
     }];
     let mut frames = vec![ObeFrame {
         step_idx: 0,
-        op_label: "Matriks diperbesar awal [A | b]".into(),
+        op_label: "Matriks diperbesar awal $[A \\mid b]$".into(),
         op_latex: r"[A \mid b]".into(),
         cells: mat_to_latex_grid(&aug),
         pivot_cell: None,
@@ -1188,12 +1239,19 @@ pub fn generate_gauss_jordan_system_steps(
             aug.swap(found, pivot_row);
             let step_idx = steps.len();
             let op_tex = format!(r"B_{{{}}} \leftrightarrow B_{{{}}}", pivot_row + 1, found + 1);
-            let desc = format!("Tukar baris B{} dengan B{}", pivot_row + 1, found + 1);
+            let desc = format!(
+                "Tukar baris $B_{{{}}}$ dengan $B_{{{}}}$",
+                pivot_row + 1,
+                found + 1
+            );
+            let mat_tex = fmt_augmented_matrix_latex(&aug, n);
+            let step_tex = format!(r"{op_tex} \;\Longrightarrow\; {mat_tex}");
             steps.push(LinearStep {
                 kind: LinearStepKind::MoveVariableTerm,
                 description: desc.clone(),
-                left_latex: op_tex.clone(),
-                right_latex: fmt_augmented_matrix_latex(&aug, n),
+                left_latex: step_tex.clone(),
+                right_latex: step_tex,
+                sub_steps: Vec::new(),
             });
             frames.push(ObeFrame {
                 step_idx,
@@ -1211,22 +1269,20 @@ pub fn generate_gauss_jordan_system_steps(
                 aug[pivot_row][c] = &aug[pivot_row][c] / &piv;
             }
             let step_idx = steps.len();
-            let op_tex = format!(
-                r"B_{{{}}} \leftarrow \frac{{1}}{{{}}} B_{{{}}}",
-                pivot_row + 1,
-                fmt_rbig(&piv),
-                pivot_row + 1
-            );
+            let op_tex = fmt_row_scale_op(pivot_row + 1, &piv);
             let desc = format!(
-                "Jadikan pivot B{} bernilai 1 (bagi dengan {})",
+                "Bagi baris $B_{{{}}}$ dengan ${}$ agar pivot bernilai $1$",
                 pivot_row + 1,
                 fmt_rbig(&piv)
             );
+            let mat_tex = fmt_augmented_matrix_latex(&aug, n);
+            let step_tex = format!(r"{op_tex} \;\Longrightarrow\; {mat_tex}");
             steps.push(LinearStep {
                 kind: LinearStepKind::DivideByCoefficient,
                 description: desc.clone(),
-                left_latex: op_tex.clone(),
-                right_latex: fmt_augmented_matrix_latex(&aug, n),
+                left_latex: step_tex.clone(),
+                right_latex: step_tex,
+                sub_steps: Vec::new(),
             });
             frames.push(ObeFrame {
                 step_idx,
@@ -1245,30 +1301,17 @@ pub fn generate_gauss_jordan_system_steps(
                     let sub = &factor * &aug[pivot_row][c];
                     aug[r][c] = &aug[r][c] - &sub;
                 }
-                let op_tex = if factor < RBig::ZERO {
-                    format!(
-                        r"B_{{{}}} \leftarrow B_{{{}}} + {} B_{{{}}}",
-                        r + 1,
-                        r + 1,
-                        fmt_rbig(&factor.clone().abs()),
-                        pivot_row + 1
-                    )
-                } else {
-                    format!(
-                        r"B_{{{}}} \leftarrow B_{{{}}} - {} B_{{{}}}",
-                        r + 1,
-                        r + 1,
-                        fmt_rbig(&factor),
-                        pivot_row + 1
-                    )
-                };
+                let op_tex = fmt_row_elim_op(r + 1, pivot_row + 1, &factor);
                 let step_idx = steps.len();
-                let desc = format!("Nolkan kolom {} pada baris B{}", col + 1, r + 1);
+                let desc = format!("Nolkan kolom ${}$ pada baris $B_{{{}}}$", col + 1, r + 1);
+                let mat_tex = fmt_augmented_matrix_latex(&aug, n);
+                let step_tex = format!(r"{op_tex} \;\Longrightarrow\; {mat_tex}");
                 steps.push(LinearStep {
                     kind: LinearStepKind::CombineLikeTerms,
                     description: desc.clone(),
-                    left_latex: op_tex.clone(),
-                    right_latex: fmt_augmented_matrix_latex(&aug, n),
+                    left_latex: step_tex.clone(),
+                    right_latex: step_tex,
+                    sub_steps: Vec::new(),
                 });
                 frames.push(ObeFrame {
                     step_idx,
@@ -1292,6 +1335,7 @@ pub fn generate_gauss_jordan_system_steps(
         description: "Baca hasil akhir dari bentuk eselon baris tereduksi (RREF)".into(),
         left_latex: r"\text{Solusi}".into(),
         right_latex: summary_latex.clone(),
+        sub_steps: Vec::new(),
     });
     frames.push(ObeFrame {
         step_idx: conclude_step,
@@ -1347,6 +1391,7 @@ pub fn generate_matrix_rref_steps(val: &ExactValue) -> Result<MethodStepsOutput,
         description: "Matriks awal".into(),
         left_latex: fmt_plain_matrix_latex(&mat),
         right_latex: fmt_plain_matrix_latex(&mat),
+        sub_steps: Vec::new(),
     }];
     let mut frames = vec![ObeFrame {
         step_idx: 0,
@@ -1370,12 +1415,19 @@ pub fn generate_matrix_rref_steps(val: &ExactValue) -> Result<MethodStepsOutput,
             mat.swap(found, pivot_row);
             let step_idx = steps.len();
             let op_tex = format!(r"B_{{{}}} \leftrightarrow B_{{{}}}", pivot_row + 1, found + 1);
-            let desc = format!("Tukar B{} dengan B{}", pivot_row + 1, found + 1);
+            let desc = format!(
+                "Tukar baris $B_{{{}}}$ dengan $B_{{{}}}$",
+                pivot_row + 1,
+                found + 1
+            );
+            let mat_tex = fmt_plain_matrix_latex(&mat);
+            let step_tex = format!(r"{op_tex} \;\Longrightarrow\; {mat_tex}");
             steps.push(LinearStep {
                 kind: LinearStepKind::MoveVariableTerm,
                 description: desc.clone(),
-                left_latex: op_tex.clone(),
-                right_latex: fmt_plain_matrix_latex(&mat),
+                left_latex: step_tex.clone(),
+                right_latex: step_tex,
+                sub_steps: Vec::new(),
             });
             frames.push(ObeFrame {
                 step_idx,
@@ -1393,18 +1445,20 @@ pub fn generate_matrix_rref_steps(val: &ExactValue) -> Result<MethodStepsOutput,
                 mat[pivot_row][c] = &mat[pivot_row][c] / &piv;
             }
             let step_idx = steps.len();
-            let op_tex = format!(
-                r"B_{{{}}} \leftarrow \frac{{1}}{{{}}} B_{{{}}}",
+            let op_tex = fmt_row_scale_op(pivot_row + 1, &piv);
+            let desc = format!(
+                "Bagi baris $B_{{{}}}$ dengan ${}$ agar pivot bernilai $1$",
                 pivot_row + 1,
-                fmt_rbig(&piv),
-                pivot_row + 1
+                fmt_rbig(&piv)
             );
-            let desc = format!("Bagi B{} dengan {}", pivot_row + 1, fmt_rbig(&piv));
+            let mat_tex = fmt_plain_matrix_latex(&mat);
+            let step_tex = format!(r"{op_tex} \;\Longrightarrow\; {mat_tex}");
             steps.push(LinearStep {
                 kind: LinearStepKind::DivideByCoefficient,
                 description: desc.clone(),
-                left_latex: op_tex.clone(),
-                right_latex: fmt_plain_matrix_latex(&mat),
+                left_latex: step_tex.clone(),
+                right_latex: step_tex,
+                sub_steps: Vec::new(),
             });
             frames.push(ObeFrame {
                 step_idx,
@@ -1423,30 +1477,17 @@ pub fn generate_matrix_rref_steps(val: &ExactValue) -> Result<MethodStepsOutput,
                     let sub = &factor * &mat[pivot_row][c];
                     mat[r][c] = &mat[r][c] - &sub;
                 }
-                let op_tex = if factor < RBig::ZERO {
-                    format!(
-                        r"B_{{{}}} \leftarrow B_{{{}}} + {} B_{{{}}}",
-                        r + 1,
-                        r + 1,
-                        fmt_rbig(&factor.clone().abs()),
-                        pivot_row + 1
-                    )
-                } else {
-                    format!(
-                        r"B_{{{}}} \leftarrow B_{{{}}} - {} B_{{{}}}",
-                        r + 1,
-                        r + 1,
-                        fmt_rbig(&factor),
-                        pivot_row + 1
-                    )
-                };
+                let op_tex = fmt_row_elim_op(r + 1, pivot_row + 1, &factor);
                 let step_idx = steps.len();
-                let desc = format!("Nolkan kolom {} pada baris B{}", col + 1, r + 1);
+                let desc = format!("Nolkan kolom ${}$ pada baris $B_{{{}}}$", col + 1, r + 1);
+                let mat_tex = fmt_plain_matrix_latex(&mat);
+                let step_tex = format!(r"{op_tex} \;\Longrightarrow\; {mat_tex}");
                 steps.push(LinearStep {
                     kind: LinearStepKind::CombineLikeTerms,
                     description: desc.clone(),
-                    left_latex: op_tex.clone(),
-                    right_latex: fmt_plain_matrix_latex(&mat),
+                    left_latex: step_tex.clone(),
+                    right_latex: step_tex,
+                    sub_steps: Vec::new(),
                 });
                 frames.push(ObeFrame {
                     step_idx,
@@ -1499,6 +1540,7 @@ pub fn generate_isolate_var_steps(
         description: "Sederhanakan dan kumpulkan suku sejenis".into(),
         left_latex: fmt_linear_lhs_latex(&vars, &coeffs_vec),
         right_latex: fmt_rbig(&row.rhs),
+        sub_steps: Vec::new(),
     }];
 
     // Move all other variables to RHS: target_coeff * target_var = rhs - sum(other_c * other_v)
@@ -1517,6 +1559,7 @@ pub fn generate_isolate_var_steps(
         description: format!("Pindahkan suku selain ${target_var}$ ke ruas kanan"),
         left_latex: fmt_linear_lhs_latex(&[target_var.to_string()], std::slice::from_ref(&target_coeff)),
         right_latex: rhs_expr_tex,
+        sub_steps: Vec::new(),
     });
 
     let final_const = &row.rhs / &target_coeff;
@@ -1530,6 +1573,7 @@ pub fn generate_isolate_var_steps(
             description: format!("Bagi kedua ruas dengan ${}$", fmt_rbig(&target_coeff)),
             left_latex: target_var.to_string(),
             right_latex: final_rhs,
+            sub_steps: Vec::new(),
         });
     }
 
@@ -1708,5 +1752,64 @@ mod tests {
             panic!("expected StepsList");
         };
         assert_eq!(summary_latex, "b = 162n - 1019");
+    }
+
+    #[test]
+    fn gauss_jordan_wraps_inline_latex_simplifies_reciprocal_and_uses_transform_arrow() {
+        let env = BTreeMap::new();
+        // [[2, 1, 3], [4, 2, 1], [1, 3, 2]] produces a 5/2 pivot on row 2 after swap/elimination
+        let mat_val = parse_expr(r"\begin{bmatrix} 2 & 1 & 3 \\ 4 & 2 & 1 \\ 1 & 3 & 2 \end{bmatrix}")
+            .unwrap()
+            .eval(&env)
+            .unwrap();
+        let out = generate_matrix_rref_steps(&mat_val).unwrap();
+        let MethodStepsOutput::AlgebraVisual { steps, .. } = out else {
+            panic!("expected AlgebraVisual for RREF");
+        };
+
+        // 1. Every `\frac` in description must sit inside `$...$` (never leaked raw LaTeX)
+        for st in &steps {
+            if st.description.contains(r"\frac") {
+                let mut inside_math = false;
+                let bytes = st.description.as_bytes();
+                let mut i = 0;
+                while i < bytes.len() {
+                    if bytes[i] == b'$' {
+                        inside_math = !inside_math;
+                    } else if st.description[i..].starts_with(r"\frac") {
+                        assert!(
+                            inside_math,
+                            "raw \\frac outside $...$ in description: {}",
+                            st.description
+                        );
+                    }
+                    i += 1;
+                }
+            }
+            // 2. Never produce nested reciprocal `\frac{1}{\frac{...}}`
+            assert!(
+                !st.left_latex.contains(r"\frac{1}{\frac"),
+                "nested reciprocal fraction in step: {}",
+                st.left_latex
+            );
+            // 3. Row operations must use `\Longrightarrow` instead of `left_latex != right_latex` (`=`)
+            if st.left_latex.contains(r"\leftrightarrow") || st.left_latex.contains(r"\leftarrow") {
+                assert_eq!(
+                    st.left_latex, st.right_latex,
+                    "row-op step must not join op and matrix with `=`: {st:?}"
+                );
+                assert!(
+                    st.left_latex.contains(r"\Longrightarrow"),
+                    "row-op step must use \\Longrightarrow: {}",
+                    st.left_latex
+                );
+            }
+        }
+
+        // Verify a 5/2 pivot specifically produces `\frac{2}{5} B_{...}`
+        assert!(
+            steps.iter().any(|s| s.left_latex.contains(r"\frac{2}{5} B_")),
+            "expected exact reciprocal \\frac{{2}}{{5}} B_i in RREF steps: {steps:?}"
+        );
     }
 }

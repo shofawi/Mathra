@@ -297,13 +297,39 @@ pub enum LinearStepKind {
     Conclude,
 }
 
-/// One structured step for solving `ax + b = cx + d`.
+/// One structured step for solving `ax + b = cx + d` (and general step-by-step explanations).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinearStep {
     pub kind: LinearStepKind,
     pub description: String,
     pub left_latex: String,
     pub right_latex: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sub_steps: Vec<LinearStep>,
+}
+
+impl LinearStep {
+    #[must_use]
+    pub fn new(
+        kind: LinearStepKind,
+        description: impl Into<String>,
+        left_latex: impl Into<String>,
+        right_latex: impl Into<String>,
+    ) -> Self {
+        Self {
+            kind,
+            description: description.into(),
+            left_latex: left_latex.into(),
+            right_latex: right_latex.into(),
+            sub_steps: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn with_sub_steps(mut self, sub_steps: Vec<LinearStep>) -> Self {
+        self.sub_steps = sub_steps;
+        self
+    }
 }
 
 /// Exact outcome of solving a linear equation `ax + b = cx + d`.
@@ -338,6 +364,7 @@ pub fn solve_linear_equation(
         description: "Persamaan awal".to_string(),
         left_latex: format_linear_side(a, b, var),
         right_latex: format_linear_side(c, d, var),
+        sub_steps: Vec::new(),
     });
 
     // Step 1: Move variable term `cx` from RHS to LHS (if `c != 0`).
@@ -349,6 +376,7 @@ pub fn solve_linear_equation(
             description: format!("Pindah ruas suku variabel ${var}$ ke sisi kiri"),
             left_latex: lhs,
             right_latex: rhs,
+            sub_steps: Vec::new(),
         });
     }
 
@@ -363,6 +391,7 @@ pub fn solve_linear_equation(
             description: "Pindah ruas konstanta ke sisi kanan".to_string(),
             left_latex: lhs,
             right_latex: rhs,
+            sub_steps: Vec::new(),
         });
     }
 
@@ -374,6 +403,7 @@ pub fn solve_linear_equation(
             description: "Sederhanakan suku-suku sejenis".to_string(),
             left_latex: format_var_term(&coeff, var),
             right_latex: ExactValue::Rational(rhs_val.clone()).to_latex(),
+            sub_steps: Vec::new(),
         });
     }
 
@@ -384,6 +414,7 @@ pub fn solve_linear_equation(
                 description: "Kedua ruas selalu sama (identitas): solusi tak hingga".to_string(),
                 left_latex: "0".to_string(),
                 right_latex: "0".to_string(),
+                sub_steps: Vec::new(),
             });
             LinearSolution::InfiniteSolutions
         } else {
@@ -392,6 +423,7 @@ pub fn solve_linear_equation(
                 description: "Kontradiksi: tidak ada solusi real".to_string(),
                 left_latex: "0".to_string(),
                 right_latex: ExactValue::Rational(rhs_val).to_latex(),
+                sub_steps: Vec::new(),
             });
             LinearSolution::NoSolution
         };
@@ -411,6 +443,7 @@ pub fn solve_linear_equation(
             description: format!("Bagi kedua ruas dengan ${coeff_latex}$"),
             left_latex: var.to_string(),
             right_latex: format!("\\frac{{{rhs_latex}}}{{{coeff_latex}}}"),
+            sub_steps: Vec::new(),
         });
     }
 
@@ -419,6 +452,7 @@ pub fn solve_linear_equation(
         description: "Hasil akhir eksak".to_string(),
         left_latex: var.to_string(),
         right_latex: x_val.to_latex(),
+        sub_steps: Vec::new(),
     });
 
     LinearEquationTrace {
@@ -523,6 +557,20 @@ mod tests {
         let rep_trace = generate_porogapit(&IBig::from(1), &IBig::from(6), 10).unwrap();
         assert_eq!(rep_trace.formatted_quotient(), "0.1(6)");
         assert_eq!(rep_trace.repeating_start, Some(1));
+
+        // Decimal mode with dividend < divisor: 18 / 24 = 0.75 (borrowed 18 -> 180 -> 168, 120 -> 120)
+        let dec_small = generate_porogapit(&IBig::from(18), &IBig::from(24), 6).unwrap();
+        assert_eq!(dec_small.integer_quotient, "0");
+        assert_eq!(dec_small.decimal_digits, "75");
+        assert_eq!(dec_small.formatted_quotient(), "0.75");
+        assert_eq!(dec_small.remainder, "0");
+        assert_eq!(dec_small.steps.len(), 2);
+        assert!(dec_small.steps[0].is_decimal_step);
+        assert_eq!(dec_small.steps[0].working_value, "180");
+        assert_eq!(dec_small.steps[0].product, "168");
+        assert_eq!(dec_small.steps[0].digit_column, 2);
+        assert_eq!(dec_small.steps[1].working_value, "120");
+        assert_eq!(dec_small.steps[1].product, "120");
     }
 
     #[test]
@@ -556,5 +604,38 @@ mod tests {
         assert_eq!(trace.partial_products[1].multiplier_digit, 1);
         assert_eq!(trace.partial_products[1].shift, 1);
         assert_eq!(trace.partial_products[1].value, "23");
+    }
+
+    #[test]
+    fn linear_step_serde_roundtrip_omits_empty_and_preserves_sub_steps() {
+        let plain = LinearStep::new(
+            LinearStepKind::Initial,
+            "Langkah awal",
+            "x",
+            "x",
+        );
+        let json_plain = serde_json::to_string(&plain).unwrap();
+        assert!(
+            !json_plain.contains("sub_steps"),
+            "empty sub_steps must be omitted from JSON: {json_plain}"
+        );
+        let back_plain: LinearStep = serde_json::from_str(&json_plain).unwrap();
+        assert_eq!(back_plain, plain);
+
+        let with_subs = LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Uraikan aturan pembagian",
+            r"\frac{u' v - u v'}{v^{2}}",
+            "1",
+        )
+        .with_sub_steps(vec![
+            LinearStep::new(LinearStepKind::Initial, "Pembilang $u$", "u = x^{2} - 4", "u' = 2x"),
+            LinearStep::new(LinearStepKind::Initial, "Penyebut $v$", "v = x - 2", "v' = 1"),
+        ]);
+        let json_subs = serde_json::to_string(&with_subs).unwrap();
+        assert!(json_subs.contains("sub_steps"));
+        let back_subs: LinearStep = serde_json::from_str(&json_subs).unwrap();
+        assert_eq!(back_subs, with_subs);
+        assert_eq!(back_subs.sub_steps.len(), 2);
     }
 }

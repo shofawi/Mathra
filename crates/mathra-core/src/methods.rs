@@ -874,7 +874,53 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
             });
         }
         if let Ok(val) = ast.eval(env) {
-            if let Some((r, c)) = val.matrix_dims() {
+            let det_inner_mat = if let Expr::Call { name, args } = &ast
+                && name == "det"
+                && args.len() == 1
+            {
+                args[0]
+                    .eval(env)
+                    .ok()
+                    .filter(|inner| inner.matrix_dims().is_some_and(|(r, c)| r == c && r >= 2))
+            } else {
+                None
+            };
+            if let Some(mat_val) = det_inner_mat {
+                if let Some((r, c)) = mat_val.matrix_dims() {
+                    if r == c && (r == 2 || r == 3) {
+                        methods.push(MethodInfo {
+                            id: "mat_det_formula".into(),
+                            title: if r == 2 {
+                                "Determinan 2×2 (ad − bc)".into()
+                            } else {
+                                "Determinan 3×3 (Aturan Sarrus)".into()
+                            },
+                            subtitle: "Hitung determinan eksak langkah demi langkah".into(),
+                        });
+                    }
+                    let all_rational_mat = matches!(
+                        &mat_val,
+                        ExactValue::Matrix(rows)
+                            if rows
+                                .iter()
+                                .all(|row| row.iter().all(|c| matches!(c, ExactValue::Rational(_))))
+                    );
+                    if all_rational_mat && r <= 6 && c <= 6 {
+                        methods.push(MethodInfo {
+                            id: "mat_rref".into(),
+                            title: "Eliminasi Gauss-Jordan (OBE)".into(),
+                            subtitle: "Reduksi baris elementer ke bentuk eselon tereduksi".into(),
+                        });
+                    }
+                    if r == c && (2..=6).contains(&r) {
+                        methods.push(MethodInfo {
+                            id: "mat_lu".into(),
+                            title: "Dekomposisi LU (PA = LU)".into(),
+                            subtitle: "Faktorisasi segitiga bawah L dan atas U".into(),
+                        });
+                    }
+                }
+            } else if let Some((r, c)) = val.matrix_dims() {
                 if r == c && (r == 2 || r == 3) {
                     methods.push(MethodInfo {
                         id: "mat_det_formula".into(),
@@ -1446,12 +1492,14 @@ pub fn generate_steps_by_method(
                         description: "Susun sesuai nilai tempat (satuan lurus satuan)".into(),
                         left_latex: format!("{a_s} + {b_s}"),
                         right_latex: sum.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: "Hasil akhir penjumlahan bersusun".into(),
                         left_latex: sum.clone(),
                         right_latex: sum,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -1474,12 +1522,14 @@ pub fn generate_steps_by_method(
                         description: "Susun sesuai nilai tempat dan pinjam bila digit atas lebih kecil".into(),
                         left_latex: format!("{a_s} - {b_s}"),
                         right_latex: diff.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: "Hasil akhir pengurangan bersusun".into(),
                         left_latex: diff.clone(),
                         right_latex: diff,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -1527,12 +1577,14 @@ pub fn generate_steps_by_method(
                         description: "Siapkan kedua pecahan untuk dioperasikan".into(),
                         left_latex: format!("{n1}/{d1} {op_sym} {n2}/{d2}"),
                         right_latex: summary_latex.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: "Hasil akhir dalam bentuk paling sederhana".into(),
                         left_latex: summary_latex.clone(),
                         right_latex: summary_latex,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -1578,12 +1630,14 @@ pub fn generate_steps_by_method(
                         description: "Faktorkan bilangan di dalam akar menjadi faktor prima".into(),
                         left_latex: format!("sqrt({n})"),
                         right_latex: summary_latex.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: "Hasil penyederhanaan akar kuadrat".into(),
                         left_latex: summary_latex.clone(),
                         right_latex: summary_latex,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -1637,12 +1691,14 @@ pub fn generate_steps_by_method(
                         description: "Identifikasi basis sama dan gabungkan pangkatnya terlebih dahulu".into(),
                         left_latex: format!("{payload}|{exact_display}"),
                         right_latex: summary_latex.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: "Hasil akhir penyederhanaan pangkat".into(),
                         left_latex: summary_latex.clone(),
                         right_latex: summary_latex,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -1681,12 +1737,14 @@ pub fn generate_steps_by_method(
                         description: "Sederhanakan akar terlebih dahulu sebelum digabungkan".into(),
                         left_latex: payload,
                         right_latex: summary_latex.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: "Hasil akhir bentuk akar sederhana".into(),
                         left_latex: summary_latex.clone(),
                         right_latex: summary_latex,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -1736,12 +1794,14 @@ pub fn generate_steps_by_method(
                             .into(),
                         left_latex: payload,
                         right_latex: summary_latex.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: "Hasil akhir penyederhanaan logaritma".into(),
                         left_latex: summary_latex.clone(),
                         right_latex: summary_latex,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -1776,12 +1836,14 @@ pub fn generate_steps_by_method(
                         description: "Sejajarkan koma desimal (tambah/kurang) atau hitung jumlah desimal (kali)".into(),
                         left_latex: format!("dec|{op_sym}|{a_s}|{b_s}|{dec_disp}"),
                         right_latex: dec_disp.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: "Hasil akhir operasi desimal".into(),
                         left_latex: dec_disp.clone(),
                         right_latex: dec_disp,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -1808,12 +1870,14 @@ pub fn generate_steps_by_method(
                         description: "Keluarkan faktor yang sama ke depan kurung".into(),
                         left_latex: format!("dist|{op_sym}|{k}|{x}|{y}|{total}"),
                         right_latex: total.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: "Hasil akhir distributif balik".into(),
                         left_latex: total.clone(),
                         right_latex: total,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -1851,12 +1915,14 @@ pub fn generate_steps_by_method(
                         description: "Urai faktorial pembilang lalu coret faktor yang sama".into(),
                         left_latex: payload,
                         right_latex: exact_latex.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: "Hasil akhir eksak".into(),
                         left_latex: exact_latex.clone(),
                         right_latex: exact_latex,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -1893,12 +1959,14 @@ pub fn generate_steps_by_method(
                         description: "Bandingkan porsi persen terhadap nilai dasar 100%".into(),
                         left_latex: format!("pct|{mode}|{pct_s}|{base_s}|{delta_s}|{final_s}"),
                         right_latex: final_s.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: "Hasil akhir persentase".into(),
                         left_latex: final_s.clone(),
                         right_latex: final_s,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -2031,12 +2099,14 @@ pub fn generate_steps_by_method(
                             .into(),
                         left_latex: payload,
                         right_latex: summary_latex.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: format!("FPB = {fpb_s}, KPK = {kpk_s}"),
                         left_latex: summary_latex.clone(),
                         right_latex: summary_latex,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -2092,12 +2162,14 @@ pub fn generate_steps_by_method(
                         ),
                         left_latex: payload,
                         right_latex: ser.total_latex.clone(),
+                        sub_steps: Vec::new(),
                     },
                     LinearStep {
                         kind: LinearStepKind::Conclude,
                         description: "Hasil akhir deret".into(),
                         left_latex: ser.total_latex.clone(),
                         right_latex: ser.total_latex,
+                        sub_steps: Vec::new(),
                     },
                 ],
             })
@@ -2136,28 +2208,23 @@ pub fn generate_steps_by_method(
         "mat_det_formula" => generate_matrix_det_steps(&cleaned, env),
         "mat_inv_adjoin" => generate_matrix_adjoin_inv_steps(&cleaned, env),
         "mat_rref" => {
-            let ast = parse_expr(&cleaned)?;
-            let val = ast.eval(env)?;
+            let val = eval_matrix_target(&parse_expr(&cleaned)?, env)?;
             generate_matrix_rref_steps(&val)
         }
         "mat_eigen" => {
-            let ast = parse_expr(&cleaned)?;
-            let val = ast.eval(env)?;
+            let val = eval_matrix_target(&parse_expr(&cleaned)?, env)?;
             generate_eigen_steps(&val)
         }
         "mat_lu" => {
-            let ast = parse_expr(&cleaned)?;
-            let val = ast.eval(env)?;
+            let val = eval_matrix_target(&parse_expr(&cleaned)?, env)?;
             generate_lu_steps(&val)
         }
         "mat_svd" => {
-            let ast = parse_expr(&cleaned)?;
-            let val = ast.eval(env)?;
+            let val = eval_matrix_target(&parse_expr(&cleaned)?, env)?;
             generate_svd_steps(&val)
         }
         "mat_gram_schmidt" => {
-            let ast = parse_expr(&cleaned)?;
-            let val = ast.eval(env)?;
+            let val = eval_matrix_target(&parse_expr(&cleaned)?, env)?;
             generate_gram_schmidt_steps(&val)
         }
         "ode_rk4" => generate_ode_rk4_steps(&cleaned, env),
@@ -2316,12 +2383,14 @@ fn generate_trig_visual_steps(
             description: format!("Putar jarum jari-jari r = 1 sejauh {}", fmt_clean_deg(angle_deg)),
             left_latex: r"\theta".into(),
             right_latex: deg_tex.clone(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: "Bentuk segitiga siku-siku: tinggi = sin(θ), alas = cos(θ)".into(),
             left_latex: sin_cos_pair.clone(),
             right_latex: sin_cos_pair,
+            sub_steps: Vec::new(),
         },
     ];
     if name == "tan" {
@@ -2330,6 +2399,7 @@ fn generate_trig_visual_steps(
             description: "Hitung kemiringan tan(θ) = tinggi ÷ alas = sin(θ) ÷ cos(θ)".into(),
             left_latex: format!(r"\tan({deg_tex}) = \frac{{{sin_latex}}}{{{cos_latex}}}"),
             right_latex: result_latex.clone(),
+            sub_steps: Vec::new(),
         });
     } else {
         let label = if name == "sin" {
@@ -2342,6 +2412,7 @@ fn generate_trig_visual_steps(
             description: label.into(),
             left_latex: format!(r"\operatorname{{{name}}}({deg_tex})"),
             right_latex: result_latex.clone(),
+            sub_steps: Vec::new(),
         });
     }
 
@@ -2396,6 +2467,7 @@ fn generate_linear_balance_steps(
             description: desc,
             left_latex: st.left_latex.clone(),
             right_latex: st.right_latex.clone(),
+            sub_steps: Vec::new(),
         });
     }
 
@@ -2550,6 +2622,7 @@ fn generate_quadratic_factor_steps(
             description: "Bentuk standar persamaan kuadrat ax² + bx + c = 0".into(),
             left_latex: standard_lhs.clone(),
             right_latex: "0".into(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
@@ -2560,12 +2633,14 @@ fn generate_quadratic_factor_steps(
             ),
             left_latex: format!("p = {},\\ q = {}", p_val.to_latex(), q_val.to_latex()),
             right_latex: format!("p = {},\\ q = {}", p_val.to_latex(), q_val.to_latex()),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: "Faktorkan ke bentuk perkalian faktor linear".into(),
             left_latex: factored.clone(),
             right_latex: "0".into(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
@@ -2580,6 +2655,7 @@ fn generate_quadratic_factor_steps(
             } else {
                 format!("{},\\ {}", r1.to_latex(), r2.to_latex())
             },
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -2823,6 +2899,7 @@ fn generate_quadratic_complete_square_steps(
             description: "Bagi kedua ruas dengan a dan pindahkan konstanta ke kanan".into(),
             left_latex: init_lhs_latex.clone(),
             right_latex: neg_c_over_a.to_latex(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::MoveConstantTerm,
@@ -2832,6 +2909,7 @@ fn generate_quadratic_complete_square_steps(
             ),
             left_latex: binom.clone(),
             right_latex: rhs_sq.to_latex(),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -2842,6 +2920,7 @@ fn generate_quadratic_complete_square_steps(
             description: "Ruas kanan negatif: kuadrat bilangan real tidak mungkin negatif".into(),
             left_latex: variable.clone(),
             right_latex: r"\emptyset".into(),
+            sub_steps: Vec::new(),
         });
         None
     } else {
@@ -2858,6 +2937,7 @@ fn generate_quadratic_complete_square_steps(
                 format!("{variable} + {}", half_p.to_latex())
             },
             right_latex: format!(r"\pm {sqrt_tex}"),
+            sub_steps: Vec::new(),
         });
         steps.push(LinearStep {
             kind: LinearStepKind::Conclude,
@@ -2872,6 +2952,7 @@ fn generate_quadratic_complete_square_steps(
                 .map(ExactValue::to_latex)
                 .collect::<Vec<_>>()
                 .join(r",\ "),
+            sub_steps: Vec::new(),
         });
         Some(sqrt_tex)
     };
@@ -2925,18 +3006,21 @@ fn generate_fraction_gcd_steps(cleaned: &str) -> Result<MethodStepsOutput, MathE
             description: "Tulis pembagian sebagai pecahan".into(),
             left_latex: format!(r"\frac{{{a}}}{{{b}}}"),
             right_latex: format!(r"\frac{{{a}}}{{{b}}}"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Cari $\\operatorname{{FPB}}({a}, {b}) = {g}$, lalu bagi pembilang dan penyebut dengan ${g}$"),
             left_latex: format!(r"\frac{{{a} \div {g}}}{{{b} \div {g}}}"),
             right_latex: format!(r"\frac{{{num_red}}}{{{den_red}}}"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: "Bentuk paling sederhana eksak".into(),
             left_latex: format!(r"\frac{{{a}}}{{{b}}}"),
             right_latex: result_latex.clone(),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -3061,18 +3145,21 @@ fn generate_mul_distributive_steps(cleaned: &str) -> Result<MethodStepsOutput, M
             description: "Uraikan bilangan menurut nilai tempatnya (Model Luas)".into(),
             left_latex: format!(r"{a} \times {b}"),
             right_latex: init_rhs,
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: "Hitung luas tiap kotak parsial dengan sifat distributif".into(),
             left_latex: dist_terms,
             right_latex: partial_sums,
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: "Jumlahkan seluruh luas kotak parsial".into(),
             left_latex: format!(r"{a} \times {b}"),
             right_latex: total.to_string(),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -3122,11 +3209,27 @@ fn fmt_sub_rhs_latex(v: &ExactValue) -> String {
     }
 }
 
+fn eval_matrix_target(
+    ast: &Expr,
+    env: &BTreeMap<String, ExactValue>,
+) -> Result<ExactValue, MathError> {
+    if let Expr::Call { name, args } = ast
+        && name == "det"
+        && args.len() == 1
+    {
+        let inner = args[0].eval(env)?;
+        if inner.matrix_dims().is_some() {
+            return Ok(inner);
+        }
+    }
+    ast.eval(env)
+}
+
 fn generate_matrix_det_steps(
     cleaned: &str,
     env: &BTreeMap<String, ExactValue>,
 ) -> Result<MethodStepsOutput, MathError> {
-    let val = parse_expr(cleaned)?.eval(env)?;
+    let val = eval_matrix_target(&parse_expr(cleaned)?, env)?;
     let ExactValue::Matrix(m) = &val else {
         return Err(MathError::InvalidStepInput(
             "Ekspresi bukan matriks".into(),
@@ -3150,18 +3253,21 @@ fn generate_matrix_det_steps(
                     r"\left({} \cdot {}\right) - \left({} \cdot {}\right)",
                     cells_latex[0][0], cells_latex[1][1], cells_latex[0][1], cells_latex[1][0]
                 ),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: "Hitung hasil kali kedua diagonal".into(),
                 left_latex: r"\det(A)".into(),
                 right_latex: format!("{} - {}", ad.to_latex(), fmt_sub_rhs_latex(&bc)),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: "Kurangkan untuk dapat determinan eksak".into(),
                 left_latex: r"\det(A)".into(),
                 right_latex: det.to_latex(),
+                sub_steps: Vec::new(),
             },
         ];
         return Ok(MethodStepsOutput::MatrixVisual {
@@ -3202,6 +3308,7 @@ fn generate_matrix_det_steps(
                 description: "Salin kolom 1 dan kolom 2 ke sebelah kanan matriks (Aturan Sarrus)".into(),
                 left_latex: r"\text{Susun kolom bantu Sarrus (3×5)}".into(),
                 right_latex: r"\text{Susun kolom bantu Sarrus (3×5)}".into(),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
@@ -3214,6 +3321,7 @@ fn generate_matrix_det_steps(
                     fmt_sub_rhs_latex(&p3),
                     pos_sum.to_latex()
                 ),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
@@ -3226,6 +3334,7 @@ fn generate_matrix_det_steps(
                     fmt_sub_rhs_latex(&n3),
                     neg_sum.to_latex()
                 ),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
@@ -3237,6 +3346,7 @@ fn generate_matrix_det_steps(
                     fmt_sub_rhs_latex(&neg_sum),
                     det.to_latex()
                 ),
+                sub_steps: Vec::new(),
             },
         ];
         return Ok(MethodStepsOutput::MatrixVisual {
@@ -3299,12 +3409,14 @@ fn generate_matrix_adjoin_inv_steps(
                 description: "Hitung determinan det(A) = ad − bc terlebih dulu".into(),
                 left_latex: r"\det(A)".into(),
                 right_latex: format!("{} - {} = 0", ad.to_latex(), fmt_sub_rhs_latex(&bc)),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: "Determinan bernilai 0 (matriks singular), jadi matriks tidak memiliki invers".into(),
                 left_latex: r"A^{-1}".into(),
                 right_latex: r"\text{Tidak ada (singular)}".into(),
+                sub_steps: Vec::new(),
             },
         ];
         return Ok(MethodStepsOutput::MatrixVisual {
@@ -3345,24 +3457,28 @@ fn generate_matrix_adjoin_inv_steps(
                 fmt_sub_rhs_latex(&bc),
                 det.to_latex()
             ),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: "Bentuk adjoin: tukar posisi a ⇄ d, lalu balik tanda b dan c".into(),
             left_latex: r"\operatorname{adj}(A)".into(),
             right_latex: adj.to_latex(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::DivideByCoefficient,
             description: format!("Bagi semua elemen adjoin dengan $\\det(A) = {}$", det.to_latex()),
             left_latex: r"A^{-1}".into(),
             right_latex: format!(r"\frac{{1}}{{{}}} {}", det.to_latex(), adj.to_latex()),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: "Hasil invers matriks eksak".into(),
             left_latex: r"A^{-1}".into(),
             right_latex: inv.to_latex(),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -3437,6 +3553,27 @@ fn try_generate_int_power_steps(
 
     let initial_expr_latex = orig.to_latex();
     let final_latex = final_val.to_latex();
+    let fmt_int_grouped = |v: &IBig| -> String {
+        let neg = *v < IBig::ZERO;
+        let digits = v.clone().unsigned_abs().to_string();
+        if digits.len() < 5 {
+            return v.to_string();
+        }
+        let mut grouped = String::with_capacity(digits.len() + (digits.len() / 3) * 2);
+        let rem = digits.len() % 3;
+        for (idx, ch) in digits.chars().enumerate() {
+            if idx > 0 && (idx == rem || (idx > rem && (idx - rem) % 3 == 0)) {
+                grouped.push_str(r"\,");
+            }
+            grouped.push(ch);
+        }
+        if neg {
+            format!("-{grouped}")
+        } else {
+            grouped
+        }
+    };
+    let final_grouped = fmt_int_grouped(final_r.numerator());
     let base_is_neg = base_int < IBig::ZERO;
     let base_pow_tex = if base_is_neg {
         format!(r"\left({base_int}\right)")
@@ -3444,10 +3581,11 @@ fn try_generate_int_power_steps(
         base_int.to_string()
     };
     let fmt_int_mul = |v: &IBig| -> String {
+        let s = fmt_int_grouped(v);
         if *v < IBig::ZERO {
-            format!(r"\left({v}\right)")
+            format!(r"\left({s}\right)")
         } else {
-            v.to_string()
+            s
         }
     };
     let fmt_pow = |p: u32| -> String {
@@ -3458,35 +3596,36 @@ fn try_generate_int_power_steps(
         }
     };
 
-    let mut steps = vec![LinearStep {
-        kind: LinearStepKind::Initial,
-        description: "Ekspresi awal".into(),
-        left_latex: initial_expr_latex.clone(),
-        right_latex: initial_expr_latex.clone(),
-    }];
+    let mut steps = vec![LinearStep::new(
+        LinearStepKind::Initial,
+        "Ekspresi awal",
+        initial_expr_latex.clone(),
+        initial_expr_latex.clone(),
+    )];
+    let mut concluded_in_last = false;
 
     if exp_u32 == 2 {
-        steps.push(LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: "Kalikan basis dengan dirinya sendiri".into(),
-            left_latex: format!(r"{base_pow_tex} \cdot {base_pow_tex}"),
-            right_latex: final_latex.clone(),
-        });
+        steps.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Kalikan basis dengan dirinya sendiri",
+            format!(r"{base_pow_tex} \cdot {base_pow_tex}"),
+            final_grouped.clone(),
+        ));
     } else if exp_u32 == 3 {
         let sq = &base_int * &base_int;
-        let sq_s = sq.to_string();
-        steps.push(LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Hitung kuadrat terlebih dahulu (${base_pow_tex}^{{2}}$)"),
-            left_latex: format!("{base_pow_tex}^{{2}}"),
-            right_latex: sq_s.clone(),
-        });
-        steps.push(LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Kalikan hasil kuadrat dengan ${base_pow_tex}$"),
-            left_latex: format!(r"{sq_s} \cdot {base_pow_tex}"),
-            right_latex: final_latex.clone(),
-        });
+        let sq_s = fmt_int_grouped(&sq);
+        steps.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Hitung kuadrat terlebih dahulu (${base_pow_tex}^{{2}}$)"),
+            format!("{base_pow_tex}^{{2}}"),
+            sq_s.clone(),
+        ));
+        steps.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Kalikan hasil kuadrat dengan ${base_pow_tex}$"),
+            format!(r"{sq_s} \cdot {base_pow_tex}"),
+            final_grouped.clone(),
+        ));
     } else {
         let mut doublings: Vec<(u32, IBig)> = vec![(1, base_int.clone())];
         let mut p = 1u32;
@@ -3497,6 +3636,8 @@ fn try_generate_int_power_steps(
             p *= 2;
             cur_val = &prev_val * &prev_val;
             let prev_mul = fmt_int_mul(&prev_val);
+            let cur_grouped = fmt_int_grouped(&cur_val);
+            let is_exact_target = p == exp_u32;
             let desc = if p == 2 {
                 format!(
                     "Hitung kuadrat dasar: ${base_pow_tex}^{{2}} = {base_pow_tex} \\cdot {base_pow_tex}$"
@@ -3506,12 +3647,17 @@ fn try_generate_int_power_steps(
                     "Kuadratkan hasil sebelumnya: $({base_pow_tex}^{{{prev_p}}})^{{2}} = {prev_mul} \\cdot {prev_mul}$"
                 )
             };
-            steps.push(LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: desc,
-                left_latex: format!("{base_pow_tex}^{{{p}}}"),
-                right_latex: cur_val.to_string(),
-            });
+            steps.push(LinearStep::new(
+                if is_exact_target {
+                    concluded_in_last = true;
+                    LinearStepKind::Conclude
+                } else {
+                    LinearStepKind::CombineLikeTerms
+                },
+                desc,
+                format!("{base_pow_tex}^{{{p}}}"),
+                cur_grouped,
+            ));
             doublings.push((p, cur_val.clone()));
         }
 
@@ -3527,30 +3673,32 @@ fn try_generate_int_power_steps(
             for &(bit_p, ref bit_val) in &active_bits[1..] {
                 let next_exp = acc_exp + bit_p;
                 let next_val = &acc_val * bit_val;
+                let next_grouped = fmt_int_grouped(&next_val);
                 let left_pow = fmt_pow(acc_exp);
                 let right_pow = fmt_pow(bit_p);
                 if next_exp == exp_u32 && active_bits.len() == 2 {
-                    steps.push(LinearStep {
-                        kind: LinearStepKind::CombineLikeTerms,
-                        description: format!(
-                            "Gabungkan pangkat ${exp_u32} = {acc_exp} + {bit_p}$ dengan perkalian"
+                    concluded_in_last = true;
+                    steps.push(LinearStep::new(
+                        LinearStepKind::Conclude,
+                        format!(
+                            "Gabungkan pangkat ${exp_u32} = {acc_exp} + {bit_p}$ untuk memperoleh hasil akhir"
                         ),
-                        left_latex: format!("{base_pow_tex}^{{{exp_u32}}}"),
-                        right_latex: format!(r"{left_pow} \cdot {right_pow} = {next_val}"),
-                    });
+                        format!("{base_pow_tex}^{{{exp_u32}}}"),
+                        format!(r"{left_pow} \cdot {right_pow} = {next_grouped}"),
+                    ));
                 } else {
-                    steps.push(LinearStep {
-                        kind: LinearStepKind::CombineLikeTerms,
-                        description: format!(
+                    steps.push(LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!(
                             "Gabungkan ${left_pow}$ dan ${right_pow}$ (${acc_exp} + {bit_p} = {next_exp}$)"
                         ),
-                        left_latex: format!(r"{left_pow} \cdot {right_pow}"),
-                        right_latex: format!(
-                            r"{} \cdot {} = {next_val}",
+                        format!(r"{left_pow} \cdot {right_pow}"),
+                        format!(
+                            r"{} \cdot {} = {next_grouped}",
                             fmt_int_mul(&acc_val),
                             fmt_int_mul(bit_val)
                         ),
-                    });
+                    ));
                 }
                 acc_exp = next_exp;
                 acc_val = next_val;
@@ -3558,12 +3706,14 @@ fn try_generate_int_power_steps(
         }
     }
 
-    steps.push(LinearStep {
-        kind: LinearStepKind::Conclude,
-        description: "Hasil akhir eksak".into(),
-        left_latex: initial_expr_latex,
-        right_latex: final_latex.clone(),
-    });
+    if !concluded_in_last {
+        steps.push(LinearStep::new(
+            LinearStepKind::Conclude,
+            "Hasil akhir eksak",
+            initial_expr_latex,
+            final_grouped,
+        ));
+    }
 
     Some(MethodStepsOutput::StepsList {
         method_title: if exp_u32 >= 4 {
@@ -3597,6 +3747,7 @@ fn generate_kabataku_steps(
         description: "Ekspresi awal".into(),
         left_latex: initial_expr_latex.clone(),
         right_latex: initial_expr_latex.clone(),
+        sub_steps: Vec::new(),
     }];
     let mut frames = Vec::new();
 
@@ -3625,6 +3776,7 @@ fn generate_kabataku_steps(
                 description: best.desc,
                 left_latex: prev_latex,
                 right_latex: next_latex.clone(),
+                sub_steps: Vec::new(),
             });
             frames.push(KabatakuFrame {
                 step_idx,
@@ -3641,17 +3793,28 @@ fn generate_kabataku_steps(
 
     let final_latex = final_val.to_latex();
     let is_exact = final_val.is_exact();
-    let conclude_step = steps.len();
-    steps.push(LinearStep {
-        kind: LinearStepKind::Conclude,
-        description: if is_exact {
-            "Hasil akhir eksak".into()
-        } else {
-            "Hasil pendekatan (desimal)".into()
-        },
-        left_latex: initial_expr_latex.clone(),
-        right_latex: final_latex.clone(),
+    let already_concluded = steps.last().is_some_and(|last| {
+        last.kind != LinearStepKind::Initial
+            && last.left_latex == initial_expr_latex
+            && last.right_latex == final_latex
     });
+    let conclude_step = if already_concluded {
+        steps.len().saturating_sub(1)
+    } else {
+        let idx = steps.len();
+        steps.push(LinearStep {
+            kind: LinearStepKind::Conclude,
+            description: if is_exact {
+                "Hasil akhir eksak".into()
+            } else {
+                "Hasil pendekatan (desimal)".into()
+            },
+            left_latex: initial_expr_latex.clone(),
+            right_latex: final_latex.clone(),
+            sub_steps: Vec::new(),
+        });
+        idx
+    };
 
     if frames.is_empty() {
         return Ok(MethodStepsOutput::StepsList {
@@ -3853,13 +4016,19 @@ fn collect_kabataku_candidates(
                 } else {
                     op_title.to_string()
                 };
+                let expr_tex = expr.to_latex();
+                let desc = if after.len() > 20 {
+                    format!("Evaluasi nilai eksak ${expr_tex}$")
+                } else {
+                    format!("Hitung {op_word}: ${expr_tex} = {after}$")
+                };
                 out.push(KabatakuCandidate {
                     path: path.to_string(),
                     score: eff_depth * 10 + my_prec as usize,
                     priority: priority.into(),
                     op_label,
-                    desc: format!("Hitung {op_word}: ${} = {}$", expr.to_latex(), v.to_latex()),
-                    focus_before_latex: expr.to_latex(),
+                    desc,
+                    focus_before_latex: expr_tex,
                     focus_after_latex: after,
                     replacement: Expr::Literal(v),
                 });
@@ -4527,12 +4696,15 @@ mod tests {
         assert_eq!(summary_latex, "134217728");
         assert!(steps.iter().any(|s| s.left_latex == "8^{2}" && s.right_latex == "64"));
         assert!(steps.iter().any(|s| s.left_latex == "8^{4}" && s.right_latex == "4096"));
-        assert!(steps.iter().any(|s| s.left_latex == "8^{8}" && s.right_latex == "16777216"));
+        assert!(steps.iter().any(|s| s.left_latex == "8^{8}" && s.right_latex == r"16\,777\,216"));
         assert!(
             steps
                 .iter()
-                .any(|s| s.left_latex == "8^{9}" && s.right_latex == r"8^{8} \cdot 8 = 134217728")
+                .any(|s| s.left_latex == "8^{9}" && s.right_latex == r"8^{8} \cdot 8 = 134\,217\,728")
         );
+        // Must not append a duplicate trailing `Hasil akhir eksak` row when the last step already concludes `8^9`.
+        assert_eq!(steps.len(), 5, "8^9 should not repeat final conclusion row: {steps:?}");
+        assert_eq!(steps.last().unwrap().kind, LinearStepKind::Conclude);
 
         // Small power 2^3 -> 2 natural computation rows (plus Initial + Conclude)
         let out_2_3 = generate_steps_by_method("2^3", "expr_kabataku", &env).unwrap();
@@ -4547,16 +4719,26 @@ mod tests {
         assert_eq!(s23, "8");
         assert_eq!(st23.len(), 4);
 
-        // Guard: 8^50 exceeds n <= 32, must NOT expand into squaring chain
+        // Guard: 8^50 exceeds n <= 32, must NOT expand into squaring chain, must NOT repeat 46-digit number in description,
+        // and must NOT duplicate trailing `Hasil akhir eksak` row.
         let out_8_50 = generate_steps_by_method("8^50", "expr_kabataku", &env).unwrap();
-        let step_count_50 = match out_8_50 {
+        let steps_50 = match out_8_50 {
             MethodStepsOutput::AlgebraVisual { steps, .. }
-            | MethodStepsOutput::StepsList { steps, .. } => steps.len(),
+            | MethodStepsOutput::StepsList { steps, .. } => steps,
             other => panic!("unexpected output for 8^50: {other:?}"),
         };
+        assert_eq!(
+            steps_50.len(),
+            2,
+            "8^50 should have Initial + single exact evaluation step (no duplicate Conclude), got: {steps_50:?}"
+        );
         assert!(
-            step_count_50 <= 3,
-            "8^50 should stay concise, got {step_count_50} steps"
+            !steps_50.iter().any(|s| s.description.contains("1427247692705959881058285969449495136382746624")),
+            "8^50 description must not repeat 46-digit number: {steps_50:?}"
+        );
+        assert!(
+            !steps_50.iter().any(|s| s.description == "Hasil akhir eksak"),
+            "8^50 must not duplicate trailing Hasil akhir eksak row: {steps_50:?}"
         );
 
         // Guard: 100^30 has n <= 32 but 61 digits (> 50), must NOT expand
@@ -4570,5 +4752,34 @@ mod tests {
             step_count_digits <= 3,
             "100^30 (> 50 digits) should stay concise, got {step_count_digits} steps"
         );
+    }
+
+    #[test]
+    fn routes_det_of_matrix_to_determinant_and_matrix_methods() {
+        let env = BTreeMap::new();
+        let expr = r"det(\begin{bmatrix} 2 & 1 & 3 \\ 4 & 2 & 1 \\ 1 & 3 & 2 \end{bmatrix})";
+        let ms = available_methods(expr, &env);
+        assert!(
+            ms.iter().any(|m| m.id == "mat_det_formula"),
+            "det(3x3) must offer mat_det_formula (Sarrus), got: {ms:?}"
+        );
+        assert!(
+            ms.iter().any(|m| m.id == "mat_rref"),
+            "det(3x3) must offer mat_rref (Gauss-Jordan), got: {ms:?}"
+        );
+        assert_eq!(
+            ms[0].id, "mat_det_formula",
+            "mat_det_formula should be primary method for det(Matrix)"
+        );
+
+        let out = generate_steps_by_method(expr, "mat_det_formula", &env).unwrap();
+        let MethodStepsOutput::MatrixVisual { summary_latex, .. } = out else {
+            panic!("expected MatrixVisual for det(3x3)");
+        };
+        assert_eq!(summary_latex, "25");
+
+        // RREF and LU should also resolve inner matrix cleanly
+        assert!(generate_steps_by_method(expr, "mat_rref", &env).is_ok());
+        assert!(generate_steps_by_method(expr, "mat_lu", &env).is_ok());
     }
 }

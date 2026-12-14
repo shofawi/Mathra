@@ -526,18 +526,21 @@ pub fn eval_venn_str(
             ),
             left_latex: format!(r"{label_a} = {}", fmt_set_latex(&sort_elements_natural(&set_a))),
             right_latex: format!(r"{label_b} = {}", fmt_set_latex(&sort_elements_natural(&set_b))),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Irisan (anggota bersama) {label_a} ∩ {label_b} = {}.", fmt_set_brace(&inter_ab)),
             left_latex: format!(r"{label_a} \cap {label_b}"),
             right_latex: fmt_set_latex(&inter_ab),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Selisih: {label_a} - {label_b} = {}, {label_b} - {label_a} = {}.", fmt_set_brace(&diff_ab), fmt_set_brace(&diff_ba)),
             left_latex: format!(r"{label_a} - {label_b} = {}", fmt_set_latex(&diff_ab)),
             right_latex: format!(r"{label_b} - {label_a} = {}", fmt_set_latex(&diff_ba)),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
@@ -548,6 +551,7 @@ pub fn eval_venn_str(
                 format!(r"{label_a} \cup {label_b}")
             },
             right_latex: fmt_set_latex(&union_all),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -646,18 +650,21 @@ pub fn eval_geo_transform_str(
                 description: format!("Titik asal A({ax_s}, {ay_s}) digeser oleh vektor translasi T({dx_s}, {dy_s})."),
                 left_latex: format!(r"A({ax_s}, {ay_s})"),
                 right_latex: format!(r"T = \begin{{pmatrix}}{dx_s}\\{dy_s}\end{{pmatrix}}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: "Jumlahkan masing-masing koordinat: x' = x + a dan y' = y + b.".into(),
                 left_latex: format!(r"x' = {ax_s} + ({dx_s}) = {bx_s}"),
                 right_latex: format!(r"y' = {ay_s} + ({dy_s}) = {by_s}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Bayangan hasil translasi adalah A'({bx_s}, {by_s})."),
                 left_latex: r"A'".into(),
                 right_latex: format!(r"({bx_s}, {by_s})"),
+                sub_steps: Vec::new(),
             },
         ];
 
@@ -740,18 +747,21 @@ pub fn eval_geo_transform_str(
                 description: format!("Cerminkan titik A({ax_s}, {ay_s}) terhadap {param_lbl}."),
                 left_latex: format!(r"A({ax_s}, {ay_s})"),
                 right_latex: format!(r"\text{{Cermin: {param_lbl}}}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: format!("Terapkan aturan pencerminan {rule}."),
                 left_latex: format!(r"x' = {bx_s}"),
                 right_latex: format!(r"y' = {by_s}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Bayangan refleksi berada di A'({bx_s}, {by_s}) dengan jarak tegak lurus sama ke cermin."),
                 left_latex: r"A'".into(),
                 right_latex: format!(r"({bx_s}, {by_s})"),
+                sub_steps: Vec::new(),
             },
         ];
 
@@ -864,18 +874,21 @@ pub fn eval_geo_transform_str(
                 description: format!("Putar titik A({ax_s}, {ay_s}) sebesar {ang_s}° terhadap pusat P({cx_s}, {cy_s})."),
                 left_latex: format!(r"A({ax_s}, {ay_s})"),
                 right_latex: format!(r"R[P({cx_s},{cy_s}),\; {ang_s}^\circ]"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: format!("Gunakan aturan rotasi {rule} dari selisih pusat dx = {}, dy = {}.", fmt_rbig_clean(&dx), fmt_rbig_clean(&dy)),
                 left_latex: format!(r"x' = {bx_s}"),
                 right_latex: format!(r"y' = {by_s}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Bayangan hasil rotasi adalah A'({bx_s}, {by_s})."),
                 left_latex: r"A'".into(),
                 right_latex: format!(r"({bx_s}, {by_s})"),
+                sub_steps: Vec::new(),
             },
         ];
 
@@ -943,18 +956,21 @@ pub fn eval_geo_transform_str(
                 description: format!("Dilatasikan titik A({ax_s}, {ay_s}) dengan faktor skala k = {k_s} dan pusat P({cx_s}, {cy_s})."),
                 left_latex: format!(r"A({ax_s}, {ay_s})"),
                 right_latex: format!(r"D[P({cx_s},{cy_s}),\; k={k_s}]"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: "Hitung x' = px + k(x - px) dan y' = py + k(y - py).".into(),
                 left_latex: format!(r"x' = {cx_s} + {k_s}({ax_s} - {cx_s}) = {bx_s}"),
                 right_latex: format!(r"y' = {cy_s} + {k_s}({ay_s} - {cy_s}) = {by_s}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Bayangan dilatasi berada di A'({bx_s}, {by_s})."),
                 left_latex: r"A'".into(),
                 right_latex: format!(r"({bx_s}, {by_s})"),
+                sub_steps: Vec::new(),
             },
         ];
 
@@ -1054,18 +1070,21 @@ pub fn eval_circle_similarity_str(
                 },
                 left_latex: if is_central { r"\angle AOB".into() } else { r"\angle ACB".into() },
                 right_latex: if is_central { format!(r"{c_s}^\circ") } else { format!(r"{i_s}^\circ") },
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: "Teorema sudut lingkaran: sudut pusat = 2 × sudut keliling pada busur yang sama.".into(),
                 left_latex: r"\angle AOB = 2 \times \angle ACB".into(),
                 right_latex: format!(r"{c_s}^\circ = 2 \times {i_s}^\circ"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Sudut pusat = {c_s}°, sudut keliling = {i_s}°, sudut segiempat tali busur berhadapan = 180° - {i_s}° = {o_s}° (refleks pusat = {r_s}°)."),
                 left_latex: format!(r"\angle AOB = {c_s}^\circ,\;\; \angle ACB = {i_s}^\circ"),
                 right_latex: format!(r"\angle ADB = {o_s}^\circ"),
+                sub_steps: Vec::new(),
             },
         ];
 
@@ -1150,18 +1169,21 @@ pub fn eval_circle_similarity_str(
                 description: "Pada dua segitiga sebangun, perbandingan sisi-sisi bersesuaian selalu sama.".into(),
                 left_latex: format!(r"\frac{{{a2_s}}}{{{a1_s}}}"),
                 right_latex: format!(r"\frac{{x}}{{{b1_s}}}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: format!("Faktor skala kesebangunan k = {a2_s} ÷ {a1_s} = {k_s}, lalu kalikan dengan sisi {b1_s}."),
                 left_latex: format!(r"k = {k_s}"),
                 right_latex: format!(r"x = {b1_s} \times {k_s} = {b2_s}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Sisi bersesuaian x = {b2_s}, dengan perbandingan luas k² = {ar_s}."),
                 left_latex: format!(r"x = {b2_s}"),
                 right_latex: format!(r"\frac{{L_2}}{{L_1}} = k^2 = {ar_s}"),
+                sub_steps: Vec::new(),
             },
         ];
 

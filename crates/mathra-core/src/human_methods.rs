@@ -496,6 +496,7 @@ pub fn eval_horner_str(input: &str) -> Result<HumanMethodEval, MathError> {
             ),
             left_latex: init_tex.clone(),
             right_latex: init_tex,
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
@@ -505,6 +506,7 @@ pub fn eval_horner_str(input: &str) -> Result<HumanMethodEval, MathError> {
             ),
             left_latex: results_tex.clone(),
             right_latex: results_tex,
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
@@ -513,6 +515,7 @@ pub fn eval_horner_str(input: &str) -> Result<HumanMethodEval, MathError> {
             ),
             left_latex: format!(r"Q({var})"),
             right_latex: summary_latex.clone(),
+            sub_steps: Vec::new(),
         },
     ];
     let _ = &mut steps;
@@ -714,18 +717,21 @@ pub fn eval_pascal_binomial_str(input: &str) -> Result<HumanMethodEval, MathErro
             description: format!("Ambil baris ke-{n} dari Segitiga Pascal sebagai koefisien binomial"),
             left_latex: format!(r"\text{{Baris }}n={n}"),
             right_latex: row_str.clone(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Pasangkan koefisien dengan pangkat {u_latex} turun ({n}..0) dan pangkat {v_latex} naik (0..{n})"),
             left_latex: expr_latex.clone(),
             right_latex: raw_expanded,
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: "Sederhanakan koefisien tiap suku untuk hasil akhir".to_string(),
             left_latex: expr_latex.clone(),
             right_latex: expanded_latex.clone(),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -866,12 +872,14 @@ pub fn eval_abs_relation_str(input: &str) -> Result<HumanMethodEval, MathError> 
                 description: format!("Nilai mutlak selalu bernilai ≥ 0, sedangkan ruas kanan negatif ({})", fmt_rbig(&r)),
                 left_latex: format!(r"\left|{}\right| \ge 0", inside_ast.to_latex()),
                 right_latex: format!(r"{} < 0", fmt_rbig_latex(&r)),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: sol_disp.clone(),
                 left_latex: r"\text{Solusi}".to_string(),
                 right_latex: sol_ltx.clone(),
+                sub_steps: Vec::new(),
             },
         ];
         return Ok(HumanMethodEval {
@@ -979,18 +987,21 @@ pub fn eval_abs_relation_str(input: &str) -> Result<HumanMethodEval, MathError> 
             description: format!("Ubah ke bentuk jarak dari titik pusat: berdiri di pusat {center_s} dengan radius langkah {rad_s}"),
             left_latex: format!(r"\text{{Pusat }}c = {}", fmt_rbig_latex(&center)),
             right_latex: format!(r"\text{{Jarak }}d = {}", fmt_rbig_latex(&radius)),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Melangkah {rad_s} ke kiri ({center_s} − {rad_s} = {left_s}) dan {rad_s} ke kanan ({center_s} + {rad_s} = {right_s})"),
             left_latex: format!(r"\text{{Kiri}} = {}", fmt_rbig_latex(&left_pt)),
             right_latex: format!(r"\text{{Kanan}} = {}", fmt_rbig_latex(&right_pt)),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: format!("Himpunan penyelesaian sesuai tanda `{op}`: {sol_disp}"),
             left_latex: r"\text{HP}".to_string(),
             right_latex: sol_ltx.clone(),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -1178,18 +1189,21 @@ pub fn eval_sequence_gauss_str(input: &str) -> Result<HumanMethodEval, MathError
                 description: format!("Identifikasi barisan aritmetika: suku awal a = {a_s}, lompatan konstan b = {b_s}, banyak suku n = {n}"),
                 left_latex: format!(r"U_{{{n}}} = a + ({n}-1)b"),
                 right_latex: format!(r"{} + ({})({}) = {}", fmt_rbig_latex(&a), n - 1, fmt_rbig_latex(&step_val), fmt_rbig_latex(&un)),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: format!("Trik Pasangan Gauss: ujung kiri + ujung kanan selalu berjumlah {a_s} + {un_s} = {ps_s}"),
                 left_latex: format!(r"U_1 + U_{{{n}}}"),
                 right_latex: format!(r"{} + {} = {}", fmt_rbig_latex(&a), fmt_rbig_latex(&un), fmt_rbig_latex(&pair_sum)),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Kalikan jumlah tiap pasangan ({ps_s}) dengan banyaknya pasangan ({n}/2)"),
                 left_latex: format!(r"S_{{{n}}} = \frac{{{n}}}{{2}} \cdot ({ps_s})"),
                 right_latex: fmt_rbig_latex(&sn),
+                sub_steps: Vec::new(),
             },
         ];
 
@@ -1255,6 +1269,7 @@ pub fn eval_sequence_gauss_str(input: &str) -> Result<HumanMethodEval, MathError
             description: format!("Barisan geometri: suku awal a = {a_s}, pengali rasio r = {r_s}, banyak suku n = {n}"),
             left_latex: format!(r"U_{{{n}}} = a \cdot r^{{{}}}", n - 1),
             right_latex: fmt_rbig_latex(&un),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
@@ -1264,6 +1279,7 @@ pub fn eval_sequence_gauss_str(input: &str) -> Result<HumanMethodEval, MathError
             },
             left_latex: format!(r"S_{{{n}}}"),
             right_latex: fmt_rbig_latex(&sn),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -1625,12 +1641,14 @@ pub fn eval_truth_table_str(input: &str) -> Result<HumanMethodEval, MathError> {
             description: format!("Terdapat {} variabel ({}), sehingga tabel kebenaran memiliki 2^{} = {total_rows} baris kombinasi", vars.len(), vars.join(", "), vars.len()),
             left_latex: format!(r"\text{{Variabel: }}{}", vars.join(", ")),
             right_latex: format!(r"2^{{{}}} = {total_rows}\;\text{{baris}}", vars.len()),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: format!("Kolom akhir `{formula_pretty}` bernilai Benar pada {true_count} dari {total_rows} baris → {classification}"),
             left_latex: format!(r"\text{{{formula_pretty}}}"),
             right_latex: summary_latex.clone(),
+            sub_steps: Vec::new(),
         },
     ];
 

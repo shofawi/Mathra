@@ -516,12 +516,14 @@ fn solve_quadratic_exact(
                 ec.to_latex()
             ),
             right_latex: "0".to_string(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: "Hitung diskriminan D = b² − 4ac".to_string(),
             left_latex: "D".to_string(),
             right_latex: disc.to_latex(),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -534,6 +536,7 @@ fn solve_quadratic_exact(
             description: "Diskriminan negatif (D < 0): tidak ada akar real".to_string(),
             left_latex: var.to_string(),
             right_latex: r"\emptyset".to_string(),
+            sub_steps: Vec::new(),
         });
         Vec::new()
     } else if disc.is_zero() {
@@ -543,6 +546,7 @@ fn solve_quadratic_exact(
             description: "Akar kembar (D = 0)".to_string(),
             left_latex: var.to_string(),
             right_latex: r.to_latex(),
+            sub_steps: Vec::new(),
         });
         vec![r]
     } else {
@@ -564,12 +568,14 @@ fn solve_quadratic_exact(
                 sqrt_d.to_latex(),
                 denom.to_latex()
             ),
+            sub_steps: Vec::new(),
         });
         steps.push(LinearStep {
             kind: LinearStepKind::Conclude,
             description: "Akar eksak persamaan kuadrat".to_string(),
             left_latex: format!("{var}_1,\\ {var}_2"),
             right_latex: format!("{},\\ {}", first.to_latex(), second.to_latex()),
+            sub_steps: Vec::new(),
         });
         vec![first, second]
     };

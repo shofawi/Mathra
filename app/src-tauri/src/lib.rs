@@ -1062,6 +1062,7 @@ fn generate_block_steps(
                 description: desc.clone(),
                 left_latex: tex.clone(),
                 right_latex: tex.clone(),
+                sub_steps: Vec::new(),
             })
             .collect();
         let summary_latex = match &out.alt_note {

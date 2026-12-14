@@ -611,18 +611,21 @@ pub fn eval_radix_expr_str(input: &str) -> Result<RadixEvalResult, MathError> {
                 description: format!("Representasi {width}-bit dari {}", lit.raw),
                 left_latex: r"\text{A}".to_string(),
                 right_latex: format!(r"\text{{0b}}{a_bin}\;({}_{{10}})", lit.value),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: "Balik setiap bit (0 menjadi 1, dan 1 menjadi 0)".to_string(),
                 left_latex: format!(r"\text{{NOT}}(\text{{0b}}{a_bin})"),
                 right_latex: format!(r"\text{{0b}}{r_bin}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Hasil dalam 4 basis: DEC {dec_str}, HEX {hex_str}, OCT {oct_str}"),
                 left_latex: r"\text{Hasil}".to_string(),
                 right_latex: latex.to_string(),
+                sub_steps: Vec::new(),
             },
         ];
         return Ok(RadixEvalResult {
@@ -700,18 +703,21 @@ fn eval_single_radix(
                 description: format!("Tulis nilai positif +{mag} dalam biner {width}-bit"),
                 left_latex: format!(r"+{mag}_{{10}}"),
                 right_latex: format!(r"\text{{0b}}{pos_bin}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: "Langkah 1 (One's Complement): balik semua bit 0 ↔ 1".to_string(),
                 left_latex: format!(r"\text{{NOT}}(\text{{0b}}{pos_bin})"),
                 right_latex: format!(r"\text{{0b}}{inv_bin}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Langkah 2 (Two's Complement): tambahkan 1 → 0b{bin_grouped} ({hex_str})"),
                 left_latex: format!(r"\text{{0b}}{inv_bin} + 1"),
                 right_latex: format!(r"\text{{0b}}{bin_str}\;(\text{{{hex_str}}})"),
+                sub_steps: Vec::new(),
             },
         ];
         return Ok(RadixEvalResult {
@@ -778,18 +784,21 @@ fn eval_single_radix(
             description: format!("Identifikasi nilai desimal dari {} (basis-{})", lit.raw, lit.base),
             left_latex: lit.raw.clone(),
             right_latex: format!(r"{}_{{10}}", lit.value),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Pita bobot pangkat dua ({width}-bit): {sum_expr}"),
             left_latex: r"\text{Biner}".to_string(),
             right_latex: format!(r"\text{{0b}}{bin_str}"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: format!("Kelompokkan 4-bit nibble ({nib_explain}) → {hex_str}, Oktal {oct_str}"),
             left_latex: r"\text{4 Basis}".to_string(),
             right_latex: latex.to_string(),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -850,12 +859,14 @@ fn eval_binary_radix(
                 description: format!("Bagi {} dengan modulus {m}", left.value),
                 left_latex: format!("{}", left.value),
                 right_latex: format!(r"({q} \times {m}) + {rem}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Sisa pembagian Euclidean adalah {rem} (0 ≤ {rem} < {m})"),
                 left_latex: format!(r"{} \bmod {m}", left.value),
                 right_latex: format!("{rem}"),
+                sub_steps: Vec::new(),
             },
         ];
         return Ok(RadixEvalResult {
@@ -994,18 +1005,21 @@ fn eval_binary_radix(
             description: format!("Ubah operand ke biner {width}-bit: A = {} ({}), B = {} ({})", left.raw, left.value, right.raw, right.value),
             left_latex: format!(r"A = \text{{0b}}{a_bin}"),
             right_latex: format!(r"B = \text{{0b}}{b_bin}"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Terapkan operasi {} bit per kolom", op.symbol()),
             left_latex: format!(r"\text{{0b}}{a_bin}{}\text{{0b}}{b_bin}", op.latex()),
             right_latex: format!(r"\text{{0b}}{r_bin}"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: format!("Hasil akhir: DEC {dec_str} · BIN 0b{bin_grouped} · HEX {hex_str} · OCT {oct_str}"),
             left_latex: r"\text{Hasil}".to_string(),
             right_latex: latex.to_string(),
+            sub_steps: Vec::new(),
         },
     ];
 

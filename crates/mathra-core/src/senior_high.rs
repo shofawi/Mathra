@@ -568,18 +568,21 @@ pub fn eval_linear_prog_str(
             description: format!("Tentukan daerah himpunan penyelesaian (DHP) dari {} kendala di kuadran I.", constraints.len()),
             left_latex: format!(r"\text{{Tujuan ({kind_word})}}"),
             right_latex: format!(r"Z = {}", obj_ast.to_latex()),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Uji semua {} titik pojok daerah layak: {corner_summary}.", corners.len()),
             left_latex: r"\text{Titik pojok}".into(),
             right_latex: format!(r"{}\;\text{{titik layak}}", corners.len()),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: format!("Nilai {kind_word} adalah Z = {opt_z_s} pada titik pojok ({opt_x_s}, {opt_y_s})."),
             left_latex: format!(r"Z_{{\text{{{kind_word}}}}}"),
             right_latex: format!(r"{opt_z_s}\;\text{{di}}\;({opt_x_s}, {opt_y_s})"),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -696,18 +699,21 @@ pub fn eval_func_comp_inv_str(
                 description: "Fungsi komposisi (f ∘ g)(x) berarti memasukkan seluruh rumus g(x) ke setiap variabel x di f(x).".into(),
                 left_latex: format!(r"f(x) = {f_tex}"),
                 right_latex: format!(r"g(x) = {g_tex}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: format!("Substitusikan x -> g(x) ke f(x) lalu sederhanakan menjadi {fg_tex}."),
                 left_latex: r"(f \circ g)(x) = f(g(x))".into(),
                 right_latex: fg_tex.clone(),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Sebagai pembanding, arah sebaliknya (g ∘ f)(x) = {gf_tex}. Pada x = 2: g(2) = {g2:.3} -> f(g(2)) = {fg2:.3}."),
                 left_latex: r"(g \circ f)(x)".into(),
                 right_latex: gf_tex.clone(),
+                sub_steps: Vec::new(),
             },
         ];
 
@@ -812,18 +818,21 @@ pub fn eval_func_comp_inv_str(
                 description: "Misalkan y = f(x), lalu nyatakan x dalam variabel y.".into(),
                 left_latex: "y".into(),
                 right_latex: f_tex.clone(),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: "Tukar variabel y kembali menjadi x untuk memperoleh rumus fungsi invers f⁻¹(x).".into(),
                 left_latex: r"f^{-1}(x)".into(),
                 right_latex: inv_tex.clone(),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Syarat domain invers: {domain_note}. Grafik f⁻¹(x) selalu merupakan cerminan f(x) terhadap garis y = x."),
                 left_latex: r"f^{-1}(f(x))".into(),
                 right_latex: "x".into(),
+                sub_steps: Vec::new(),
             },
         ];
 
@@ -1013,18 +1022,21 @@ pub fn eval_complex_str(
             description: "Evaluasi bentuk Kartesius z = a + bi dengan aturan i² = -1.".into(),
             left_latex: "z".into(),
             right_latex: rect_s.clone(),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
             description: format!("Hitung modulus r = √(a² + b²) = √({mod_sq_s}) dan argumen θ = atan2({im_s}, {re_s}) = {arg_s}."),
             left_latex: format!(r"|z| = \sqrt{{{mod_sq_s}}}"),
             right_latex: format!(r"\theta = {arg_s}"),
+            sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: format!("Konjugat z̄ = {conj_s}, bentuk polar {polar_s}, dan bentuk Euler {euler_s}."),
             left_latex: r"\bar{z}".into(),
             right_latex: conj_s.clone(),
+            sub_steps: Vec::new(),
         },
     ];
 
@@ -1153,18 +1165,21 @@ pub fn eval_prob_bayes_binom_str(
                 description: format!("Percobaan Binomial dengan n = {n}, target k = {k}, peluang sukses p = {p_s}, gagal q = 1 - p = {q_s}."),
                 left_latex: format!(r"X \sim B({n}, {p_s})"),
                 right_latex: format!(r"\binom{{{n}}}{{{k}}} = {comb_k}"),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: format!("Hitung P(X = {k}) = C({n},{k}) · ({p_s})^{k} · ({q_s})^{}.", n - k),
                 left_latex: format!(r"P(X = {k})"),
                 right_latex: format!(r"{} \approx {:.4}", fmt_rbig(&pmf_k), pmf_f),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Peluang kumulatif P(X ≤ {k}) ≈ {cdf_f:.4} ({:.2}%), rata-rata μ = np = {mean_s}, varians σ² = {var_s}.", cdf_f * 100.0),
                 left_latex: format!(r"P(X \le {k}) \approx {cdf_f:.4}"),
                 right_latex: format!(r"\mu = {mean_s},\;\; \sigma^2 = {var_s}"),
+                sub_steps: Vec::new(),
             },
         ];
 
@@ -1229,18 +1244,21 @@ pub fn eval_prob_bayes_binom_str(
                 description: format!("Bangun cabang pohon peluang: P(A) = {}, P(A') = {}.", fmt_rbig_clean(&p_a), fmt_rbig_clean(&p_na)),
                 left_latex: format!(r"P(A) = {},\; P(A') = {}", fmt_rbig_clean(&p_a), fmt_rbig_clean(&p_na)),
                 right_latex: format!(r"P(B|A) = {},\; P(B|A') = {}", fmt_rbig_clean(&p_b_given_a), fmt_rbig_clean(&p_b_given_na)),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: format!("Hitung peluang total P(B) = P(A∩B) + P(A'∩B) = {pab_f:.5} + {pnab_f:.5} = {pb_f:.5}."),
                 left_latex: r"P(B)".into(),
                 right_latex: format!(r"{} \approx {pb_f:.5}", fmt_rbig(&p_b)),
+                sub_steps: Vec::new(),
             },
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: format!("Teorema Bayes: P(A|B) = P(A∩B) / P(B) = {} ≈ {post_f:.4} ({:.2}%).", fmt_rbig(&p_a_given_b), post_f * 100.0),
                 left_latex: r"P(A|B)".into(),
                 right_latex: format!(r"{} \approx {:.2}\%", fmt_rbig(&p_a_given_b), post_f * 100.0),
+                sub_steps: Vec::new(),
             },
         ];
 
