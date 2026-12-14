@@ -20,9 +20,111 @@ export type AndroidClipboardGlobal = {
 
 // Clipboard helper: tries Android native bridge, Linux wl-copy/xclip, then Web Clipboard API.
 let internalClipboard = "";
+
+/** Returns true when `raw` is wrapped as a standalone display/inline math block (`$$...$$`, `$...$`, `\[...\]`, `\(...\)`). */
+export const isWrappedMathDelimiter = (raw: string): boolean => {
+  const s = raw.trim();
+  if (s.length < 3) return false;
+  if (s.startsWith("$$") && s.endsWith("$$") && s.length > 4) {
+    return !s.slice(2, -2).includes("$$");
+  }
+  if (s.startsWith("\\[") && s.endsWith("\\]") && s.length > 4) {
+    return !s.slice(2, -2).includes("\\]");
+  }
+  if (s.startsWith("\\(") && s.endsWith("\\)") && s.length > 4) {
+    return !s.slice(2, -2).includes("\\)");
+  }
+  if (s.startsWith("$") && s.endsWith("$") && !s.startsWith("$$") && s.length > 2) {
+    return !/(?<!\\)\$/.test(s.slice(1, -1));
+  }
+  return false;
+};
+
+/** Checks whether `s` starts with `\mathbf{` and its matching `}` is the very last character. */
+const unwrapOuterMathbf = (s: string): string => {
+  if (!s.startsWith("\\mathbf{") || !s.endsWith("}")) return s;
+  let depth = 0;
+  for (let i = 7; i < s.length; i += 1) {
+    const ch = s[i];
+    if (ch === "\\" && i + 1 < s.length) {
+      i += 1;
+      continue;
+    }
+    if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return i === s.length - 1 ? s.slice(8, -1).trim() : s;
+      }
+    }
+  }
+  return s;
+};
+
+/**
+ * Normalizes pasted LaTeX / math expressions from browsers, PDFs, or AI chats for direct board
+ * card creation without breaking plain text or unmatched `$`.
+ */
+export const normalizePastedMathLatex = (raw: string): string => {
+  let s = raw.trim();
+  if (!s) return "";
+
+  // Peel outer math delimiters safely (up to 3 passes, e.g. `` `$\int x \, dx$` ``).
+  for (let pass = 0; pass < 3; pass += 1) {
+    const before = s;
+    if (s.startsWith("`") && s.endsWith("`") && s.length > 2 && !s.slice(1, -1).includes("`")) {
+      s = s.slice(1, -1).trim();
+    } else if (s.startsWith("$$") && s.endsWith("$$") && s.length > 4 && !s.slice(2, -2).includes("$$")) {
+      s = s.slice(2, -2).trim();
+    } else if (
+      s.startsWith("$") &&
+      s.endsWith("$") &&
+      !s.startsWith("$$") &&
+      s.length > 2 &&
+      !/(?<!\\)\$/.test(s.slice(1, -1))
+    ) {
+      s = s.slice(1, -1).trim();
+    } else if (s.startsWith("\\[") && s.endsWith("\\]") && s.length > 4 && !s.slice(2, -2).includes("\\]")) {
+      s = s.slice(2, -2).trim();
+    } else if (s.startsWith("\\(") && s.endsWith("\\)") && s.length > 4 && !s.slice(2, -2).includes("\\)")) {
+      s = s.slice(2, -2).trim();
+    } else {
+      const unwrapped = unwrapOuterMathbf(s);
+      if (unwrapped !== s) s = unwrapped;
+    }
+    if (s === before) break;
+  }
+
+  return s
+    .replace(/\r?\n+/g, " ")
+    // Strip LaTeX display/style macros and spacing commands
+    .replace(/\\(?:displaystyle|textstyle|scriptstyle|scriptscriptstyle)\b/g, " ")
+    .replace(/\\(?:qquad|quad)\b/g, " ")
+    .replace(/\\[,;:!]/g, " ")
+    // Normalize differential notation: `\mathrm{d}x`, `\text{d}x`, `\mathrm{dx}` -> `dx`
+    .replace(/\\(?:mathrm|text|operatorname)\{\s*d\s*\}\s*([A-Za-z])/g, "d$1")
+    .replace(/\\(?:mathrm|text)\{\s*d([A-Za-z])\s*\}/g, "d$1")
+    // Normalize common Unicode math symbols from browsers/WhatsApp/AI
+    .replace(/[×✕⋅·]/g, "*")
+    .replace(/[÷∶]/g, "/")
+    .replace(/[−–—]/g, "-")
+    .replace(/²/g, "^2")
+    .replace(/³/g, "^3")
+    .replace(/⁴/g, "^4")
+    .replace(/½/g, "(1/2)")
+    .replace(/¼/g, "(1/4)")
+    .replace(/¾/g, "(3/4)")
+    .replace(/π/g, "pi")
+    .replace(/√\s*\(/g, "sqrt(")
+    .replace(/√\s*(\d+(?:\.\d+)?)/g, "sqrt($1)")
+    .replace(/\s+/g, " ")
+    .trim();
+};
+
 export const isProseOrStepsText = (raw: string): boolean => {
   const trimmed = raw.trim();
   if (!trimmed) return false;
+  if (isWrappedMathDelimiter(trimmed)) return false;
   if (trimmed.includes("\n")) return true;
   if (/^\d+\.\s+[A-Za-z]/.test(trimmed)) return true;
   const words = trimmed.split(/\s+/).filter((w) => /^[A-Za-z]{3,}$/.test(w));

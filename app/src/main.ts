@@ -160,13 +160,17 @@ import {
   clamp,
   escapeHtml,
   renderCardStatusFoot,
+  renderInlineMathText,
   renderKatexHtml,
+  renderNoteMathHtml,
   showToast,
 } from "./ui/domUtils";
 import {
   type FloatingStepCard,
   mountStepPlayer,
-  stepActionBadgeHtml,
+  renderStepRowsHtml,
+  renderStepsListSectionHtml,
+  shouldCollapseStepsInAllMode,
   wrapWithStepPlayer,
 } from "./ui/stepPlayer";
 import { appTemplate } from "./ui/appTemplate";
@@ -196,6 +200,7 @@ import {
   copyTextToClipboard,
   exportStepCardSvgToPng,
   isProseOrStepsText,
+  normalizePastedMathLatex,
   readTextFromClipboard,
 } from "./io/clipboardAndExport";
 
@@ -1091,25 +1096,8 @@ async function bootstrap(): Promise<void> {
     }
   };
 
-  // Clean pasted math text from browsers/WhatsApp (Unicode operators, fractions, superscripts).
-  const normalizePastedMathText = (raw: string): string =>
-    raw
-      .trim()
-      .replace(/\r?\n+/g, " ")
-      .replace(/[×✕⋅·]/g, "*")
-      .replace(/[÷∶]/g, "/")
-      .replace(/[−–—]/g, "-")
-      .replace(/²/g, "^2")
-      .replace(/³/g, "^3")
-      .replace(/⁴/g, "^4")
-      .replace(/½/g, "(1/2)")
-      .replace(/¼/g, "(1/4)")
-      .replace(/¾/g, "(3/4)")
-      .replace(/π/g, "pi")
-      .replace(/√\s*\(/g, "sqrt(")
-      .replace(/√\s*(\d+(?:\.\d+)?)/g, "sqrt($1)")
-      .replace(/\s+/g, " ")
-      .trim();
+  // Clean pasted math text/LaTeX from browsers, WhatsApp, or AI chats.
+  const normalizePastedMathText = (raw: string): string => normalizePastedMathLatex(raw);
 
 
 
@@ -2392,7 +2380,7 @@ async function bootstrap(): Promise<void> {
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
     pop.innerHTML = `
-      <textarea class="text-input note-textarea" rows="3" placeholder="Tulis catatan, judul soal, atau keterangan...">${escapeHtml(existing?.expression ?? "")}</textarea>
+      <textarea class="text-input note-textarea" rows="3" placeholder="Tulis catatan, judul soal, atau rumus ($x^2$, $$\\frac{a}{b}$$) ...">${escapeHtml(existing?.expression ?? "")}</textarea>
       <div class="note-editor-foot">
         <span class="note-editor-hint">Shift+Enter baris baru · Enter simpan</span>
         <div style="display:flex;gap:6px">
@@ -3614,18 +3602,8 @@ async function bootstrap(): Promise<void> {
                   true,
                 );
               } else {
-                const rows = out.steps
-                  .map(
-                    (st, idx) => `
-                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
-                    ${stepActionBadgeHtml(st.kind)}
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                  )
-                  .join("");
                 playerSteps = out.steps.length;
-                bodyHtml = wrapWithStepPlayer(playerSteps, `<div class="steps-list">${rows}</div>`, false);
+                bodyHtml = wrapWithStepPlayer(playerSteps, renderStepsListSectionHtml(out.steps), false);
                 summaryText = ev?.ok && ev.display ? ev.display : out.summary_latex;
                 fullStepsText = `${out.method_title} (${block.expression})`;
               }
@@ -3651,18 +3629,8 @@ async function bootstrap(): Promise<void> {
                   true,
                 );
               } else {
-                const rows = out.steps
-                  .map(
-                    (st, idx) => `
-                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
-                    ${stepActionBadgeHtml(st.kind)}
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                  )
-                  .join("");
                 playerSteps = out.steps.length;
-                bodyHtml = wrapWithStepPlayer(playerSteps, `<div class="steps-list">${rows}</div>`, false);
+                bodyHtml = wrapWithStepPlayer(playerSteps, renderStepsListSectionHtml(out.steps), false);
                 summaryText = out.summary_latex;
                 fullStepsText = `${out.method_title} (${block.expression})`;
               }
@@ -3691,18 +3659,8 @@ async function bootstrap(): Promise<void> {
                   true,
                 );
               } else {
-                const rows = out.steps
-                  .map(
-                    (st, idx) => `
-                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
-                    ${stepActionBadgeHtml(st.kind)}
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                  )
-                  .join("");
                 playerSteps = out.steps.length;
-                bodyHtml = wrapWithStepPlayer(playerSteps, `<div class="steps-list">${rows}</div>`, false);
+                bodyHtml = wrapWithStepPlayer(playerSteps, renderStepsListSectionHtml(out.steps), false);
                 summaryText = out.summary_latex;
                 fullStepsText = `${out.method_title} (${block.expression})`;
               }
@@ -3726,18 +3684,8 @@ async function bootstrap(): Promise<void> {
                   true,
                 );
               } else {
-                const rows = out.steps
-                  .map(
-                    (st, idx) => `
-                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
-                    ${stepActionBadgeHtml(st.kind)}
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                  )
-                  .join("");
                 playerSteps = out.steps.length;
-                bodyHtml = wrapWithStepPlayer(playerSteps, `<div class="steps-list">${rows}</div>`, false);
+                bodyHtml = wrapWithStepPlayer(playerSteps, renderStepsListSectionHtml(out.steps), false);
                 summaryText = out.summary_latex;
                 fullStepsText = `${out.method_title} (${block.expression})`;
               }
@@ -3760,18 +3708,8 @@ async function bootstrap(): Promise<void> {
                   true,
                 );
               } else {
-                const rows = out.steps
-                  .map(
-                    (st, idx) => `
-                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
-                    ${stepActionBadgeHtml(st.kind)}
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                  )
-                  .join("");
                 playerSteps = out.steps.length;
-                bodyHtml = wrapWithStepPlayer(playerSteps, `<div class="steps-list">${rows}</div>`, false);
+                bodyHtml = wrapWithStepPlayer(playerSteps, renderStepsListSectionHtml(out.steps), false);
                 summaryText = out.summary_latex;
                 fullStepsText = `${out.method_title} (${block.expression})`;
               }
@@ -3930,16 +3868,7 @@ async function bootstrap(): Promise<void> {
             } else if (out.kind === "trig_visual") {
               title = out.method_title;
               summaryText = out.result_display;
-              const rows = out.steps
-                .map(
-                  (st) => `
-                  <div class="step-row">
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                )
-                .join("");
-              const stepsHtml = `<div class="steps-list">${rows}</div>`;
+              const stepsHtml = `<div class="steps-list">${renderStepRowsHtml(out.steps, { indexed: false })}</div>`;
               bodyHtml = renderTrigUnitCircleMarkup(
                 out.angle_deg,
                 out.func_name,
@@ -3953,20 +3882,17 @@ async function bootstrap(): Promise<void> {
               ].join("\n");
             } else if (out.kind === "integral_visual") {
               const stageHtml = renderIntegralVisualStage(out.visual, renderKatexHtml);
-              const rows = out.steps
-                .map(
-                  (st, idx) => `
-                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
-                    ${stepActionBadgeHtml(st.kind)}
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                )
-                .join("");
+              const collapseInAllMode = shouldCollapseStepsInAllMode(
+                out.kind,
+                out.visual.technique,
+              );
+              const stepsSectionHtml = renderStepsListSectionHtml(out.steps, {
+                collapseInAllMode,
+              });
               playerSteps = out.steps.length;
               bodyHtml = wrapWithStepPlayer(
                 playerSteps,
-                `${stageHtml}<div class="steps-list">${rows}</div>`,
+                `${stageHtml}${stepsSectionHtml}`,
                 false,
               );
               summaryText = ev?.ok && ev.display ? ev.display : out.summary_latex;
@@ -3984,19 +3910,9 @@ async function bootstrap(): Promise<void> {
                 playerSteps,
                 renderKatexHtml,
               );
-              const rows = out.steps
-                .map(
-                  (st, idx) => `
-                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
-                    ${stepActionBadgeHtml(st.kind)}
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                )
-                .join("");
               bodyHtml = wrapWithStepPlayer(
                 playerSteps,
-                `${stageHtml}<div class="steps-list">${rows}</div>`,
+                `${stageHtml}${renderStepsListSectionHtml(out.steps)}`,
                 false,
               );
               summaryText = ev?.ok && ev.display ? ev.display : out.summary_latex;
@@ -4010,19 +3926,10 @@ async function bootstrap(): Promise<void> {
             } else if (out.kind === "matrix_visual") {
               playerSteps = out.steps.length;
               const stageHtml = renderMatrixVisualStage(out.visual, renderKatexHtml);
-              const rows = out.steps
-                .map(
-                  (st, idx) => `
-                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
-                    ${stepActionBadgeHtml(st.kind)}
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                )
-                .join("");
+              const collapseInAllMode = shouldCollapseStepsInAllMode(out.kind, out.visual.mode);
               bodyHtml = wrapWithStepPlayer(
                 playerSteps,
-                `${stageHtml}<div class="steps-list">${rows}</div>`,
+                `${stageHtml}${renderStepsListSectionHtml(out.steps, { collapseInAllMode })}`,
                 false,
               );
               summaryText = out.summary_latex;
@@ -4036,19 +3943,9 @@ async function bootstrap(): Promise<void> {
             } else if (out.kind === "human_visual") {
               playerSteps = out.steps.length;
               const stageHtml = renderHumanVisualStage(out.visual, renderKatexHtml);
-              const rows = out.steps
-                .map(
-                  (st, idx) => `
-                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
-                    ${stepActionBadgeHtml(st.kind)}
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                )
-                .join("");
               bodyHtml = wrapWithStepPlayer(
                 playerSteps,
-                `${stageHtml}<div class="steps-list">${rows}</div>`,
+                `${stageHtml}${renderStepsListSectionHtml(out.steps)}`,
                 false,
               );
               summaryText = ev?.ok && ev.display ? ev.display : out.summary_latex;
@@ -4062,19 +3959,9 @@ async function bootstrap(): Promise<void> {
             } else if (out.kind === "radix_visual") {
               playerSteps = out.steps.length;
               const stageHtml = renderRadixVisualStage(out.visual);
-              const rows = out.steps
-                .map(
-                  (st, idx) => `
-                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
-                    ${stepActionBadgeHtml(st.kind)}
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                )
-                .join("");
               bodyHtml = wrapWithStepPlayer(
                 playerSteps,
-                `${stageHtml}<div class="steps-list">${rows}</div>`,
+                `${stageHtml}${renderStepsListSectionHtml(out.steps)}`,
                 false,
               );
               summaryText = ev?.ok && ev.display ? ev.display : out.summary_latex;
@@ -4088,19 +3975,10 @@ async function bootstrap(): Promise<void> {
             } else if (out.kind === "algebra_visual") {
               playerSteps = out.steps.length;
               const stageHtml = renderAlgebraVisualStage(out.visual, renderKatexHtml);
-              const rows = out.steps
-                .map(
-                  (st, idx) => `
-                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
-                    ${stepActionBadgeHtml(st.kind)}
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                )
-                .join("");
+              const collapseInAllMode = shouldCollapseStepsInAllMode(out.kind, out.visual.mode);
               bodyHtml = wrapWithStepPlayer(
                 playerSteps,
-                `${stageHtml}<div class="steps-list">${rows}</div>`,
+                `${stageHtml}${renderStepsListSectionHtml(out.steps, { collapseInAllMode })}`,
                 false,
               );
               summaryText = ev?.ok && ev.display ? ev.display : out.summary_latex;
@@ -4112,26 +3990,15 @@ async function bootstrap(): Promise<void> {
                 ),
               ].join("\n");
             } else {
-              const rows = out.steps
-                .map(
-                  (st, idx) => `
-                  <div class="step-row" data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}">
-                    ${stepActionBadgeHtml(st.kind)}
-                    <span class="step-desc">${escapeHtml(st.description)}</span>
-                    <div>${renderKatexHtml(st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`)}</div>
-                  </div>`,
-                )
-                .join("");
               const hasConclude =
                 out.steps.length > 0 && out.steps[out.steps.length - 1].kind === "Conclude";
-              const footerRow = hasConclude
-                ? ""
-                : `<div class="step-row" data-step-idx="${out.steps.length}" data-step-kind="Conclude"><span class="step-desc">Hasil akhir</span><div>${renderKatexHtml(out.summary_latex)}</div></div>`;
               const linalgVisualHtml = renderAdvancedLinalgVisual(m.id, block.expression);
               playerSteps = out.steps.length + (hasConclude ? 0 : 1);
               bodyHtml = wrapWithStepPlayer(
                 playerSteps,
-                `${linalgVisualHtml}<div class="steps-list">${rows}${footerRow}</div>`,
+                `${linalgVisualHtml}${renderStepsListSectionHtml(out.steps, {
+                  fallbackSummaryLatex: hasConclude ? undefined : out.summary_latex,
+                })}`,
                 false,
               );
               summaryText = ev?.ok && ev.display ? ev.display : out.summary_latex;
@@ -4690,7 +4557,7 @@ async function bootstrap(): Promise<void> {
       .map(
         ([desc, latex]) => `
         <div class="step-row">
-          <span class="step-desc">${escapeHtml(desc)}</span>
+          <span class="step-desc">${renderInlineMathText(desc)}</span>
           <div>${renderKatexHtml(latex)}</div>
         </div>`,
       )
@@ -5894,7 +5761,7 @@ async function bootstrap(): Promise<void> {
             <span class="board-card-meta ${block.title ? "is-custom-title" : ""}" title="Klik 2× untuk ganti judul">${escapeHtml(noteHeadTitle)}</span>
             <button class="card-menu-btn" type="button" title="Menu catatan">⋮</button>
           </div>
-          <div class="board-note-body" title="Klik 2× untuk ubah catatan">${escapeHtml(block.expression)}</div>
+          <div class="board-note-body" title="Klik 2× untuk ubah catatan">${renderNoteMathHtml(block.expression)}</div>
         `;
         card.querySelector(".board-card-meta")!.addEventListener("dblclick", (de) => {
           de.stopPropagation();
@@ -6611,9 +6478,13 @@ async function bootstrap(): Promise<void> {
     }
     const boardActive = document.getElementById("panel-board")?.classList.contains("active");
     if (!boardActive) return;
+    // Do not intercept pasted images/files.
+    if (pe.clipboardData?.files && pe.clipboardData.files.length > 0) return;
     const rawText = pe.clipboardData?.getData("text/plain")?.trim();
     if (!rawText || rawText.length > 500) return;
-    const text = normalizePastedMathText(rawText);
+    // Do not intercept serialized JSON/internal Mathra payloads or multi-sentence prose notes.
+    if (/^\s*[\[{]\s*"/.test(rawText) || isProseOrStepsText(rawText)) return;
+    const text = normalizePastedMathLatex(rawText);
     if (!text) return;
     pe.preventDefault();
     void placeFormulaOnBoard(text);

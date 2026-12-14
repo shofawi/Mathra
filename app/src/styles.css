@@ -337,10 +337,21 @@ body.is-topbar-autohide-on .step-float-card.is-fullscreen {
   box-shadow: 0 0 14px rgba(56, 189, 248, 0.42);
 }
 
+/* Sembunyikan kontrol khusus tab Papan saat tab Latihan aktif agar topbar Android tidak terpotong */
+.shell.is-practice-mode #btn-undo,
+.shell.is-practice-mode #btn-redo,
+.shell.is-practice-mode #btn-angle,
+.shell.is-practice-mode #btn-clean-ss,
+.shell.is-practice-mode #btn-export,
+.shell.is-practice-mode .top-sep {
+  display: none;
+}
+
 .top-actions {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .icon-btn {
@@ -1651,6 +1662,7 @@ math-field::part(virtual-keyboard-toggle) {
   touch-action: pan-y;
   max-width: 480px;
   max-height: 68vh;
+  overflow-x: hidden;
   overflow-y: auto;
   z-index: 9;
   transition: box-shadow 150ms ease, border-color 150ms ease, opacity 120ms ease;
@@ -2566,6 +2578,55 @@ math-field::part(virtual-keyboard-toggle) {
   gap: 6px;
 }
 
+.steps-list.is-collapsed-in-all {
+  display: none;
+}
+
+.steps-text-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.step-text-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-subtle, rgba(148, 163, 184, 0.1));
+  color: var(--ink-muted);
+  font: 600 11.5px/1.2 var(--font-sans);
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+}
+
+.step-text-toggle:hover {
+  border-color: var(--accent-border);
+  color: var(--ink-text);
+}
+
+.step-text-toggle.is-hidden {
+  display: none;
+}
+
+.is-lite-mode .step-text-toggle {
+  transition: none;
+}
+
+.inline-math {
+  display: inline-block;
+  vertical-align: baseline;
+  margin: 0 1px;
+}
+
+.inline-math .katex {
+  font-size: 1.02em;
+}
+
 .step-row {
   border: 1px solid var(--line-soft);
   border-radius: 6px;
@@ -2574,8 +2635,69 @@ math-field::part(virtual-keyboard-toggle) {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
   transition: border-color 180ms ease, opacity 180ms ease, background 180ms ease;
+}
+
+.step-row > div,
+.step-row .step-desc {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.step-row > div {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 2px;
+  scrollbar-width: thin;
+}
+
+.step-player-root,
+.step-float-card .iv-stage,
+.step-float-card .iv-box,
+.step-float-card .kab-frame,
+.step-float-card .kab-trail-wrap,
+.step-float-card .kab-after-row {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.step-float-card .step-row::-webkit-scrollbar,
+.step-float-card .step-row > div::-webkit-scrollbar,
+.step-float-card .kab-expr-box::-webkit-scrollbar,
+.step-float-card .kab-focus-pill::-webkit-scrollbar,
+.step-float-card .kab-trail-chip::-webkit-scrollbar,
+.step-float-card .kab-after-math::-webkit-scrollbar,
+.step-float-card .iv-box-math::-webkit-scrollbar {
+  height: 4px;
+  width: 4px;
+}
+
+.step-float-card .step-row::-webkit-scrollbar-button,
+.step-float-card .step-row > div::-webkit-scrollbar-button,
+.step-float-card .kab-expr-box::-webkit-scrollbar-button,
+.step-float-card .kab-focus-pill::-webkit-scrollbar-button,
+.step-float-card .kab-trail-chip::-webkit-scrollbar-button,
+.step-float-card .kab-after-math::-webkit-scrollbar-button,
+.step-float-card .iv-box-math::-webkit-scrollbar-button {
+  display: none;
+}
+
+.step-float-card .step-row::-webkit-scrollbar-thumb,
+.step-float-card .step-row > div::-webkit-scrollbar-thumb,
+.step-float-card .kab-expr-box::-webkit-scrollbar-thumb,
+.step-float-card .kab-focus-pill::-webkit-scrollbar-thumb,
+.step-float-card .kab-trail-chip::-webkit-scrollbar-thumb,
+.step-float-card .kab-after-math::-webkit-scrollbar-thumb,
+.step-float-card .iv-box-math::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.36);
+  border-radius: 999px;
 }
 
 .step-row.is-hidden {
@@ -2912,7 +3034,12 @@ math-field::part(virtual-keyboard-toggle) {
 .iv-box-math {
   font-size: 14px;
   color: var(--ink-indigo);
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 3px;
+  scrollbar-width: thin;
 }
 
 .iv-return-lane,
@@ -4237,7 +4364,11 @@ math-field::part(virtual-keyboard-toggle) {
   background: var(--paper);
   border: 1px solid var(--line-soft);
   text-align: center;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
   font-size: 16px;
 }
 
@@ -4259,9 +4390,16 @@ math-field::part(virtual-keyboard-toggle) {
 
 .kab-focus-pill {
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: 14px;
   font-size: 13.5px;
   border: 1px solid var(--line);
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
 }
 
 .kab-focus-pill.is-before {
@@ -4295,7 +4433,12 @@ math-field::part(virtual-keyboard-toggle) {
 
 .kab-after-math {
   font-size: 14px;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 2px;
+  scrollbar-width: thin;
 }
 
 .kab-trail-wrap {
@@ -4321,6 +4464,13 @@ math-field::part(virtual-keyboard-toggle) {
   border: 1px solid var(--line-soft);
   background: var(--paper);
   font-size: 13px;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
 }
 
 .kab-trail-arr {
@@ -5952,7 +6102,15 @@ math-field::part(virtual-keyboard-toggle) {
 
   .top-actions {
     gap: 3px;
-    flex-shrink: 0;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .top-actions::-webkit-scrollbar {
+    display: none;
   }
 
   .top-sep {
@@ -7770,11 +7928,51 @@ math-field::part(virtual-keyboard-toggle) {
 }
 
 .board-note-body {
-  font: 500 13.5px/1.45 var(--font-sans);
+  font: 500 13.5px/1.5 var(--font-sans);
   color: var(--ink);
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
+  max-width: 100%;
   padding: 2px 2px 4px;
+}
+
+.board-note-body .inline-math .katex {
+  font-size: 1.02em;
+  line-height: 1.25;
+}
+
+.board-note-body .note-math-display {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: normal;
+  margin: 5px 0;
+  padding: 3px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.36) transparent;
+}
+
+.board-note-body .note-math-display .katex-display {
+  margin: 0;
+  text-align: left;
+}
+
+.board-note-body .note-math-display::-webkit-scrollbar {
+  height: 4px;
+  width: 4px;
+}
+
+.board-note-body .note-math-display::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.board-note-body .note-math-display::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.36);
+  border-radius: 999px;
 }
 
 .note-editor-pop {
@@ -10228,8 +10426,11 @@ body.is-card-dragging .skin-slot *,
   background: rgba(8, 13, 32, 0.52);
   border: 1px solid rgba(148, 178, 228, 0.18);
   font-size: calc(16px * var(--practice-math-scale, 1));
-  line-height: 1.45;
+  line-height: 1.5;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 178, 228, 0.36) transparent;
   max-width: 100%;
   text-align: center;
   cursor: zoom-in;
@@ -10394,8 +10595,11 @@ body.is-card-dragging .skin-slot *,
   background: rgba(6, 11, 28, 0.62);
   border: 1px solid rgba(148, 178, 228, 0.22);
   font-size: calc(16px * 1.7);
-  line-height: 1.5;
+  line-height: 1.55;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 178, 228, 0.36) transparent;
   max-width: 100%;
   text-align: center;
 }
@@ -10462,7 +10666,42 @@ body.is-card-dragging .skin-slot *,
 
 .practice-opt-math {
   overflow-x: auto;
+  overflow-y: hidden;
   min-width: 0;
+  flex: 1;
+  padding-block: 4px;
+  line-height: 1.48;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 178, 228, 0.36) transparent;
+}
+
+/* Scrollbar tipis & rapi di Sektor Latihan (mencegah scrollbar klasik Windows ~17px pada WebView2) */
+#panel-practice ::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+#panel-practice ::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+#panel-practice ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+#panel-practice ::-webkit-scrollbar-thumb {
+  background: rgba(148, 178, 228, 0.34);
+  border-radius: 999px;
+}
+
+#panel-practice ::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 178, 228, 0.56);
+}
+
+:root:not([data-theme="dark"]) #panel-practice ::-webkit-scrollbar-thumb {
+  background: rgba(30, 58, 138, 0.28);
 }
 
 /* Retakan Dimensi (opsi salah) */
@@ -11537,7 +11776,11 @@ body.is-card-dragging .skin-slot *,
 .practice-eval-ans {
   font-weight: 600;
   font-size: calc(12.5px * var(--practice-math-scale, 1));
+  line-height: 1.5;
+  padding-block: 4px;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
   max-width: 100%;
 }
 

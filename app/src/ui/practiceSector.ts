@@ -538,11 +538,14 @@ export function computeBoundedPan(
   worldH: number,
   viewW: number,
   viewH: number,
+  topSafePx = 48,
 ): { tx: number; ty: number } {
   const scaledW = worldW * scale;
   const scaledH = worldH * scale;
   const padX = 48;
-  const padY = 48;
+  const padTop = Math.max(16, Math.round(topSafePx));
+  const padBottom = 24;
+  const availH = Math.max(160, viewH - padTop - padBottom);
 
   let clampedX: number;
   if (scaledW <= viewW) {
@@ -552,13 +555,52 @@ export function computeBoundedPan(
   }
 
   let clampedY: number;
-  if (scaledH <= viewH) {
-    clampedY = Math.round((viewH - scaledH) * 0.5);
+  if (scaledH <= availH) {
+    clampedY = Math.round(padTop + (availH - scaledH) * 0.5);
   } else {
-    clampedY = clamp(ty, viewH - scaledH - padY, padY);
+    clampedY = clamp(ty, viewH - scaledH - padBottom, padTop);
   }
 
   return { tx: Math.round(clampedX), ty: Math.round(clampedY) };
+}
+
+export interface OverviewCameraTransform {
+  tx: number;
+  ty: number;
+  scale: number;
+  topSafePx: number;
+}
+
+export function computeOverviewCameraTransform(
+  worldW: number,
+  worldH: number,
+  viewW: number,
+  viewH: number,
+  topSafePx?: number,
+): OverviewCameraTransform {
+  const isPortrait = viewW < viewH;
+  const resolvedTopSafe = Math.max(24, Math.round(topSafePx ?? (isPortrait ? 104 : 64)));
+  const bottomSafe = 20;
+  const sideSafe = 16;
+  const availW = Math.max(220, viewW - sideSafe * 2);
+  const availH = Math.max(180, viewH - resolvedTopSafe - bottomSafe);
+  const scale = Number(clamp(Math.min(availW / worldW, availH / worldH, 1), 0.26, 1).toFixed(4));
+  const centered = computeBoundedPan(
+    Math.round((viewW - worldW * scale) * 0.5),
+    Math.round(resolvedTopSafe + (availH - worldH * scale) * 0.5),
+    scale,
+    worldW,
+    worldH,
+    viewW,
+    viewH,
+    resolvedTopSafe,
+  );
+  return {
+    tx: centered.tx,
+    ty: centered.ty,
+    scale,
+    topSafePx: resolvedTopSafe,
+  };
 }
 
 export function computeFocusCameraTransform(
@@ -567,8 +609,8 @@ export function computeFocusCameraTransform(
   viewW: number,
   viewH: number,
 ): FocusCameraTransform {
-  const isPortrait = viewW <= 720 || viewW < viewH;
-  const scale = isPortrait ? 1.42 : 1.62;
+  const isPortrait = viewW < viewH;
+  const scale = isPortrait ? 1.42 : viewH < 480 ? 1.32 : 1.62;
   const targetScreenX = isPortrait ? viewW * 0.5 : viewW * 0.32;
   const targetScreenY = isPortrait ? Math.max(122, viewH * 0.24) : viewH * 0.5;
   return {
@@ -610,6 +652,17 @@ export function computeProbeFlightAngle(
   return (Math.atan2(toY - fromY, toX - fromX) * 180) / Math.PI;
 }
 
+// Area bawah node tempat kapsul label .cosmic-node-caption berada (terlarang untuk spawn/docking probe).
+export function isProbeInBottomLabelZone(
+  probeX: number,
+  probeY: number,
+  nodeWx: number,
+  nodeWy: number,
+): boolean {
+  return Math.abs(probeX - nodeWx) < 62 && probeY > nodeWy + 8 && probeY < nodeWy + 96;
+}
+
+// Parkir probe di kiri-atas (atau kanan-atas bila dekat tepi kiri), selalu di atas garis label bawah node.
 export function computeProbeDockPosition(
   nodeWx: number,
   nodeWy: number,
@@ -617,13 +670,75 @@ export function computeProbeDockPosition(
   worldW = 1280,
   worldH = 760,
 ): ProbeDockTarget {
-  const standOff = nodeRadius + 26;
-  const rawX = nodeWx - standOff * 0.88;
-  const rawY = nodeWy - standOff * 0.46;
-  const x = Math.round(clamp(rawX, 42, Math.max(42, worldW - 42)));
-  const y = Math.round(clamp(rawY, 42, Math.max(42, worldH - 42)));
+  const standOff = nodeRadius + 28;
+  const sideDx = standOff * 0.88;
+  const topDy = standOff * 0.52;
+  const minMargin = 42;
+
+  const canLeft = nodeWx - sideDx >= minMargin;
+  const canRight = nodeWx + sideDx <= worldW - minMargin;
+  const preferLeft = canLeft || !canRight;
+
+  const nearTopEdge = nodeWy - topDy < minMargin;
+  const horizDx = nearTopEdge ? standOff * 1.04 : sideDx;
+  const rawX = preferLeft ? nodeWx - horizDx : nodeWx + horizDx;
+  const maxSafeY = Math.max(minMargin, nodeWy - 10);
+  const rawY = nearTopEdge ? Math.min(maxSafeY, Math.max(minMargin, nodeWy - 18)) : nodeWy - topDy;
+
+  const x = Math.round(clamp(rawX, minMargin, Math.max(minMargin, worldW - minMargin)));
+  const y = Math.round(clamp(rawY, minMargin, Math.max(minMargin, Math.min(worldH - minMargin, maxSafeY))));
   const faceAngleDeg = (Math.atan2(nodeWy - y, nodeWx - x) * 180) / Math.PI;
   return { x, y, faceAngleDeg };
+}
+
+// Titik spawn awal probe di sisi kiri-atas / kanan-atas node pusat, memilih kandidat yang bebas dari zona label seluruh node.
+export function computeProbeInitialSpawn(
+  sectorNodes: CosmicNode[],
+  worldW: number,
+  worldH: number,
+): ProbeDockTarget {
+  const anchor = sectorNodes.find((n) => n.ringIndex === 0) ?? sectorNodes[0] ?? null;
+  if (!anchor) {
+    const x = Math.round(clamp(worldW * 0.24, 48, Math.max(48, worldW - 48)));
+    const y = Math.round(clamp(worldH * 0.28, 48, Math.max(48, worldH - 48)));
+    const faceAngleDeg = (Math.atan2(worldH * 0.5 - y, worldW * 0.5 - x) * 180) / Math.PI;
+    return { x, y, faceAngleDeg };
+  }
+
+  const standOff = 60 + 28;
+  const minMargin = 44;
+  const maxX = Math.max(minMargin, worldW - minMargin);
+  const maxY = Math.max(minMargin, worldH - minMargin);
+  const rawCandidates = [
+    { x: anchor.wx - standOff * 0.88, y: anchor.wy - standOff * 0.52 },
+    { x: anchor.wx + standOff * 0.88, y: anchor.wy - standOff * 0.52 },
+    { x: anchor.wx - standOff * 1.25, y: anchor.wy - standOff * 0.36 },
+    { x: anchor.wx + standOff * 1.25, y: anchor.wy - standOff * 0.36 },
+    { x: minMargin + 16, y: Math.max(minMargin, Math.min(anchor.wy - 24, worldH * 0.22)) },
+    { x: maxX - 16, y: Math.max(minMargin, Math.min(anchor.wy - 24, worldH * 0.22)) },
+  ].map((c) => ({
+    x: Math.round(clamp(c.x, minMargin, maxX)),
+    y: Math.round(clamp(c.y, minMargin, maxY)),
+  }));
+
+  let best = rawCandidates[0];
+  let bestScore = -Number.POSITIVE_INFINITY;
+  for (const cand of rawCandidates) {
+    const hitsLabel = sectorNodes.some((n) => isProbeInBottomLabelZone(cand.x, cand.y, n.wx, n.wy));
+    let minNodeDist = Number.POSITIVE_INFINITY;
+    for (const n of sectorNodes) {
+      const d = Math.hypot(cand.x - n.wx, cand.y - n.wy);
+      if (d < minNodeDist) minNodeDist = d;
+    }
+    const score = (hitsLabel ? -10000 : 0) + minNodeDist;
+    if (score > bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+
+  const faceAngleDeg = (Math.atan2(anchor.wy - best.y, anchor.wx - best.x) * 180) / Math.PI;
+  return { x: best.x, y: best.y, faceAngleDeg };
 }
 
 // Vektor mundur sejajar sumbu belakang pesawat (berlawanan arah moncong).
@@ -888,7 +1003,7 @@ export function generateSectorLayout(
   const diffPool: GeneratorDifficulty[] = ["easy", "medium", "hard"];
   const nextBiome = createSectorBiomeAllocator(sectorSeed);
 
-  const isPortrait = stageW <= 720 || stageW < stageH;
+  const isPortrait = stageW < stageH;
 
   // Bangun daftar item dasar dengan massRank & tie-breaker deterministik dari nodeSeed, lalu urutkan SEBELUM alokasi bioma round-robin.
   const rawNodes = pickedTopics.map((topic, idx) => {
@@ -941,18 +1056,18 @@ export function generateSectorLayout(
     draftNodes.length,
   );
 
-  // Ukuran dunia (.sector-world): sesi kecil pas 1 layar, sesi besar/Dual-Hub meluas lega agar label tidak menyentuh planet di bawahnya.
+  // Ukuran dunia (.sector-world): sesi kecil pas 1 layar (mendukung landscape pendek di Android), sesi besar/Dual-Hub meluas lega.
   const isLarge = draftNodes.length >= 9 || formation === "dual_hub";
   const worldW = isLarge
     ? isPortrait
       ? Math.max(600, Math.round(stageW * 1.24))
       : Math.max(1620, Math.round(stageW * 1.52))
-    : Math.max(360, Math.round(stageW));
+    : Math.max(320, Math.round(stageW));
   const worldH = isLarge
     ? isPortrait
       ? Math.max(1380, Math.round(stageH * 1.72))
       : Math.max(1020, Math.round(stageH * 1.38))
-    : Math.max(520, Math.round(stageH));
+    : Math.max(300, Math.round(stageH));
 
   const nodes: CosmicNode[] = [];
   const orbitSpecs: Array<{ cx: number; cy: number; rx: number; ry: number; hubIndex: 0 | 1 }> = [];
@@ -1316,6 +1431,36 @@ export function generateSectorLayout(
   };
 }
 
+// Reflow posisi node saat orientasi/ukuran layar berubah (Portrait <-> Landscape) tanpa mereset progres, shield, atau remnant.
+export function reflowSectorLayoutPreservingState(
+  prevNodes: CosmicNode[],
+  config: SectorConfig,
+  sectorSeed: number,
+  stageW: number,
+  stageH: number,
+  availableTopics: GeneratorTopicInfo[] = DEFAULT_GENERATOR_TOPICS,
+  isDark = true,
+): SectorLayoutResult {
+  const nextLayout = generateSectorLayout(config, sectorSeed, stageW, stageH, availableTopics, isDark);
+  if (prevNodes.length === 0) return nextLayout;
+
+  const prevById = new Map<string, CosmicNode>(prevNodes.map((n) => [n.id, n]));
+  const mergedNodes = nextLayout.nodes.map((node, idx) => {
+    const prev = prevById.get(node.id) ?? prevNodes[idx];
+    if (!prev) return node;
+    return {
+      ...node,
+      shields: prev.shields,
+      status: prev.status,
+    };
+  });
+
+  return {
+    ...nextLayout,
+    nodes: mergedNodes,
+  };
+}
+
 // Wrapper kompatibel untuk pengujian cepat array node pada viewport desktop standar.
 export function generateSectorNodes(
   config: SectorConfig,
@@ -1548,6 +1693,7 @@ const PRACTICE_KEYPAD_KEYS: Array<{ label: string; insert?: string; action?: "ba
 
 export function mountPracticeSector(callbacks: PracticeSectorCallbacks): PracticeSectorController {
   const stageEl = document.getElementById("practice-stage") as HTMLElement | null;
+  const hudEl = stageEl?.querySelector<HTMLElement>(".practice-hud") ?? null;
   const bgCanvas = document.getElementById("practice-bg-canvas") as HTMLCanvasElement | null;
   const cosmicSvgHost = document.getElementById("practice-cosmic-svg") as HTMLElement | null;
   const worldEl = document.getElementById("practice-sector-world") as HTMLElement | null;
@@ -1601,7 +1747,12 @@ export function mountPracticeSector(callbacks: PracticeSectorCallbacks): Practic
   let camTx = 0;
   let camTy = 0;
   let camScale = 1;
+  let overviewHomeTx = 0;
+  let overviewHomeTy = 0;
   let overviewHasPanned = false;
+  let lastStageW = 0;
+  let lastStageH = 0;
+  let resizeRafId: number | null = null;
   let glideFallbackTimer: number | null = null;
 
   let isConfigOpen = false;
@@ -1652,9 +1803,21 @@ export function mountPracticeSector(callbacks: PracticeSectorCallbacks): Practic
   const getStageSize = () => {
     const rect = stageEl.getBoundingClientRect();
     return {
-      width: Math.max(360, Math.round(rect.width || window.innerWidth || 1280)),
-      height: Math.max(520, Math.round(rect.height || window.innerHeight || 760)),
+      width: Math.max(320, Math.round(rect.width || window.innerWidth || 1280)),
+      height: Math.max(260, Math.round(rect.height || window.innerHeight || 760)),
     };
+  };
+
+  const getOverviewTopSafePx = (viewW: number, viewH: number): number => {
+    const isPortrait = viewW < viewH;
+    const fallback = isPortrait ? 104 : 64;
+    if (!hudEl) return fallback;
+    const stageRect = stageEl.getBoundingClientRect();
+    const hudRect = hudEl.getBoundingClientRect();
+    if (hudRect.height > 0 && hudRect.bottom > stageRect.top) {
+      return Math.max(fallback, Math.round(hudRect.bottom - stageRect.top + 14));
+    }
+    return fallback;
   };
 
   const syncSmartPin = () => {
@@ -1754,24 +1917,21 @@ export function mountPracticeSector(callbacks: PracticeSectorCallbacks): Practic
   const centerOverviewCamera = (glide: boolean) => {
     if (!layout) return;
     const { width, height } = getStageSize();
-    const fitScale =
-      layout.worldW <= width && layout.worldH <= height
-        ? 1
-        : clamp(Math.min((width - 24) / layout.worldW, (height - 24) / layout.worldH), 0.72, 1);
-    const centered = computeBoundedPan(
-      Math.round((width - layout.worldW * fitScale) * 0.5),
-      Math.round((height - layout.worldH * fitScale) * 0.5),
-      fitScale,
+    const topSafePx = getOverviewTopSafePx(width, height);
+    const overview = computeOverviewCameraTransform(
       layout.worldW,
       layout.worldH,
       width,
       height,
+      topSafePx,
     );
     cameraMode = "overview";
+    overviewHomeTx = overview.tx;
+    overviewHomeTy = overview.ty;
     overviewHasPanned = false;
     stageEl.classList.remove("is-focus-mode");
     probeEl.classList.remove("is-scanning");
-    applyWorldTransform(centered.tx, centered.ty, fitScale, glide);
+    applyWorldTransform(overview.tx, overview.ty, overview.scale, glide);
     syncFocusOffscreenCulling();
     syncOverviewButton();
   };
@@ -1821,13 +1981,15 @@ export function mountPracticeSector(callbacks: PracticeSectorCallbacks): Practic
     }
     renderCosmicSvgLayer();
     probeEl.innerHTML = renderProbeSvg(callbacks.isDarkTheme());
-    // Segarkan orbit & SVG node saat tema gelap/terang berganti.
+    // Segarkan orbit & SVG node saat tema gelap/terang berganti menggunakan dimensi viewport terakhir (tanpa mengubah progres).
     if (layout && orbitLayer) {
+      const refW = lastStageW || width;
+      const refH = lastStageH || height;
       const rebuilt = generateSectorLayout(
         config,
         sectorSeed,
-        layout.worldW,
-        layout.worldH,
+        refW,
+        refH,
         availableTopics,
         callbacks.isDarkTheme(),
       );
@@ -2050,12 +2212,11 @@ export function mountPracticeSector(callbacks: PracticeSectorCallbacks): Practic
     if (!node) {
       probeEl.classList.remove("is-flying", "is-scanning", "is-docked");
       if (!probePositioned) {
-        const initX = Math.round(layout.worldW * 0.5);
-        const initY = Math.round(layout.worldH * 0.5);
-        probeAngleDeg = -14;
-        probeFaceAngleDeg = -14;
-        setProbeTransform(initX, initY, probeAngleDeg);
-        probePos = { x: initX, y: initY };
+        const spawn = computeProbeInitialSpawn(nodes, layout.worldW, layout.worldH);
+        probeAngleDeg = spawn.faceAngleDeg;
+        probeFaceAngleDeg = spawn.faceAngleDeg;
+        setProbeTransform(spawn.x, spawn.y, probeAngleDeg);
+        probePos = { x: spawn.x, y: spawn.y };
         probePositioned = true;
       }
       return;
@@ -2157,7 +2318,7 @@ export function mountPracticeSector(callbacks: PracticeSectorCallbacks): Practic
 
   const syncOverlayMode = () => {
     const { width, height } = getStageSize();
-    const isSheet = width <= 720 || width < height;
+    const isSheet = width < height;
     bubbleHost.classList.toggle("is-sheet", isSheet);
     bubbleHost.classList.toggle("is-side-panel", !isSheet);
     if (bubbleScrim) {
@@ -2583,6 +2744,8 @@ export function mountPracticeSector(callbacks: PracticeSectorCallbacks): Practic
     nodeStates.clear();
 
     const { width, height } = getStageSize();
+    lastStageW = width;
+    lastStageH = height;
     layout = generateSectorLayout(
       config,
       sectorSeed,
@@ -2865,6 +3028,7 @@ export function mountPracticeSector(callbacks: PracticeSectorCallbacks): Practic
       stageEl.classList.add("is-panning");
     }
     const { width, height } = getStageSize();
+    const topSafePx = getOverviewTopSafePx(width, height);
     const bounded = computeBoundedPan(
       dragStartTx + dx,
       dragStartTy + dy,
@@ -2873,8 +3037,9 @@ export function mountPracticeSector(callbacks: PracticeSectorCallbacks): Practic
       layout.worldH,
       width,
       height,
+      topSafePx,
     );
-    overviewHasPanned = true;
+    overviewHasPanned = Math.hypot(bounded.tx - overviewHomeTx, bounded.ty - overviewHomeTy) > 24;
     applyWorldTransform(bounded.tx, bounded.ty, camScale, false);
     syncOverviewButton();
   });
@@ -3214,19 +3379,76 @@ export function mountPracticeSector(callbacks: PracticeSectorCallbacks): Practic
     }
   });
 
-  const handleResize = () => {
+  const reflowForViewport = () => {
     if (!isActiveTab) return;
+    const { width, height } = getStageSize();
+    if (!layout || nodes.length === 0) {
+      redrawBackdrop();
+      return;
+    }
+
+    const nextIsPortrait = width < height;
+    const prevAspect = lastStageH > 0 ? lastStageW / lastStageH : 1;
+    const nextAspect = height > 0 ? width / height : 1;
+    const sizeChanged = Math.abs(width - lastStageW) >= 12 || Math.abs(height - lastStageH) >= 12;
+    const needsReflow =
+      nextIsPortrait !== layout.isPortrait ||
+      Math.abs(nextAspect - prevAspect) > 0.14 ||
+      sizeChanged;
+
+    if (needsReflow) {
+      lastStageW = width;
+      lastStageH = height;
+      layout = reflowSectorLayoutPreservingState(
+        nodes,
+        config,
+        sectorSeed,
+        width,
+        height,
+        availableTopics,
+        callbacks.isDarkTheme(),
+      );
+      nodes = layout.nodes;
+      worldEl.style.width = `${layout.worldW}px`;
+      worldEl.style.height = `${layout.worldH}px`;
+      if (orbitLayer) {
+        orbitLayer.innerHTML = layout.orbitSvg;
+      }
+      syncOrbitFailureVisuals();
+      renderNodes();
+      probePositioned = false;
+      probePos = null;
+    }
+
     redrawBackdrop();
     const activeNode = activeNodeId ? nodes.find((n) => n.id === activeNodeId) : null;
     if (activeNode) {
       focusCameraOnNode(activeNode, false);
+      positionProbeNearNode(activeNode);
       syncOverlayMode();
     } else {
       centerOverviewCamera(false);
+      positionProbeNearNode(null);
     }
   };
+
+  const scheduleViewportReflow = () => {
+    if (!isActiveTab) return;
+    if (resizeRafId !== null) return;
+    resizeRafId = requestAnimationFrame(() => {
+      resizeRafId = null;
+      reflowForViewport();
+    });
+  };
+
   if (typeof window.addEventListener === "function") {
-    window.addEventListener("resize", handleResize);
+    window.addEventListener("resize", scheduleViewportReflow);
+  }
+  if (typeof ResizeObserver !== "undefined") {
+    const stageResizeObserver = new ResizeObserver(() => {
+      scheduleViewportReflow();
+    });
+    stageResizeObserver.observe(stageEl);
   }
 
   const ensureTopicsLoaded = async () => {
@@ -3251,16 +3473,7 @@ export function mountPracticeSector(callbacks: PracticeSectorCallbacks): Practic
         scanNewSector(sectorSeed);
       }
       requestAnimationFrame(() => {
-        redrawBackdrop();
-        const activeNode = activeNodeId ? nodes.find((n) => n.id === activeNodeId) : null;
-        if (activeNode) {
-          focusCameraOnNode(activeNode, false);
-          positionProbeNearNode(activeNode);
-          syncOverlayMode();
-        } else {
-          centerOverviewCamera(false);
-          positionProbeNearNode(null);
-        }
+        reflowForViewport();
         syncKeypadVisibility();
         syncSmartPin();
       });

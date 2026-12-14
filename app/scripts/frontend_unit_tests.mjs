@@ -45,6 +45,9 @@ const practiceMod = await bundleModule("src/ui/practiceSector.ts", "practiceSect
 const practiceBiomesMod = await bundleModule("src/ui/practiceBiomes.ts", "practiceBiomes.mjs");
 const practiceMasteryMod = await bundleModule("src/ui/practiceMastery.ts", "practiceMastery.mjs");
 const cosmicMod = await bundleModule("src/ui/cosmicBackdrop.ts", "cosmicBackdrop.mjs");
+const domUtilsMod = await bundleModule("src/ui/domUtils.ts", "domUtils.mjs");
+const stepPlayerMod = await bundleModule("src/ui/stepPlayer.ts", "stepPlayer.mjs");
+const clipboardMod = await bundleModule("src/io/clipboardAndExport.ts", "clipboardAndExport.mjs");
 
 function assertCleanSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.includes("<svg") && svg.includes("</svg>"), `${label}: missing <svg>...</svg>`);
@@ -2624,6 +2627,366 @@ test("practiceMastery & Fase C2: weak-topic scoring, safe storage sanitization, 
     }),
     "none",
   );
+});
+
+// ============================================================================
+// Patch v0.2.6: Probe Label-Zone Clearance, Overview Top Safe Pad & Portrait <-> Landscape Reflow
+// ============================================================================
+
+test("practiceSector v0.2.6: probe spawn/docking avoids bottom label zone & portrait-landscape reflow preserves progress/remnants", () => {
+  // (a) Probe initial spawn and docking for every node (including center Black Hole & edge nodes) stay outside bottom label zone
+  const testConfigs = [
+    { topicIds: [], difficulty: "mixed", nodeCount: 6, defaultMode: "multiple_choice" },
+    { topicIds: [], difficulty: "mixed", nodeCount: 12, defaultMode: "multiple_choice" },
+    { topicIds: [], difficulty: "mixed", nodeCount: 16, defaultMode: "multiple_choice" },
+  ];
+  for (const cfg of testConfigs) {
+    for (const [vw, vh] of [
+      [1280, 760],
+      [390, 844],
+      [844, 390],
+    ]) {
+      const layout = practiceMod.generateSectorLayout(cfg, 606 + cfg.nodeCount, vw, vh);
+      const spawn = practiceMod.computeProbeInitialSpawn(layout.nodes, layout.worldW, layout.worldH);
+      for (const n of layout.nodes) {
+        assert.equal(
+          practiceMod.isProbeInBottomLabelZone(spawn.x, spawn.y, n.wx, n.wy),
+          false,
+          `initial probe spawn overlapped bottom label of ${n.id} at ${vw}x${vh}`,
+        );
+        const dock = practiceMod.computeProbeDockPosition(n.wx, n.wy, 46, layout.worldW, layout.worldH);
+        assert.equal(
+          practiceMod.isProbeInBottomLabelZone(dock.x, dock.y, n.wx, n.wy),
+          false,
+          `probe dock overlapped bottom label of ${n.id} at ${vw}x${vh}`,
+        );
+        assert.ok(dock.y < n.wy, `probe dock must park above node vertical center (${dock.y} < ${n.wy})`);
+        const expectedFace = (Math.atan2(n.wy - dock.y, n.wx - dock.x) * 180) / Math.PI;
+        assert.ok(Math.abs(dock.faceAngleDeg - expectedFace) < 1e-6, "probe nose must aim at node center");
+      }
+    }
+  }
+
+  // Edge clamping: node near left edge flips cleanly to upper-right without entering bottom label zone
+  const leftEdgeDock = practiceMod.computeProbeDockPosition(55, 220, 46, 800, 600);
+  assert.ok(leftEdgeDock.x > 55, "left-edge node must dock probe on upper-right");
+  assert.equal(practiceMod.isProbeInBottomLabelZone(leftEdgeDock.x, leftEdgeDock.y, 55, 220), false);
+
+  // (b) Orientation reflow Portrait (390x844) -> Landscape (844x390) -> Portrait (390x844) preserves progress, shields & remnants
+  const cfg12 = { topicIds: [], difficulty: "mixed", nodeCount: 12, defaultMode: "multiple_choice" };
+  const portraitInit = practiceMod.generateSectorLayout(cfg12, 919, 390, 844);
+  assert.equal(portraitInit.isPortrait, true);
+
+  // Mutate node states to simulate in-progress sector (cleared, collapsed remnant, damaged active, idle)
+  const mutatedNodes = portraitInit.nodes.map((n, idx) => {
+    if (idx === 0) return { ...n, status: "collapsed", shields: 0 };
+    if (idx === 1) return { ...n, status: "cleared", shields: 2 };
+    if (idx === 2) return { ...n, status: "active", shields: 1 };
+    return n;
+  });
+
+  const landscapeReflow = practiceMod.reflowSectorLayoutPreservingState(
+    mutatedNodes,
+    cfg12,
+    919,
+    844,
+    390,
+  );
+  assert.equal(landscapeReflow.isPortrait, false, "844x390 Android landscape must switch isPortrait to false");
+  assert.ok(landscapeReflow.worldW > landscapeReflow.worldH, "landscape world must be wider than tall");
+  assert.equal(landscapeReflow.nodes.length, mutatedNodes.length);
+
+  // Verify every node kept its exact status, shields, topicId & questionSeed across orientation flip
+  for (let i = 0; i < mutatedNodes.length; i++) {
+    assert.equal(landscapeReflow.nodes[i].id, mutatedNodes[i].id);
+    assert.equal(landscapeReflow.nodes[i].topicId, mutatedNodes[i].topicId);
+    assert.equal(landscapeReflow.nodes[i].questionSeed, mutatedNodes[i].questionSeed);
+    assert.equal(landscapeReflow.nodes[i].status, mutatedNodes[i].status);
+    assert.equal(landscapeReflow.nodes[i].shields, mutatedNodes[i].shields);
+  }
+
+  // Overview camera framing keeps entire sector inside viewport with top safe padding in both orientations
+  const portCam = practiceMod.computeOverviewCameraTransform(
+    portraitInit.worldW,
+    portraitInit.worldH,
+    390,
+    844,
+    108,
+  );
+  assert.ok(portCam.ty >= 108, `portrait overview ty (${portCam.ty}) must clear topSafePx (108)`);
+  assert.ok(portCam.ty + portraitInit.worldH * portCam.scale <= 844, "portrait overview must fit bottom edge");
+
+  const landCam = practiceMod.computeOverviewCameraTransform(
+    landscapeReflow.worldW,
+    landscapeReflow.worldH,
+    844,
+    390,
+    64,
+  );
+  assert.ok(landCam.ty >= 64, `landscape overview ty (${landCam.ty}) must clear topSafePx (64)`);
+  assert.ok(landCam.ty + landscapeReflow.worldH * landCam.scale <= 390, "landscape overview must fit short Android landscape height");
+
+  // Android landscape 700x360 (narrow width <= 720 but landscape!) must still detect isPortrait=false
+  const shortLandFocus = practiceMod.computeFocusCameraTransform(400, 200, 700, 360);
+  assert.equal(shortLandFocus.isPortrait, false, "700x360 Android landscape must not be misclassified as portrait");
+});
+
+test("domUtils: renderInlineMathText renders inline KaTeX safely, blocks XSS, and preserves unmatched $", () => {
+  // 1. Renders multiple inline LaTeX spans while keeping surrounding prose intact
+  const rendered = domUtilsMod.renderInlineMathText(
+    "Karena $3x^2 + 2 > 0$ untuk semua $x \\in \\mathbb{R}$, tanda mutlak dapat dihilangkan",
+  );
+  assert.ok(rendered.includes('<span class="inline-math">'), "must wrap inline math spans");
+  assert.ok(rendered.includes("katex"), "must invoke real KaTeX renderer");
+  assert.ok(rendered.includes("tanda mutlak dapat dihilangkan"), "must preserve trailing prose");
+
+  // 2. XSS escaping outside and inside $...$
+  const xssPlain = domUtilsMod.renderInlineMathText(
+    '<script>alert(1)</script> dan $x^2 + 1$ <img src=x onerror="alert(2)">',
+  );
+  assert.ok(!xssPlain.includes("<script>"), "raw <script> must be escaped");
+  assert.ok(!xssPlain.includes("<img "), "raw <img> must be escaped");
+  assert.ok(xssPlain.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "escaped text preserved");
+
+  const xssInsideMath = domUtilsMod.renderInlineMathText("$<script>alert(1)</script>$");
+  assert.ok(!xssInsideMath.includes("<script>"), "raw <script> inside $...$ must never leak");
+
+  // 3. Unmatched single $, empty $$, and escaped \$ stay literal
+  const unmatched = domUtilsMod.renderInlineMathText("Biaya $50 untuk 1 paket");
+  assert.equal(unmatched, "Biaya $50 untuk 1 paket");
+
+  const emptyDollars = domUtilsMod.renderInlineMathText("Kosong $$ tetap aman");
+  assert.equal(emptyDollars, "Kosong $$ tetap aman");
+
+  const escapedDollar = domUtilsMod.renderInlineMathText("Harga \\$10 dan $x = 2$");
+  assert.ok(escapedDollar.startsWith("Harga $10 dan <span class=\"inline-math\">"));
+});
+
+test("stepPlayer: Semua collapse policy & toggle preserve data-step-idx and Putar counters", () => {
+  // 1. Self-contained algebraic stages collapse in Semua; graph stages stay visible
+  assert.equal(stepPlayerMod.shouldCollapseStepsInAllMode("algebra_visual", "kabataku"), true);
+  assert.equal(stepPlayerMod.shouldCollapseStepsInAllMode("algebra_visual", "spldv_elimination"), true);
+  assert.equal(stepPlayerMod.shouldCollapseStepsInAllMode("matrix_visual", "det2x2"), true);
+  assert.equal(stepPlayerMod.shouldCollapseStepsInAllMode("matrix_visual", "det3x3_sarrus"), true);
+  assert.equal(stepPlayerMod.shouldCollapseStepsInAllMode("integral_visual", "substitution"), true);
+
+  assert.equal(stepPlayerMod.shouldCollapseStepsInAllMode("integral_visual", "derivative_tangent"), false);
+  assert.equal(stepPlayerMod.shouldCollapseStepsInAllMode("integral_visual", "definite_riemann"), false);
+  assert.equal(stepPlayerMod.shouldCollapseStepsInAllMode("integral_visual", "limit_approach"), false);
+  assert.equal(stepPlayerMod.shouldCollapseStepsInAllMode("steps_list"), false);
+
+  // 2. renderStepsListSectionHtml emits toggle, inline math descriptions, and intact data-step-idx
+  const sampleSteps = [
+    { kind: "Initial", description: "Integralkan terhadap $x$", left_latex: "x", right_latex: "x" },
+    { kind: "CombineLikeTerms", description: "Misalkan $u = 3x^2 + 2$", left_latex: "u", right_latex: "3x^{2} + 2" },
+    { kind: "Conclude", description: "Karena $3x^2 + 2 > 0$ tanda mutlak hilang", left_latex: "I", right_latex: "\\ln(3x^2+2)+C" },
+  ];
+  const html = stepPlayerMod.renderStepsListSectionHtml(sampleSteps, { collapseInAllMode: true });
+  assert.ok(html.includes('data-sp-text-toggle="1"'), "collapsible section must include toggle button");
+  assert.ok(html.includes("Rincian teks (3 langkah) ▾"), "toggle label must report exact step count");
+  assert.ok(html.includes('data-step-idx="0"') && html.includes('data-step-idx="2"'), "step indices must remain intact");
+  assert.ok(html.includes('<span class="inline-math">'), "step descriptions must render inline math");
+
+  // 3. Interactive mountStepPlayer state machine: Semua collapses by default, 1-click expands, step-by-step restores
+  const makeMockEl = (dataset = {}, classes = []) => {
+    const cls = new Set(classes);
+    const listeners = new Map();
+    const attrs = new Map();
+    return {
+      dataset,
+      disabled: false,
+      textContent: "",
+      isConnected: true,
+      classList: {
+        add: (...xs) => xs.forEach((x) => cls.add(x)),
+        remove: (...xs) => xs.forEach((x) => cls.delete(x)),
+        toggle: (x, force) => (force === undefined ? (cls.has(x) ? cls.delete(x) : cls.add(x)) : force ? cls.add(x) : cls.delete(x)),
+        contains: (x) => cls.has(x),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      click: () => {
+        for (const fn of listeners.get("click") ?? []) fn({ stopPropagation() {} });
+      },
+    };
+  };
+
+  const prevBtn = makeMockEl();
+  const playBtn = makeMockEl();
+  const nextBtn = makeMockEl();
+  const allBtn = makeMockEl();
+  const counterEl = makeMockEl();
+  const textToggleBtn = makeMockEl({ stepsCount: "3" }, ["is-hidden"]);
+  const collapsibleList = makeMockEl();
+  const row0 = makeMockEl({ stepIdx: "0" });
+  const row1 = makeMockEl({ stepIdx: "1" });
+  const row2 = makeMockEl({ stepIdx: "2" });
+
+  const rootEl = {
+    dataset: { playerTotal: "3" },
+    querySelector: (sel) =>
+      ({
+        "[data-sp-prev]": prevBtn,
+        "[data-sp-play]": playBtn,
+        "[data-sp-next]": nextBtn,
+        "[data-sp-all]": allBtn,
+        "[data-sp-counter]": counterEl,
+        "[data-sp-text-toggle]": textToggleBtn,
+        "[data-collapse-steps-in-all]": collapsibleList,
+      })[sel] ?? null,
+    querySelectorAll: (sel) => {
+      if (sel === ".step-row[data-step-idx]") return [row0, row1, row2];
+      if (sel === "button") return [prevBtn, playBtn, nextBtn, allBtn, textToggleBtn];
+      return [];
+    },
+  };
+  const cardEl = {
+    isConnected: true,
+    querySelector: (sel) => (sel === "[data-player-root]" ? rootEl : null),
+  };
+
+  const prevWin = globalThis.window;
+  globalThis.window = {
+    setInterval: () => 1,
+    clearInterval: () => {},
+    setTimeout: () => 1,
+  };
+  try {
+    const state = {
+      id: "c1",
+      title: "Uji",
+      x: 0,
+      y: 0,
+      bodyHtml: html,
+      summaryText: "",
+      fullStepsText: "",
+      playerInitialized: true,
+      playerStepIdx: 0,
+      playerShowAll: false,
+    };
+    stepPlayerMod.mountStepPlayer(cardEl, state);
+
+    // Step-by-step mode: toggle hidden, list visible, counter = Langkah 1 / 3
+    assert.equal(counterEl.textContent, "Langkah 1 / 3");
+    assert.equal(textToggleBtn.classList.contains("is-hidden"), true);
+    assert.equal(collapsibleList.classList.contains("is-collapsed-in-all"), false);
+
+    // Click Semua -> collapses list by default, shows toggle, counter = Semua (3)
+    allBtn.click();
+    assert.equal(counterEl.textContent, "Semua (3)");
+    assert.equal(textToggleBtn.classList.contains("is-hidden"), false);
+    assert.equal(collapsibleList.classList.contains("is-collapsed-in-all"), true);
+    assert.equal(textToggleBtn.getAttribute("aria-expanded"), "false");
+
+    // 1-click toggle expands text inside Semua
+    textToggleBtn.click();
+    assert.equal(collapsibleList.classList.contains("is-collapsed-in-all"), false);
+    assert.equal(textToggleBtn.getAttribute("aria-expanded"), "true");
+    assert.ok(textToggleBtn.textContent.includes("Sembunyikan rincian teks (3 langkah)"));
+
+    // Click Next (▶) exits Semua cleanly, hides toggle, keeps list visible & advances counter
+    nextBtn.click();
+    assert.equal(counterEl.textContent, "Langkah 2 / 3");
+    assert.equal(textToggleBtn.classList.contains("is-hidden"), true);
+    assert.equal(collapsibleList.classList.contains("is-collapsed-in-all"), false);
+  } finally {
+    globalThis.window = prevWin;
+  }
+});
+
+test("clipboardAndExport: normalizePastedMathLatex strips delimiters & TeX spacing safely without corrupting plain text", () => {
+  // 1. Inline $...$, display $$...$$, \(...\), \[...\], and outer backticks
+  assert.equal(
+    clipboardMod.normalizePastedMathLatex("$\\int \\ln(2x + 3) \\, dx$"),
+    "\\int \\ln(2x + 3) dx",
+  );
+  assert.equal(
+    clipboardMod.normalizePastedMathLatex("$$\\displaystyle \\int \\ln(2x + 3) \\, \\mathrm{d}x$$"),
+    "\\int \\ln(2x + 3) dx",
+  );
+  assert.equal(
+    clipboardMod.normalizePastedMathLatex("\\( \\textstyle \\frac{6x}{3x^2 + 2} \\)"),
+    "\\frac{6x}{3x^2 + 2}",
+  );
+  assert.equal(
+    clipboardMod.normalizePastedMathLatex("\\[ \\mathbf{2x − 3} \\]"),
+    "2x - 3",
+  );
+  assert.equal(
+    clipboardMod.normalizePastedMathLatex("`$\\int x \\; \\text{d}x$`"),
+    "\\int x dx",
+  );
+
+  // 2. Unicode minus & spacing macros (\quad, \:, \!)
+  assert.equal(
+    clipboardMod.normalizePastedMathLatex("5 \\quad − \\: 3 \\! × 2"),
+    "5 - 3 * 2",
+  );
+
+  // 3. Plain text / unmatched $ stays safe and isProseOrStepsText still catches prose but NOT display math
+  assert.equal(
+    clipboardMod.normalizePastedMathLatex("Harga $50 saja"),
+    "Harga $50 saja",
+  );
+  assert.equal(
+    clipboardMod.normalizePastedMathLatex("$50 + $10"),
+    "$50 + $10",
+  );
+  assert.equal(
+    clipboardMod.isProseOrStepsText("$$\n\\int \\ln(2x + 3) \\, dx\n$$"),
+    false,
+    "multi-line display math must NOT be misclassified as prose",
+  );
+  assert.equal(
+    clipboardMod.isProseOrStepsText("Ini adalah catatan panjang biasa untuk ditempel ke sticky note papan"),
+    true,
+    "regular multi-word prose must still be classified as prose",
+  );
+});
+
+test("domUtils: renderNoteMathHtml renders inline & display LaTeX, preserves newlines, handles $10 & XSS safely", () => {
+  // 1. Mixed prose + inline $...$ + \(...\) + display $$...$$ + \[...\] + multi-line \n
+  const mixed = [
+    "Turunan fungsi $f(x) = x^2$ adalah \\(2x\\).",
+    "Integral utamanya:",
+    "$$\\int \\ln(2x + 3)\\,dx$$",
+    "Bentuk lain:",
+    "\\[\\frac{6x}{3x^2 + 2}\\]",
+    "Baris akhir 1",
+    "Baris akhir 2",
+  ].join("\n");
+  const html = domUtilsMod.renderNoteMathHtml(mixed);
+  assert.ok(html.includes('<span class="inline-math">'), "must render inline $...$ and \\(...\\)");
+  assert.ok(html.includes('<div class="note-math-display">'), "must render display $$...$$ and \\[...\\]");
+  assert.ok(html.includes("katex-display"), "display delimiters must invoke KaTeX displayMode: true");
+  assert.ok(html.includes("Baris akhir 1\nBaris akhir 2"), "must preserve plain prose newlines");
+
+  // 2. Unmatched single $ across lines ($10 on line 1, $20 on line 2) and escaped \$ stay literal
+  const currency = "Harga paket A $10\nHarga paket B $20\nDiskon \\$5 untuk $n = 2$";
+  const curHtml = domUtilsMod.renderNoteMathHtml(currency);
+  assert.ok(curHtml.includes("Harga paket A $10\nHarga paket B $20"), "unmatched $ must not span lines");
+  assert.ok(curHtml.includes("Diskon $5 untuk <span class=\"inline-math\">"), "escaped \\$ stays literal before inline math");
+
+  // 3. XSS safety outside & inside delimiters + fallback if renderer throws on one fragment
+  const xss = '<script>alert(1)</script> dan $<img src=x onerror=1>$ serta $$\\frac{1}{2}$$';
+  const xssHtml = domUtilsMod.renderNoteMathHtml(xss);
+  assert.ok(!xssHtml.includes("<script>"), "raw <script> must be escaped");
+  assert.ok(!xssHtml.includes("<img "), "raw <img> must be escaped");
+  assert.ok(xssHtml.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "escaped prose preserved");
+
+  const fallbackHtml = domUtilsMod.renderNoteMathHtml(
+    "Awal $bad<tag>$ lalu $$ok$$",
+    (latex, displayMode) => {
+      if (latex.includes("bad")) throw new Error("boom");
+      return displayMode ? `<disp>${latex}</disp>` : `<inl>${latex}</inl>`;
+    },
+  );
+  assert.ok(fallbackHtml.includes("&lt;tag&gt;"), "throwing fragment must fall back to escaped text");
+  assert.ok(fallbackHtml.includes("<disp>ok</disp>"), "subsequent valid fragments must still render");
 });
 
 test.after(() => {

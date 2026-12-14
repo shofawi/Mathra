@@ -1,5 +1,7 @@
 // Pemutar langkah bertahap untuk kartu penjelasan dan visualisasi interaktif.
+import type { LinearStep } from "../bridge";
 import { STEP_SPEED_MS, getAppSettings } from "../config/settings";
+import { escapeHtml, renderInlineMathText, renderKatexHtml } from "./domUtils";
 import {
   type AddSubOp,
   type FracOp,
@@ -45,6 +47,94 @@ export interface FloatingStepCard {
   playerInitialized?: boolean;
   playerStepIdx?: number;
   playerShowAll?: boolean;
+  playerTextExpanded?: boolean;
+}
+
+export interface RenderStepRowsOptions {
+  indexed?: boolean;
+  fallbackSummaryLatex?: string;
+  renderMath?: (latex: string) => string;
+}
+
+export interface RenderStepsSectionOptions extends RenderStepRowsOptions {
+  collapseInAllMode?: boolean;
+}
+
+/**
+ * Self-contained visual stages that already display the complete algebraic trace can collapse
+ * `.steps-list` behind a single toggle when `Semua` mode is active. Graph-based stages keep
+ * `.steps-list` visible below the chart.
+ */
+export function shouldCollapseStepsInAllMode(
+  outputKind: string,
+  visualSubKind?: string,
+): boolean {
+  if (outputKind === "algebra_visual") {
+    return visualSubKind === "kabataku" || visualSubKind === "spldv_elimination";
+  }
+  if (outputKind === "matrix_visual") {
+    return visualSubKind === "det2x2" || visualSubKind === "det3x3_sarrus";
+  }
+  if (outputKind === "integral_visual") {
+    return visualSubKind === "substitution";
+  }
+  return false;
+}
+
+export function renderStepRowsHtml(
+  steps: ReadonlyArray<Pick<LinearStep, "kind" | "description" | "left_latex" | "right_latex">>,
+  options: RenderStepRowsOptions = {},
+): string {
+  const indexed = options.indexed !== false;
+  const renderMath = options.renderMath ?? ((latex: string) => renderKatexHtml(latex, false));
+  const rows = steps
+    .map((st, idx) => {
+      const attrs = indexed
+        ? ` data-step-idx="${idx}" data-step-kind="${escapeHtml(st.kind)}"`
+        : "";
+      const badge = indexed ? stepActionBadgeHtml(st.kind) : "";
+      const exprLatex =
+        st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`;
+      return `
+        <div class="step-row"${attrs}>
+          ${badge}
+          <span class="step-desc">${renderInlineMathText(st.description, renderMath)}</span>
+          <div>${renderMath(exprLatex)}</div>
+        </div>`;
+    })
+    .join("");
+
+  if (options.fallbackSummaryLatex) {
+    const attrs = indexed ? ` data-step-idx="${steps.length}" data-step-kind="Conclude"` : "";
+    return `${rows}
+        <div class="step-row"${attrs}>
+          <span class="step-desc">Hasil akhir</span>
+          <div>${renderMath(options.fallbackSummaryLatex)}</div>
+        </div>`;
+  }
+  return rows;
+}
+
+export function renderStepsListSectionHtml(
+  steps: ReadonlyArray<Pick<LinearStep, "kind" | "description" | "left_latex" | "right_latex">>,
+  options: RenderStepsSectionOptions = {},
+): string {
+  const rowsHtml = renderStepRowsHtml(steps, options);
+  const totalCount = steps.length + (options.fallbackSummaryLatex ? 1 : 0);
+  if (options.collapseInAllMode && totalCount > 0) {
+    return `
+      <div class="steps-text-section" data-steps-collapsible="1">
+        <button
+          class="step-text-toggle is-hidden"
+          type="button"
+          data-sp-text-toggle="1"
+          data-steps-count="${totalCount}"
+          aria-expanded="false"
+        >Rincian teks (${totalCount} langkah) ▾</button>
+        <div class="steps-list" data-collapse-steps-in-all="1">${rowsHtml}</div>
+      </div>`;
+  }
+  return `<div class="steps-list">${rowsHtml}</div>`;
 }
 
 export function stepActionBadgeHtml(kind: string): string {
@@ -93,6 +183,8 @@ export function mountStepPlayer(cardEl: HTMLElement, st: FloatingStepCard): void
   const captionEl = root.querySelector<HTMLElement>("[data-sp-caption]");
 
   const rows = root.querySelectorAll<HTMLElement>(".step-row[data-step-idx]");
+  const textToggleBtn = root.querySelector<HTMLButtonElement>("[data-sp-text-toggle]");
+  const collapsibleList = root.querySelector<HTMLElement>("[data-collapse-steps-in-all]");
   const svgGroups = root.querySelectorAll<SVGGElement>("[data-anim-step]");
   const ivStage = root.querySelector<HTMLElement>("[data-iv-stage]");
   const ivNodes = root.querySelectorAll<Element>("[data-iv-min-step]");
@@ -134,7 +226,26 @@ export function mountStepPlayer(cardEl: HTMLElement, st: FloatingStepCard): void
 
   let activeIdx = Math.max(0, Math.min(total - 1, st.playerStepIdx ?? 0));
   let showAllMode = Boolean(st.playerShowAll);
+  let textExpandedInAll = Boolean(st.playerTextExpanded);
   let timer: number | null = null;
+
+  const syncCollapsibleText = () => {
+    st.playerTextExpanded = textExpandedInAll;
+    if (!textToggleBtn || !collapsibleList) return;
+    const count = Number(textToggleBtn.dataset.stepsCount ?? String(rows.length));
+    if (showAllMode) {
+      textToggleBtn.classList.remove("is-hidden");
+      collapsibleList.classList.toggle("is-collapsed-in-all", !textExpandedInAll);
+      textToggleBtn.setAttribute("aria-expanded", String(textExpandedInAll));
+      textToggleBtn.textContent = textExpandedInAll
+        ? `Sembunyikan rincian teks (${count} langkah) ▴`
+        : `Rincian teks (${count} langkah) ▾`;
+    } else {
+      textToggleBtn.classList.add("is-hidden");
+      collapsibleList.classList.remove("is-collapsed-in-all");
+      textToggleBtn.setAttribute("aria-expanded", "true");
+    }
+  };
 
   const stopAuto = () => {
     if (timer !== null) {
@@ -150,6 +261,7 @@ export function mountStepPlayer(cardEl: HTMLElement, st: FloatingStepCard): void
   const applyView = (scrollIntoView = false) => {
     st.playerStepIdx = activeIdx;
     st.playerShowAll = showAllMode;
+    syncCollapsibleText();
 
     let currentRow: HTMLElement | null = null;
     rows.forEach((row) => {
@@ -411,8 +523,19 @@ export function mountStepPlayer(cardEl: HTMLElement, st: FloatingStepCard): void
   allBtn?.addEventListener("click", () => {
     stopAuto();
     showAllMode = !showAllMode;
-    if (!showAllMode) activeIdx = 0;
+    if (showAllMode) {
+      textExpandedInAll = false;
+    } else {
+      activeIdx = 0;
+    }
     applyView(false);
+  });
+
+  textToggleBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!showAllMode) return;
+    textExpandedInAll = !textExpandedInAll;
+    syncCollapsibleText();
   });
 
   playBtn?.addEventListener("click", () => {
