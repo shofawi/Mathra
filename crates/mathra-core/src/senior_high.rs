@@ -556,34 +556,105 @@ pub fn eval_linear_prog_str(
         })
         .collect();
 
-    let corner_summary = corners
+    let fmt_rbig_tex = |r: &RBig| -> String {
+        if r.denominator().is_one() {
+            r.numerator().to_string()
+        } else {
+            format!(r"\frac{{{}}}{{{}}}", r.numerator(), r.denominator())
+        }
+    };
+    let kind_lower = if maximize { "maksimum" } else { "minimum" };
+    let corner_subs: Vec<LinearStep> = feasible_pts
         .iter()
-        .map(|c| format!("({}, {}) -> Z={}", c.x_str, c.y_str, c.z_str))
-        .collect::<Vec<_>>()
-        .join(", ");
+        .enumerate()
+        .take(8)
+        .map(|(i, (x, y))| {
+            let xs = &corners[i].x_str;
+            let ys = &corners[i].y_str;
+            let zs = &corners[i].z_str;
+            let x_tex = fmt_rbig_tex(x);
+            let y_tex = fmt_rbig_tex(y);
+            let z_tex = fmt_rbig_tex(&z_vals[i]);
+            let tx = &cx * x;
+            let ty = &cy * y;
+
+            let mut raw_parts = Vec::new();
+            let mut eval_parts = Vec::new();
+            if !cx.is_zero() {
+                raw_parts.push(format!(r"{}\left({x_tex}\right)", fmt_rbig_tex(&cx)));
+                eval_parts.push(fmt_rbig_tex(&tx));
+            }
+            if !cy.is_zero() {
+                if raw_parts.is_empty() {
+                    raw_parts.push(format!(r"{}\left({y_tex}\right)", fmt_rbig_tex(&cy)));
+                    eval_parts.push(fmt_rbig_tex(&ty));
+                } else if cy < RBig::ZERO {
+                    raw_parts.push(format!(r"- {}\left({y_tex}\right)", fmt_rbig_tex(&cy.clone().abs())));
+                    if ty < RBig::ZERO {
+                        eval_parts.push(format!("- {}", fmt_rbig_tex(&ty.clone().abs())));
+                    } else {
+                        eval_parts.push(format!("+ {}", fmt_rbig_tex(&ty)));
+                    }
+                } else {
+                    raw_parts.push(format!(r"+ {}\left({y_tex}\right)", fmt_rbig_tex(&cy)));
+                    if ty < RBig::ZERO {
+                        eval_parts.push(format!("- {}", fmt_rbig_tex(&ty.clone().abs())));
+                    } else {
+                        eval_parts.push(format!("+ {}", fmt_rbig_tex(&ty)));
+                    }
+                }
+            }
+            if !c0.is_zero() || raw_parts.is_empty() {
+                if raw_parts.is_empty() {
+                    raw_parts.push(fmt_rbig_tex(&c0));
+                    eval_parts.push(fmt_rbig_tex(&c0));
+                } else if c0 < RBig::ZERO {
+                    let abs_c0 = fmt_rbig_tex(&c0.clone().abs());
+                    raw_parts.push(format!("- {abs_c0}"));
+                    eval_parts.push(format!("- {abs_c0}"));
+                } else {
+                    let pos_c0 = fmt_rbig_tex(&c0);
+                    raw_parts.push(format!("+ {pos_c0}"));
+                    eval_parts.push(format!("+ {pos_c0}"));
+                }
+            }
+            let eq = format!(
+                r"Z\left({x_tex}, {y_tex}\right) = {} = {} = {z_tex}",
+                raw_parts.join(" "),
+                eval_parts.join(" ")
+            );
+            let desc = if corners[i].is_optimal {
+                format!("Titik pojok $({xs}, {ys})$ menghasilkan nilai {kind_lower} $Z = {zs}$")
+            } else {
+                format!("Uji titik pojok $({xs}, {ys})$ ke fungsi tujuan")
+            };
+            LinearStep::new(LinearStepKind::CombineLikeTerms, desc, eq.clone(), eq)
+        })
+        .collect();
 
     let steps = vec![
-        LinearStep {
-            kind: LinearStepKind::Initial,
-            description: format!("Tentukan daerah himpunan penyelesaian (DHP) dari {} kendala di kuadran I.", constraints.len()),
-            left_latex: format!(r"\text{{Tujuan ({kind_word})}}"),
-            right_latex: format!(r"Z = {}", obj_ast.to_latex()),
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Uji semua {} titik pojok daerah layak: {corner_summary}.", corners.len()),
-            left_latex: r"\text{Titik pojok}".into(),
-            right_latex: format!(r"{}\;\text{{titik layak}}", corners.len()),
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::Conclude,
-            description: format!("Nilai {kind_word} adalah Z = {opt_z_s} pada titik pojok ({opt_x_s}, {opt_y_s})."),
-            left_latex: format!(r"Z_{{\text{{{kind_word}}}}}"),
-            right_latex: format!(r"{opt_z_s}\;\text{{di}}\;({opt_x_s}, {opt_y_s})"),
-            sub_steps: Vec::new(),
-        },
+        LinearStep::new(
+            LinearStepKind::Initial,
+            format!(
+                "Tentukan daerah himpunan penyelesaian (DHP) dari {} kendala di kuadran I",
+                constraints.len()
+            ),
+            format!(r"\text{{Tujuan ({kind_word})}}"),
+            format!(r"Z = {}", obj_ast.to_latex()),
+        ),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Substitusikan seluruh {} titik pojok daerah layak ke fungsi tujuan $Z$", corners.len()),
+            r"\text{Titik pojok}",
+            format!(r"{}\;\text{{titik layak}}", corners.len()),
+        )
+        .with_sub_steps(corner_subs),
+        LinearStep::new(
+            LinearStepKind::Conclude,
+            format!("Nilai {kind_lower} tercapai pada $Z = {opt_z_s}$ di titik pojok $({opt_x_s}, {opt_y_s})$"),
+            format!(r"Z_{{\text{{{kind_word}}}}}"),
+            format!(r"{opt_z_s}\;\text{{di}}\;({opt_x_s}, {opt_y_s})"),
+        ),
     ];
 
     let visual = LinearProgVisualTrace {
@@ -680,8 +751,10 @@ pub fn eval_func_comp_inv_str(
         }
         let f_ast = parse_expr(&parts[0])?;
         let g_ast = parse_expr(&parts[1])?;
-        let fg_ast = simplify_expr(&subst_var(&f_ast, "x", &g_ast));
-        let gf_ast = simplify_expr(&subst_var(&g_ast, "x", &f_ast));
+        let fg_raw_ast = subst_var(&f_ast, "x", &g_ast);
+        let gf_raw_ast = subst_var(&g_ast, "x", &f_ast);
+        let fg_ast = simplify_expr(&fg_raw_ast);
+        let gf_ast = simplify_expr(&gf_raw_ast);
 
         let empty_f64 = BTreeMap::new();
         let sample_x = 2.0;
@@ -690,31 +763,63 @@ pub fn eval_func_comp_inv_str(
 
         let f_tex = f_ast.to_latex();
         let g_tex = g_ast.to_latex();
+        let fg_raw_tex = fg_raw_ast.to_latex();
+        let gf_raw_tex = gf_raw_ast.to_latex();
         let fg_tex = fg_ast.to_latex();
         let gf_tex = gf_ast.to_latex();
 
+        let mut fg_subs = vec![LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Ganti setiap $x$ di $f(x)$ dengan $g(x) = {g_tex}$"),
+            format!(r"f(g(x)) = {fg_raw_tex}"),
+            format!(r"f(g(x)) = {fg_raw_tex}"),
+        )];
+        if fg_raw_tex != fg_tex {
+            fg_subs.push(LinearStep::new(
+                LinearStepKind::Conclude,
+                "Jabarkan lalu gabungkan suku sejenisnya",
+                format!(r"(f \circ g)(x) = {fg_tex}"),
+                format!(r"(f \circ g)(x) = {fg_tex}"),
+            ));
+        }
+        let mut gf_subs = vec![LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Ganti setiap $x$ di $g(x)$ dengan $f(x) = {f_tex}$"),
+            format!(r"g(f(x)) = {gf_raw_tex}"),
+            format!(r"g(f(x)) = {gf_raw_tex}"),
+        )];
+        if gf_raw_tex != gf_tex {
+            gf_subs.push(LinearStep::new(
+                LinearStepKind::Conclude,
+                "Sederhanakan bentuk aljabarnya",
+                format!(r"(g \circ f)(x) = {gf_tex}"),
+                format!(r"(g \circ f)(x) = {gf_tex}"),
+            ));
+        }
+
         let steps = vec![
-            LinearStep {
-                kind: LinearStepKind::Initial,
-                description: "Fungsi komposisi (f ∘ g)(x) berarti memasukkan seluruh rumus g(x) ke setiap variabel x di f(x).".into(),
-                left_latex: format!(r"f(x) = {f_tex}"),
-                right_latex: format!(r"g(x) = {g_tex}"),
-                sub_steps: Vec::new(),
-            },
-            LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: format!("Substitusikan x -> g(x) ke f(x) lalu sederhanakan menjadi {fg_tex}."),
-                left_latex: r"(f \circ g)(x) = f(g(x))".into(),
-                right_latex: fg_tex.clone(),
-                sub_steps: Vec::new(),
-            },
-            LinearStep {
-                kind: LinearStepKind::Conclude,
-                description: format!("Sebagai pembanding, arah sebaliknya (g ∘ f)(x) = {gf_tex}. Pada x = 2: g(2) = {g2:.3} -> f(g(2)) = {fg2:.3}."),
-                left_latex: r"(g \circ f)(x)".into(),
-                right_latex: gf_tex.clone(),
-                sub_steps: Vec::new(),
-            },
+            LinearStep::new(
+                LinearStepKind::Initial,
+                r"Fungsi komposisi $(f \circ g)(x)$ memasukkan seluruh rumus $g(x)$ ke setiap $x$ di $f(x)$",
+                format!(r"f(x) = {f_tex}"),
+                format!(r"g(x) = {g_tex}"),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!(r"Substitusikan $g(x)$ ke dalam $f(x)$ hingga diperoleh ${fg_tex}$"),
+                r"(f \circ g)(x) = f(g(x))",
+                fg_tex.clone(),
+            )
+            .with_sub_steps(fg_subs),
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                format!(
+                    r"Sebagai pembanding, $(g \circ f)(x) = {gf_tex}$. Pada $x = 2$, $g(2) = {g2:.3}$ dan $f(g(2)) = {fg2:.3}$"
+                ),
+                r"(g \circ f)(x)",
+                gf_tex.clone(),
+            )
+            .with_sub_steps(gf_subs),
         ];
 
         let visual = FuncCompInvVisualTrace {
@@ -748,17 +853,60 @@ pub fn eval_func_comp_inv_str(
         let f_ast = parse_expr(inner.trim())?;
         let f_tex = f_ast.to_latex();
 
-        let (inv_str, domain_note) = if let Some((a, b)) = extract_linear_1d(&f_ast) {
+        let (inv_str, domain_note, domain_latex_note, inv_subs_raw) = if let Some((a, b)) =
+            extract_linear_1d(&f_ast)
+        {
             if a.is_zero() {
-                return Err(MathError::InvalidStepInput("Fungsi konstan tidak memiliki invers.".into()));
+                return Err(MathError::InvalidStepInput(
+                    "Fungsi konstan tidak memiliki invers.".into(),
+                ));
             }
             let inv_a = RBig::ONE / &a;
             let inv_b = -&b / &a;
-            (fmt_linear_1d_expr(&inv_a, &inv_b), "Semua bilangan real (R)".to_string())
-        } else if let Expr::Binary { op: BinaryOp::Div, left: num_e, right: den_e } = &f_ast {
+            let inv_s = fmt_linear_1d_expr(&inv_a, &inv_b);
+            let mut subs = vec![LinearStep::new(
+                LinearStepKind::Initial,
+                "Tulis fungsi dalam bentuk $y = f(x)$",
+                format!("y = {f_tex}"),
+                format!("y = {f_tex}"),
+            )];
+            if !b.is_zero() {
+                let lhs_moved = if b < RBig::ZERO {
+                    format!("y + {}", fmt_rbig_clean(&b.clone().abs()))
+                } else {
+                    format!("y - {}", fmt_rbig_clean(&b))
+                };
+                let rhs_ax = if a == RBig::ONE {
+                    "x".to_string()
+                } else if a == -RBig::ONE {
+                    "-x".to_string()
+                } else {
+                    format!("{}x", fmt_rbig_clean(&a))
+                };
+                let eq = format!("{lhs_moved} = {rhs_ax}");
+                subs.push(LinearStep::new(
+                    LinearStepKind::MoveConstantTerm,
+                    "Pindahkan konstanta ke ruas kiri agar suku $x$ berdiri sendiri",
+                    eq.clone(),
+                    eq,
+                ));
+            }
+            (
+                inv_s,
+                "Semua bilangan real (R)".to_string(),
+                r"semua bilangan real ($\mathbb{R}$)".to_string(),
+                subs,
+            )
+        } else if let Expr::Binary {
+            op: BinaryOp::Div,
+            left: num_e,
+            right: den_e,
+        } = &f_ast
+        {
             let Some((a, b)) = extract_linear_1d(num_e) else {
                 return Err(MathError::InvalidStepInput(
-                    "Invers mendukung bentuk linear ax + b atau pecahan linear (ax + b)/(cx + d).".into(),
+                    "Invers mendukung bentuk linear ax + b atau pecahan linear (ax + b)/(cx + d)."
+                        .into(),
                 ));
             };
             let Some((c, d)) = extract_linear_1d(den_e) else {
@@ -768,25 +916,62 @@ pub fn eval_func_comp_inv_str(
             };
             let det = &a * &d - &b * &c;
             if det.is_zero() {
-                return Err(MathError::InvalidStepInput("Fungsi konstan (ad - bc = 0) tidak memiliki invers.".into()));
+                return Err(MathError::InvalidStepInput(
+                    "Fungsi konstan (ad - bc = 0) tidak memiliki invers.".into(),
+                ));
             }
             // Inverse of (ax + b)/(cx + d) is (-dx + b)/(cx - a)
             let num_inv = fmt_linear_1d_expr(&(-&d), &b);
             let den_inv = fmt_linear_1d_expr(&c, &(-&a));
-            let asymp = if !c.is_zero() {
-                format!("x ≠ {}", fmt_rbig_clean(&(&a / &c)))
+            let (asymp, asymp_tex) = if !c.is_zero() {
+                let ac = fmt_rbig_clean(&(&a / &c));
+                (format!("x ≠ {ac}"), format!(r"$x \neq {ac}$"))
             } else {
-                "Semua bilangan real".into()
+                (
+                    "Semua bilangan real".into(),
+                    r"semua bilangan real ($\mathbb{R}$)".into(),
+                )
             };
-            (format!("({num_inv}) / ({den_inv})"), asymp)
+            let mul_eq = format!(r"y\left({}\right) = {}", den_e.to_latex(), num_e.to_latex());
+            let num_y_tex = parse_expr(&num_inv)
+                .map(|e| subst_var(&e, "x", &Expr::Var("y".into())).to_latex())
+                .unwrap_or_else(|_| num_inv.replace('x', "y"));
+            let den_y_tex = parse_expr(&den_inv)
+                .map(|e| subst_var(&e, "x", &Expr::Var("y".into())).to_latex())
+                .unwrap_or_else(|_| den_inv.replace('x', "y"));
+            let group_eq = format!(r"x\left({den_y_tex}\right) = {num_y_tex}");
+            let subs = vec![
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Kalikan kedua ruas dengan penyebut agar tidak ada pecahan",
+                    mul_eq.clone(),
+                    mul_eq,
+                ),
+                LinearStep::new(
+                    LinearStepKind::MoveConstantTerm,
+                    "Kelompokkan semua suku yang memuat $x$ di ruas kiri",
+                    group_eq.clone(),
+                    group_eq,
+                ),
+            ];
+            (format!("({num_inv}) / ({den_inv})"), asymp, asymp_tex, subs)
         } else {
             return Err(MathError::InvalidStepInput(
-                "Invers saat ini mendukung fungsi linear ax + b dan pecahan linear (ax + b)/(cx + d).".into(),
+                "Invers saat ini mendukung fungsi linear ax + b dan pecahan linear (ax + b)/(cx + d)."
+                    .into(),
             ));
         };
 
         let inv_ast = simplify_expr(&parse_expr(&inv_str)?);
         let inv_tex = inv_ast.to_latex();
+        let inv_y_tex = subst_var(&inv_ast, "x", &Expr::Var("y".into())).to_latex();
+        let mut inv_subs = inv_subs_raw;
+        inv_subs.push(LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            "Nyatakan $x$ dalam $y$, lalu tukar $y$ kembali ke $x$",
+            format!("x = {inv_y_tex}"),
+            format!("x = {inv_y_tex}"),
+        ));
 
         // Sample curves for visual y = x reflection check
         let empty_f64 = BTreeMap::new();
@@ -813,27 +998,27 @@ pub fn eval_func_comp_inv_str(
         };
 
         let steps = vec![
-            LinearStep {
-                kind: LinearStepKind::Initial,
-                description: "Misalkan y = f(x), lalu nyatakan x dalam variabel y.".into(),
-                left_latex: "y".into(),
-                right_latex: f_tex.clone(),
-                sub_steps: Vec::new(),
-            },
-            LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: "Tukar variabel y kembali menjadi x untuk memperoleh rumus fungsi invers f⁻¹(x).".into(),
-                left_latex: r"f^{-1}(x)".into(),
-                right_latex: inv_tex.clone(),
-                sub_steps: Vec::new(),
-            },
-            LinearStep {
-                kind: LinearStepKind::Conclude,
-                description: format!("Syarat domain invers: {domain_note}. Grafik f⁻¹(x) selalu merupakan cerminan f(x) terhadap garis y = x."),
-                left_latex: r"f^{-1}(f(x))".into(),
-                right_latex: "x".into(),
-                sub_steps: Vec::new(),
-            },
+            LinearStep::new(
+                LinearStepKind::Initial,
+                "Misalkan $y = f(x)$, lalu nyatakan $x$ dalam variabel $y$",
+                "y",
+                f_tex.clone(),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                r"Tukar variabel $y$ kembali menjadi $x$ untuk memperoleh fungsi invers $f^{-1}(x)$",
+                r"f^{-1}(x)",
+                inv_tex.clone(),
+            )
+            .with_sub_steps(inv_subs),
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                format!(
+                    r"Domain invers adalah {domain_latex_note}. Grafik $f^{{-1}}(x)$ merupakan cerminan $f(x)$ terhadap garis $y = x$"
+                ),
+                r"f^{-1}(f(x))",
+                "x",
+            ),
         ];
 
         let visual = FuncCompInvVisualTrace {
@@ -1016,28 +1201,138 @@ pub fn eval_complex_str(
     let polar_s = format!("{mod_s}(cos {arg_s} + i sin {arg_s})");
     let euler_s = format!("{mod_s} · e^(i·{arg_s})");
 
+    // Build sub_steps for complex division (conjugate multiplication) or multiplication
+    let mut cart_subs: Vec<LinearStep> = Vec::new();
+    match &ast {
+        Expr::Binary {
+            op: BinaryOp::Div,
+            left,
+            right,
+        } => {
+            if let (Ok(z1), Ok(z2)) = (eval_complex_ast(left), eval_complex_ast(right))
+                && !z2.im.is_zero()
+            {
+                let z2_conj = ExactComplex::new(z2.re.clone(), -&z2.im);
+                let num_z = z1.mul(&z2_conj);
+                let denom = &z2.re * &z2.re + &z2.im * &z2.im;
+                let z1_s = z1.format_rect();
+                let z2_s = z2.format_rect();
+                let z2c_s = z2_conj.format_rect();
+                let num_s = num_z.format_rect();
+                let den_s = fmt_rbig_clean(&denom);
+                let eq1 = format!(r"\frac{{{z1_s}}}{{{z2_s}}} \cdot \frac{{{z2c_s}}}{{{z2c_s}}}");
+                let eq2 = format!(r"\frac{{{num_s}}}{{{den_s}}}");
+                let eq3 = format!("z = {rect_s}");
+                cart_subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Kalikan pembilang dan penyebut dengan sekawan penyebut (${z2c_s}$)"),
+                    eq1.clone(),
+                    eq1,
+                ));
+                cart_subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Kalikan pembilang dan penyebut memakai aturan $i^2 = -1$",
+                    eq2.clone(),
+                    eq2,
+                ));
+                cart_subs.push(LinearStep::new(
+                    LinearStepKind::DivideByCoefficient,
+                    "Bagi bagian real dan imajiner dengan penyebutnya",
+                    eq3.clone(),
+                    eq3,
+                ));
+            }
+        }
+        Expr::Binary {
+            op: BinaryOp::Mul,
+            left,
+            right,
+        } => {
+            if let (Ok(z1), Ok(z2)) = (eval_complex_ast(left), eval_complex_ast(right))
+                && !z1.im.is_zero()
+                && !z2.im.is_zero()
+            {
+                let ac = &z1.re * &z2.re;
+                let bd = &z1.im * &z2.im;
+                let ad = &z1.re * &z2.im;
+                let bc = &z1.im * &z2.re;
+                let eq1 = format!(
+                    r"\left({}\right)\left({}\right) = {} + ({})i + ({})i^2",
+                    z1.format_rect(),
+                    z2.format_rect(),
+                    fmt_rbig_clean(&ac),
+                    fmt_rbig_clean(&(&ad + &bc)),
+                    fmt_rbig_clean(&bd)
+                );
+                let eq2 = format!(
+                    r"z = \left({} - {}\right) + \left({}\right)i = {rect_s}",
+                    fmt_rbig_clean(&ac),
+                    fmt_rbig_clean(&bd),
+                    fmt_rbig_clean(&(&ad + &bc))
+                );
+                cart_subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Jabarkan perkalian setiap suku secara distributif",
+                    eq1.clone(),
+                    eq1,
+                ));
+                cart_subs.push(LinearStep::new(
+                    LinearStepKind::Conclude,
+                    "Ganti $i^2 = -1$ lalu gabungkan bagian real dan imajiner",
+                    eq2.clone(),
+                    eq2,
+                ));
+            }
+        }
+        _ => {}
+    }
+
+    let fmt_sq_atom = |r: &RBig| -> String {
+        let t = fmt_rbig_clean(r);
+        if *r < RBig::ZERO || t.contains('/') {
+            format!(r"\left({t}\right)^2")
+        } else {
+            format!("{t}^2")
+        }
+    };
+    let mod_subs = vec![LinearStep::new(
+        LinearStepKind::CombineLikeTerms,
+        "Substitusikan bagian real $a$ dan imajiner $b$ ke rumus modulus",
+        format!(
+            r"|z| = \sqrt{{{} + {}}} = \sqrt{{{mod_sq_s}}}",
+            fmt_sq_atom(&z.re),
+            fmt_sq_atom(&z.im)
+        ),
+        format!(
+            r"|z| = \sqrt{{{} + {}}} = \sqrt{{{mod_sq_s}}}",
+            fmt_sq_atom(&z.re),
+            fmt_sq_atom(&z.im)
+        ),
+    )];
+
     let steps = vec![
-        LinearStep {
-            kind: LinearStepKind::Initial,
-            description: "Evaluasi bentuk Kartesius z = a + bi dengan aturan i² = -1.".into(),
-            left_latex: "z".into(),
-            right_latex: rect_s.clone(),
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Hitung modulus r = √(a² + b²) = √({mod_sq_s}) dan argumen θ = atan2({im_s}, {re_s}) = {arg_s}."),
-            left_latex: format!(r"|z| = \sqrt{{{mod_sq_s}}}"),
-            right_latex: format!(r"\theta = {arg_s}"),
-            sub_steps: Vec::new(),
-        },
-        LinearStep {
-            kind: LinearStepKind::Conclude,
-            description: format!("Konjugat z̄ = {conj_s}, bentuk polar {polar_s}, dan bentuk Euler {euler_s}."),
-            left_latex: r"\bar{z}".into(),
-            right_latex: conj_s.clone(),
-            sub_steps: Vec::new(),
-        },
+        LinearStep::new(
+            LinearStepKind::Initial,
+            "Evaluasi bentuk Kartesius $z = a + bi$ dengan aturan $i^2 = -1$",
+            "z",
+            rect_s.clone(),
+        )
+        .with_sub_steps(cart_subs),
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!(
+                r"Hitung modulus $r = \sqrt{{a^2 + b^2}} = \sqrt{{{mod_sq_s}}}$ dan argumen $\theta = \operatorname{{atan2}}({im_s}, {re_s}) = {arg_s}$"
+            ),
+            format!(r"|z| = \sqrt{{{mod_sq_s}}}"),
+            format!(r"\theta = {arg_s}"),
+        )
+        .with_sub_steps(mod_subs),
+        LinearStep::new(
+            LinearStepKind::Conclude,
+            format!(r"Konjugat $\bar{{z}} = {conj_s}$, bentuk polar ${polar_s}$, dan bentuk Euler"),
+            r"\bar{z}",
+            conj_s.clone(),
+        ),
     ];
 
     let visual = ComplexArgandVisualTrace {
@@ -1159,28 +1454,71 @@ pub fn eval_prob_bayes_binom_str(
         let mean_s = fmt_rbig_clean(&mean);
         let var_s = fmt_rbig_clean(&var);
 
+        let p_pow_k = rbig_pow_u32(&p, k);
+        let q_pow_nk = rbig_pow_u32(&q, n - k);
+        let binom_subs = vec![
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Hitung nilai kombinasi dan masing-masing faktor pangkatnya",
+                format!(
+                    r"\binom{{{n}}}{{{k}}} = {comb_k},\; ({p_s})^{{{k}}} = {},\; ({q_s})^{{{}}} = {}",
+                    fmt_rbig_clean(&p_pow_k),
+                    n - k,
+                    fmt_rbig_clean(&q_pow_nk)
+                ),
+                format!(
+                    r"\binom{{{n}}}{{{k}}} = {comb_k},\; ({p_s})^{{{k}}} = {},\; ({q_s})^{{{}}} = {}",
+                    fmt_rbig_clean(&p_pow_k),
+                    n - k,
+                    fmt_rbig_clean(&q_pow_nk)
+                ),
+            ),
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                "Kalikan ketiga faktor untuk mendapatkan peluang eksak",
+                format!(
+                    r"P(X = {k}) = {comb_k} \cdot {} \cdot {} = {}",
+                    fmt_rbig_clean(&p_pow_k),
+                    fmt_rbig_clean(&q_pow_nk),
+                    fmt_rbig(&pmf_k)
+                ),
+                format!(
+                    r"P(X = {k}) = {comb_k} \cdot {} \cdot {} = {}",
+                    fmt_rbig_clean(&p_pow_k),
+                    fmt_rbig_clean(&q_pow_nk),
+                    fmt_rbig(&pmf_k)
+                ),
+            ),
+        ];
+
         let steps = vec![
-            LinearStep {
-                kind: LinearStepKind::Initial,
-                description: format!("Percobaan Binomial dengan n = {n}, target k = {k}, peluang sukses p = {p_s}, gagal q = 1 - p = {q_s}."),
-                left_latex: format!(r"X \sim B({n}, {p_s})"),
-                right_latex: format!(r"\binom{{{n}}}{{{k}}} = {comb_k}"),
-                sub_steps: Vec::new(),
-            },
-            LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: format!("Hitung P(X = {k}) = C({n},{k}) · ({p_s})^{k} · ({q_s})^{}.", n - k),
-                left_latex: format!(r"P(X = {k})"),
-                right_latex: format!(r"{} \approx {:.4}", fmt_rbig(&pmf_k), pmf_f),
-                sub_steps: Vec::new(),
-            },
-            LinearStep {
-                kind: LinearStepKind::Conclude,
-                description: format!("Peluang kumulatif P(X ≤ {k}) ≈ {cdf_f:.4} ({:.2}%), rata-rata μ = np = {mean_s}, varians σ² = {var_s}.", cdf_f * 100.0),
-                left_latex: format!(r"P(X \le {k}) \approx {cdf_f:.4}"),
-                right_latex: format!(r"\mu = {mean_s},\;\; \sigma^2 = {var_s}"),
-                sub_steps: Vec::new(),
-            },
+            LinearStep::new(
+                LinearStepKind::Initial,
+                format!(
+                    "Percobaan Binomial dengan $n = {n}$, target $k = {k}$, peluang sukses $p = {p_s}$, dan gagal $q = 1 - p = {q_s}$"
+                ),
+                format!(r"X \sim B({n}, {p_s})"),
+                format!(r"\binom{{{n}}}{{{k}}} = {comb_k}"),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!(
+                    r"Hitung $P(X = {k}) = \binom{{{n}}}{{{k}}} \cdot ({p_s})^{{{k}}} \cdot ({q_s})^{{{}}}$",
+                    n - k
+                ),
+                format!(r"P(X = {k})"),
+                format!(r"{} \approx {:.4}", fmt_rbig(&pmf_k), pmf_f),
+            )
+            .with_sub_steps(binom_subs),
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                format!(
+                    r"Peluang kumulatif $P(X \le {k}) \approx {cdf_f:.4}$ ({:.2}%), rata-rata $\mu = np = {mean_s}$, varians $\sigma^2 = {var_s}$",
+                    cdf_f * 100.0
+                ),
+                format!(r"P(X \le {k}) \approx {cdf_f:.4}"),
+                format!(r"\mu = {mean_s},\;\; \sigma^2 = {var_s}"),
+            ),
         ];
 
         let visual = ProbBayesBinomVisualTrace {
@@ -1238,28 +1576,71 @@ pub fn eval_prob_bayes_binom_str(
         let pab_f = rbig_to_f64(&p_ab);
         let pnab_f = rbig_to_f64(&p_nab);
 
+        let pa_s = fmt_rbig_clean(&p_a);
+        let pna_s = fmt_rbig_clean(&p_na);
+        let pba_s = fmt_rbig_clean(&p_b_given_a);
+        let pbna_s = fmt_rbig_clean(&p_b_given_na);
+        let pab_s = fmt_rbig_clean(&p_ab);
+        let pnab_s = fmt_rbig_clean(&p_nab);
+        let pb_s = fmt_rbig_clean(&p_b);
+
+        let bayes_total_subs = vec![
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                r"Hitung cabang pertama $P(A \cap B) = P(A) \cdot P(B|A)$",
+                format!(r"P(A \cap B) = {pa_s} \cdot {pba_s} = {pab_s}"),
+                format!(r"P(A \cap B) = {pa_s} \cdot {pba_s} = {pab_s}"),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                r"Hitung cabang kedua $P(A' \cap B) = P(A') \cdot P(B|A')$",
+                format!(r"P(A' \cap B) = {pna_s} \cdot {pbna_s} = {pnab_s}"),
+                format!(r"P(A' \cap B) = {pna_s} \cdot {pbna_s} = {pnab_s}"),
+            ),
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                "Jumlahkan kedua cabang untuk peluang total $P(B)$",
+                format!(r"P(B) = {pab_s} + {pnab_s} = {pb_s}"),
+                format!(r"P(B) = {pab_s} + {pnab_s} = {pb_s}"),
+            ),
+        ];
+        let bayes_post_subs = vec![LinearStep::new(
+            LinearStepKind::DivideByCoefficient,
+            r"Bagi cabang target $P(A \cap B)$ dengan peluang total $P(B)$",
+            format!(
+                r"P(A|B) = \frac{{{pab_s}}}{{{pb_s}}} = {} \approx {post_f:.4}",
+                fmt_rbig(&p_a_given_b)
+            ),
+            format!(
+                r"P(A|B) = \frac{{{pab_s}}}{{{pb_s}}} = {} \approx {post_f:.4}",
+                fmt_rbig(&p_a_given_b)
+            ),
+        )];
+
         let steps = vec![
-            LinearStep {
-                kind: LinearStepKind::Initial,
-                description: format!("Bangun cabang pohon peluang: P(A) = {}, P(A') = {}.", fmt_rbig_clean(&p_a), fmt_rbig_clean(&p_na)),
-                left_latex: format!(r"P(A) = {},\; P(A') = {}", fmt_rbig_clean(&p_a), fmt_rbig_clean(&p_na)),
-                right_latex: format!(r"P(B|A) = {},\; P(B|A') = {}", fmt_rbig_clean(&p_b_given_a), fmt_rbig_clean(&p_b_given_na)),
-                sub_steps: Vec::new(),
-            },
-            LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: format!("Hitung peluang total P(B) = P(A∩B) + P(A'∩B) = {pab_f:.5} + {pnab_f:.5} = {pb_f:.5}."),
-                left_latex: r"P(B)".into(),
-                right_latex: format!(r"{} \approx {pb_f:.5}", fmt_rbig(&p_b)),
-                sub_steps: Vec::new(),
-            },
-            LinearStep {
-                kind: LinearStepKind::Conclude,
-                description: format!("Teorema Bayes: P(A|B) = P(A∩B) / P(B) = {} ≈ {post_f:.4} ({:.2}%).", fmt_rbig(&p_a_given_b), post_f * 100.0),
-                left_latex: r"P(A|B)".into(),
-                right_latex: format!(r"{} \approx {:.2}\%", fmt_rbig(&p_a_given_b), post_f * 100.0),
-                sub_steps: Vec::new(),
-            },
+            LinearStep::new(
+                LinearStepKind::Initial,
+                format!("Bangun cabang pohon peluang dari $P(A) = {pa_s}$ dan komplemennya $P(A') = {pna_s}$"),
+                format!(r"P(A) = {pa_s},\; P(A') = {pna_s}"),
+                format!(r"P(B|A) = {pba_s},\; P(B|A') = {pbna_s}"),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!(r"Hitung peluang total $P(B) = P(A \cap B) + P(A' \cap B) \approx {pb_f:.5}$"),
+                r"P(B)",
+                format!(r"{} \approx {pb_f:.5}", fmt_rbig(&p_b)),
+            )
+            .with_sub_steps(bayes_total_subs),
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                format!(
+                    r"Gunakan Teorema Bayes $P(A|B) = \frac{{P(A \cap B)}}{{P(B)}} \approx {post_f:.4}$ ({:.2}%)",
+                    post_f * 100.0
+                ),
+                r"P(A|B)",
+                format!(r"{} \approx {:.2}\%", fmt_rbig(&p_a_given_b), post_f * 100.0),
+            )
+            .with_sub_steps(bayes_post_subs),
         ];
 
         let visual = ProbBayesBinomVisualTrace {
@@ -1307,4 +1688,83 @@ pub fn eval_prob_bayes_binom_str(
     Err(MathError::InvalidStepInput(
         "Format: binomial(5, 2, 0.4) atau bayes(0.02, 0.95, 0.05)".into(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_flat_clean(steps: &[LinearStep], label: &str) {
+        for st in steps {
+            assert_eq!(
+                st.description.matches('$').count() % 2,
+                0,
+                "{label}: unbalanced `$` in {}",
+                st.description
+            );
+            assert!(
+                st.sub_steps.len() <= 8,
+                "{label}: sub_steps exceed cap ({})",
+                st.sub_steps.len()
+            );
+            for sub in &st.sub_steps {
+                assert!(sub.sub_steps.is_empty(), "{label}: sub_steps must be 1-level flat");
+                assert_eq!(
+                    sub.description.matches('$').count() % 2,
+                    0,
+                    "{label}: unbalanced `$` in sub_step {}",
+                    sub.description
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn wave5_senior_high_sub_steps_and_inline_katex() {
+        // 1. Program Linear: corner-point objective substitutions
+        let (_, _, _, _, _, _, lp_steps) =
+            eval_linear_prog_str("proglin(max: 5*x + 4*y, x + y <= 6, 2*x + y <= 8)").unwrap();
+        assert_flat_clean(&lp_steps, "proglin");
+        assert!(
+            lp_steps[1].sub_steps.len() >= 3,
+            "proglin corner step must show substitutions: {:?}",
+            lp_steps[1].sub_steps
+        );
+        assert!(lp_steps[1].sub_steps.iter().any(|s| s.left_latex.contains("= 26")));
+
+        // 2. Fungsi Komposisi & Invers
+        let (_, _, _, _, _, _, comp_steps) =
+            eval_func_comp_inv_str("komposisi(2*x + 3, x^2 - 1)").unwrap();
+        assert_flat_clean(&comp_steps, "komposisi");
+        assert!(!comp_steps[1].sub_steps.is_empty());
+
+        let (_, _, _, _, _, _, inv_steps) =
+            eval_func_comp_inv_str("invers((2*x + 1)/(x - 3))").unwrap();
+        assert_flat_clean(&inv_steps, "invers");
+        assert_eq!(inv_steps[1].sub_steps.len(), 3);
+
+        // 3. Bilangan Kompleks: conjugate multiplication on division
+        let (_, _, _, _, _, _, cx_steps) =
+            eval_complex_str("kompleks((3 + 4*i)/(1 - 2*i))").unwrap();
+        assert_flat_clean(&cx_steps, "kompleks_div");
+        assert_eq!(
+            cx_steps[0].sub_steps.len(),
+            3,
+            "complex division must expose 3 conjugate sub_steps: {:?}",
+            cx_steps[0].sub_steps
+        );
+        assert!(cx_steps[0].sub_steps[0].description.contains("sekawan"));
+
+        // 4. Bayes & Binomial
+        let (_, _, _, _, _, _, bayes_steps) =
+            eval_prob_bayes_binom_str("bayes(0.02, 0.95, 0.05)").unwrap();
+        assert_flat_clean(&bayes_steps, "bayes");
+        assert_eq!(bayes_steps[1].sub_steps.len(), 3);
+        assert_eq!(bayes_steps[2].sub_steps.len(), 1);
+
+        let (_, _, _, _, _, _, binom_steps) =
+            eval_prob_bayes_binom_str("binomial(5, 2, 0.4)").unwrap();
+        assert_flat_clean(&binom_steps, "binomial");
+        assert_eq!(binom_steps[1].sub_steps.len(), 2);
+    }
 }

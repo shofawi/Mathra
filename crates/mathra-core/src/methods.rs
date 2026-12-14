@@ -1621,24 +1621,63 @@ pub fn generate_steps_by_method(
             }
             let exact_root = ExactValue::from_int(n).checked_sqrt()?;
             let summary_latex = exact_root.to_latex();
+            // Compute largest perfect square factor outside^2 * inside = n
+            let mut outside: u64 = 1;
+            let mut inside: u64 = n;
+            let mut d: u64 = 2;
+            while d * d <= inside {
+                while inside % (d * d) == 0 {
+                    outside *= d;
+                    inside /= d * d;
+                }
+                d += if d == 2 { 1 } else { 2 };
+            }
+            let sqrt_subs = if outside > 1 && inside > 1 {
+                let sq = outside * outside;
+                let eq1 = format!(r"\sqrt{{{n}}} = \sqrt{{{sq} \cdot {inside}}}");
+                let eq2 = format!(r"\sqrt{{{sq}}} \cdot \sqrt{{{inside}}} = {summary_latex}");
+                vec![
+                    LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!("Pisahkan faktor kuadrat sempurna terbesar dari ${n}$"),
+                        eq1.clone(),
+                        eq1,
+                    ),
+                    LinearStep::new(
+                        LinearStepKind::Conclude,
+                        "Tarik akar dari faktor kuadrat sempurnanya",
+                        eq2.clone(),
+                        eq2,
+                    ),
+                ]
+            } else if outside > 1 && inside == 1 {
+                let eq = format!(r"\sqrt{{{n}}} = \sqrt{{{outside}^2}} = {outside}");
+                vec![LinearStep::new(
+                    LinearStepKind::Conclude,
+                    format!("Karena ${n} = {outside}^2$, akarnya bernilai bilangan bulat"),
+                    eq.clone(),
+                    eq,
+                )]
+            } else {
+                Vec::new()
+            };
             Ok(MethodStepsOutput::StepsList {
                 method_title: "Sederhanakan Akar Kuadrat".into(),
                 summary_latex: summary_latex.clone(),
                 steps: vec![
-                    LinearStep {
-                        kind: LinearStepKind::Initial,
-                        description: "Faktorkan bilangan di dalam akar menjadi faktor prima".into(),
-                        left_latex: format!("sqrt({n})"),
-                        right_latex: summary_latex.clone(),
-                        sub_steps: Vec::new(),
-                    },
-                    LinearStep {
-                        kind: LinearStepKind::Conclude,
-                        description: "Hasil penyederhanaan akar kuadrat".into(),
-                        left_latex: summary_latex.clone(),
-                        right_latex: summary_latex,
-                        sub_steps: Vec::new(),
-                    },
+                    LinearStep::new(
+                        LinearStepKind::Initial,
+                        format!("Faktorkan ${n}$ untuk mencari faktor kuadrat sempurna di dalam akar"),
+                        format!("sqrt({n})"),
+                        summary_latex.clone(),
+                    )
+                    .with_sub_steps(sqrt_subs),
+                    LinearStep::new(
+                        LinearStepKind::Conclude,
+                        format!("Hasil penyederhanaan $\\sqrt{{{n}}}$"),
+                        summary_latex.clone(),
+                        summary_latex,
+                    ),
                 ],
             })
         }
@@ -1682,24 +1721,87 @@ pub fn generate_steps_by_method(
                 let disp = format!("{root}^{total_exp}");
                 (tex, disp)
             };
+            let exp_subs = match &pat {
+                ExponentLawPattern::PowerOfPower {
+                    base,
+                    inner_exp,
+                    outer_exp,
+                } => {
+                    let eq = format!(
+                        r"\left({base}^{{{inner_exp}}}\right)^{{{outer_exp}}} = {base}^{{{inner_exp} \cdot {outer_exp}}} = {base}^{{{total_exp}}}"
+                    );
+                    let mut subs = vec![LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        "Kalikan pangkat dalam dan pangkat luar",
+                        eq.clone(),
+                        eq,
+                    )];
+                    if total_exp.abs() <= 64 && summary_latex != format!("{root}^{{{total_exp}}}") {
+                        let ev = format!(r"{root}^{{{total_exp}}} = {summary_latex}");
+                        subs.push(LinearStep::new(
+                            LinearStepKind::Conclude,
+                            "Hitung nilai pangkat akhirnya",
+                            ev.clone(),
+                            ev,
+                        ));
+                    }
+                    subs
+                }
+                ExponentLawPattern::Chain { root_base, terms } => {
+                    let mut exp_parts = Vec::new();
+                    for (i, t) in terms.iter().enumerate() {
+                        let eff = t.raw_exp * t.base_pow_k;
+                        if i == 0 {
+                            if t.sign < 0 {
+                                exp_parts.push(format!("-{eff}"));
+                            } else {
+                                exp_parts.push(format!("{eff}"));
+                            }
+                        } else if t.sign < 0 {
+                            exp_parts.push(format!("- {eff}"));
+                        } else {
+                            exp_parts.push(format!("+ {eff}"));
+                        }
+                    }
+                    let comb_eq = format!(
+                        r"{root_base}^{{{}}} = {root_base}^{{{total_exp}}}",
+                        exp_parts.join(" ")
+                    );
+                    let mut subs = vec![LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!("Gabungkan pangkat pada basis sama ${root_base}$"),
+                        comb_eq.clone(),
+                        comb_eq,
+                    )];
+                    if total_exp.abs() <= 64 && summary_latex != format!("{root}^{{{total_exp}}}") {
+                        let ev = format!(r"{root}^{{{total_exp}}} = {summary_latex}");
+                        subs.push(LinearStep::new(
+                            LinearStepKind::Conclude,
+                            "Hitung nilai pangkat akhirnya",
+                            ev.clone(),
+                            ev,
+                        ));
+                    }
+                    subs
+                }
+            };
             Ok(MethodStepsOutput::StepsList {
                 method_title: "Sifat Pangkat / Eksponen".into(),
                 summary_latex: summary_latex.clone(),
                 steps: vec![
-                    LinearStep {
-                        kind: LinearStepKind::Initial,
-                        description: "Identifikasi basis sama dan gabungkan pangkatnya terlebih dahulu".into(),
-                        left_latex: format!("{payload}|{exact_display}"),
-                        right_latex: summary_latex.clone(),
-                        sub_steps: Vec::new(),
-                    },
-                    LinearStep {
-                        kind: LinearStepKind::Conclude,
-                        description: "Hasil akhir penyederhanaan pangkat".into(),
-                        left_latex: summary_latex.clone(),
-                        right_latex: summary_latex,
-                        sub_steps: Vec::new(),
-                    },
+                    LinearStep::new(
+                        LinearStepKind::Initial,
+                        format!("Samakan basis ke ${root}$ lalu gabungkan pangkatnya terlebih dahulu"),
+                        format!("{payload}|{exact_display}"),
+                        summary_latex.clone(),
+                    )
+                    .with_sub_steps(exp_subs),
+                    LinearStep::new(
+                        LinearStepKind::Conclude,
+                        "Hasil akhir penyederhanaan pangkat",
+                        summary_latex.clone(),
+                        summary_latex,
+                    ),
                 ],
             })
         }
@@ -1773,6 +1875,62 @@ pub fn generate_steps_by_method(
             let val = parse_expr(&combined_expr_str)?.eval(env)?;
             let summary_latex = val.to_latex();
             let exact_display = val.to_string();
+            let log_subs = match &pat {
+                LogLawPattern::Combine { func, op, a, b } => {
+                    let f_tex = format!(r"\{func}");
+                    if matches!(op, BinaryOp::Add) {
+                        let eq = format!(r"{f_tex}({a}) + {f_tex}({b}) = {f_tex}\left({a} \cdot {b}\right)");
+                        let ev = format!(r"{f_tex}\left({a} \cdot {b}\right) = {summary_latex}");
+                        vec![
+                            LinearStep::new(
+                                LinearStepKind::CombineLikeTerms,
+                                "Jumlah logaritma sebasis digabung menjadi perkalian argumen",
+                                eq.clone(),
+                                eq,
+                            ),
+                            LinearStep::new(
+                                LinearStepKind::Conclude,
+                                "Hitung nilai logaritma gabungannya",
+                                ev.clone(),
+                                ev,
+                            ),
+                        ]
+                    } else {
+                        let eq = format!(r"{f_tex}({a}) - {f_tex}({b}) = {f_tex}\left(\frac{{{a}}}{{{b}}}\right)");
+                        let ev = format!(r"{f_tex}\left(\frac{{{a}}}{{{b}}}\right) = {summary_latex}");
+                        vec![
+                            LinearStep::new(
+                                LinearStepKind::CombineLikeTerms,
+                                "Selisih logaritma sebasis digabung menjadi pembagian argumen",
+                                eq.clone(),
+                                eq,
+                            ),
+                            LinearStep::new(
+                                LinearStepKind::Conclude,
+                                "Hitung nilai logaritma gabungannya",
+                                ev.clone(),
+                                ev,
+                            ),
+                        ]
+                    }
+                }
+                LogLawPattern::Power {
+                    func,
+                    base_label,
+                    exp,
+                } => {
+                    let f_tex = format!(r"\{func}");
+                    let eq = format!(
+                        r"{f_tex}\left({base_label}^{{{exp}}}\right) = {exp} \cdot {f_tex}({base_label}) = {summary_latex}"
+                    );
+                    vec![LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        "Turunkan pangkat argumen ke depan sebagai pengali",
+                        eq.clone(),
+                        eq,
+                    )]
+                }
+            };
             let payload = match pat {
                 LogLawPattern::Combine { func, op, a, b } => {
                     let sym = if matches!(op, BinaryOp::Add) { "+" } else { "-" };
@@ -1788,21 +1946,19 @@ pub fn generate_steps_by_method(
                 method_title: "Sifat Logaritma".into(),
                 summary_latex: summary_latex.clone(),
                 steps: vec![
-                    LinearStep {
-                        kind: LinearStepKind::Initial,
-                        description: "Gabungkan logaritma memakai sifat dasar sebelum dihitung"
-                            .into(),
-                        left_latex: payload,
-                        right_latex: summary_latex.clone(),
-                        sub_steps: Vec::new(),
-                    },
-                    LinearStep {
-                        kind: LinearStepKind::Conclude,
-                        description: "Hasil akhir penyederhanaan logaritma".into(),
-                        left_latex: summary_latex.clone(),
-                        right_latex: summary_latex,
-                        sub_steps: Vec::new(),
-                    },
+                    LinearStep::new(
+                        LinearStepKind::Initial,
+                        "Gabungkan logaritma memakai sifat dasar sebelum dihitung",
+                        payload,
+                        summary_latex.clone(),
+                    )
+                    .with_sub_steps(log_subs),
+                    LinearStep::new(
+                        LinearStepKind::Conclude,
+                        "Hasil akhir penyederhanaan logaritma",
+                        summary_latex.clone(),
+                        summary_latex,
+                    ),
                 ],
             })
         }
@@ -5779,5 +5935,61 @@ mod tests {
                 .iter()
                 .all(|st| st.sub_steps.len() <= 8 && st.sub_steps.iter().all(|sub| sub.sub_steps.is_empty()))
         );
+    }
+
+    #[test]
+    fn wave5_sqrt_exp_and_log_laws_preserve_payloads_and_attach_sub_steps() {
+        let env = BTreeMap::new();
+
+        // 1. sqrt(72) = sqrt(36 * 2) = 6*sqrt(2), payload `sqrt(72)` stays intact
+        let MethodStepsOutput::StepsList {
+            summary_latex: s72,
+            steps: st72,
+            ..
+        } = generate_steps_by_method("sqrt(72)", "sqrt_simplify", &env).unwrap()
+        else {
+            panic!("expected StepsList for sqrt(72)");
+        };
+        assert_eq!(st72[0].left_latex, "sqrt(72)");
+        assert!(s72.contains("6") && s72.contains(r"\sqrt{2}"));
+        assert_eq!(st72[0].sub_steps.len(), 2);
+        assert!(st72[0].sub_steps[0].left_latex.contains(r"\sqrt{36 \cdot 2}"));
+
+        // Square-free sqrt(10) has empty sub_steps (no jump)
+        let MethodStepsOutput::StepsList { steps: st10, .. } =
+            generate_steps_by_method("sqrt(10)", "sqrt_simplify", &env).unwrap()
+        else {
+            panic!("expected StepsList for sqrt(10)");
+        };
+        assert!(st10[0].sub_steps.is_empty());
+
+        // 2. exp_laws: 2^2 * 2^3 -> chain payload stays intact + sub_steps
+        let MethodStepsOutput::StepsList { steps: exp_st, .. } =
+            generate_steps_by_method("2^2 * 2^3", "exp_laws", &env).unwrap()
+        else {
+            panic!("expected StepsList for exp_laws");
+        };
+        assert!(exp_st[0].left_latex.starts_with("chain|2|"));
+        assert!(!exp_st[0].sub_steps.is_empty());
+
+        // 3. log_laws: log(4) + log(25) -> combine payload stays intact + sub_steps
+        let MethodStepsOutput::StepsList { steps: log_st, .. } =
+            generate_steps_by_method("log(4) + log(25)", "log_laws", &env).unwrap()
+        else {
+            panic!("expected StepsList for log_laws");
+        };
+        assert!(log_st[0].left_latex.starts_with("combine|log|+|4|25|"));
+        assert_eq!(log_st[0].sub_steps.len(), 2);
+
+        for all in [st72, st10, exp_st, log_st] {
+            for st in &all {
+                assert_eq!(st.description.matches('$').count() % 2, 0);
+                assert!(st.sub_steps.len() <= 8);
+                for sub in &st.sub_steps {
+                    assert!(sub.sub_steps.is_empty());
+                    assert_eq!(sub.description.matches('$').count() % 2, 0);
+                }
+            }
+        }
     }
 }

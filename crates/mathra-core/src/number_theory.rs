@@ -345,28 +345,30 @@ pub fn generate_egcd_steps(a: i128, b: i128) -> Result<MethodStepsOutput, MathEr
         ));
     }
     let (g, x, y) = extended_gcd_i128(a, b);
-    let mut steps = vec![LinearStep {
-        kind: LinearStepKind::Initial,
-        description: format!("Cari FPB({a}, {b}) dan koefisien Bézout ax + by = FPB"),
-        left_latex: format!(r"\gcd({a}, {b})"),
-        right_latex: format!(r"\gcd({a}, {b})"),
-        sub_steps: Vec::new(),
-    }];
+    let mut steps = vec![LinearStep::new(
+        LinearStepKind::Initial,
+        format!("Cari $\\operatorname{{FPB}}({a}, {b})$ dan koefisien Bézout ${a}x + {b}y = \\operatorname{{FPB}}$"),
+        format!(r"\gcd({a}, {b})"),
+        format!(r"\gcd({a}, {b})"),
+    )];
 
     let mut r0 = a.abs();
     let mut r1 = b.abs();
     let mut rungs = Vec::new();
+    let mut nonzero_chain: Vec<(i128, i128, i128, i128)> = Vec::new();
     while r1 != 0 {
         let q = r0 / r1;
         let rem = r0 % r1;
         let step_idx = steps.len();
-        steps.push(LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Pembagian Euclid: {r0} = {q}·{r1} + {rem}"),
-            left_latex: r0.to_string(),
-            right_latex: format!(r"{q} \cdot {r1} + {rem}"),
-            sub_steps: Vec::new(),
-        });
+        steps.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Pembagian Euclid: ${r0} = {q} \\cdot {r1} + {rem}$"),
+            r0.to_string(),
+            format!(r"{q} \cdot {r1} + {rem}"),
+        ));
+        if rem != 0 {
+            nonzero_chain.push((r0, r1, q, rem));
+        }
         rungs.push(EuclidRung {
             step_idx,
             dividend: r0.to_string(),
@@ -379,15 +381,72 @@ pub fn generate_egcd_steps(a: i128, b: i128) -> Result<MethodStepsOutput, MathEr
         r1 = rem;
     }
 
+    // Build 1-level flat Bézout back-substitution sub_steps (capped at <= 8 rows)
+    let mut bezout_subs: Vec<LinearStep> = Vec::new();
+    if let Some(&(last_r0, last_r1, last_q, last_rem)) = nonzero_chain.last() {
+        let mut high = last_r0;
+        let mut low = last_r1;
+        let mut c_high: i128 = 1;
+        let mut c_low: i128 = -last_q;
+        let first_eq = format!(r"{last_rem} = ({c_high})({high}) + ({c_low})({low})");
+        bezout_subs.push(LinearStep::new(
+            LinearStepKind::Initial,
+            format!("Mulai dari sisa terakhir tak nol (${last_rem}$)"),
+            first_eq.clone(),
+            first_eq,
+        ));
+        for &(prev_r0, prev_r1, prev_q, prev_rem) in nonzero_chain.iter().rev().skip(1) {
+            let new_c_high = c_low;
+            let new_c_low = c_high - c_low * prev_q;
+            high = prev_r0;
+            low = prev_r1;
+            c_high = new_c_high;
+            c_low = new_c_low;
+            let eq = format!(r"{g} = ({c_high})({high}) + ({c_low})({low})");
+            bezout_subs.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Ganti ${prev_rem} = {prev_r0} - {prev_q} \\cdot {prev_r1}$ lalu gabungkan"),
+                eq.clone(),
+                eq,
+            ));
+        }
+        if a < 0 || b < 0 {
+            let sign_eq = format!(r"{g} = ({a})({x}) + ({b})({y})");
+            bezout_subs.push(LinearStep::new(
+                LinearStepKind::Conclude,
+                "Sesuaikan tanda koefisien terhadap bilangan awal",
+                sign_eq.clone(),
+                sign_eq,
+            ));
+        }
+        // Keep strictly <= 8 rows while always preserving the start and final identity
+        if bezout_subs.len() > 8 {
+            let mut trimmed = Vec::with_capacity(8);
+            trimmed.extend(bezout_subs.iter().take(3).cloned());
+            trimmed.extend(bezout_subs.iter().skip(bezout_subs.len() - 5).cloned());
+            bezout_subs = trimmed;
+        }
+    } else {
+        let direct_eq = format!(r"({a})({x}) + ({b})({y}) = {g}");
+        bezout_subs.push(LinearStep::new(
+            LinearStepKind::Conclude,
+            "Karena sisa pertama langsung nol, identitas Bézout langsung diperoleh",
+            direct_eq.clone(),
+            direct_eq,
+        ));
+    }
+
     let summary = format!(r"\gcd = {g},\ ({a})({x}) + ({b})({y}) = {g}");
     let conclude_step = steps.len();
-    steps.push(LinearStep {
-        kind: LinearStepKind::Conclude,
-        description: "Identitas Bézout hasil substitusi balik Euclid".into(),
-        left_latex: summary.clone(),
-        right_latex: summary.clone(),
-        sub_steps: Vec::new(),
-    });
+    steps.push(
+        LinearStep::new(
+            LinearStepKind::Conclude,
+            "Identitas Bézout hasil substitusi balik Euclid",
+            summary.clone(),
+            summary.clone(),
+        )
+        .with_sub_steps(bezout_subs),
+    );
 
     Ok(MethodStepsOutput::AlgebraVisual {
         method_title: "Algoritma Euclid Diperluas (Bézout)".into(),
@@ -453,5 +512,33 @@ mod tests {
         assert_eq!(exact_factorial(10).unwrap(), ExactValue::from_int(3_628_800));
         assert_eq!(exact_ncr(10, 3).unwrap(), ExactValue::from_int(120));
         assert_eq!(exact_npr(10, 3).unwrap(), ExactValue::from_int(720));
+    }
+
+    #[test]
+    fn wave5_egcd_attaches_bezout_back_substitution_sub_steps() {
+        let out = generate_egcd_steps(240, 46).unwrap();
+        let MethodStepsOutput::AlgebraVisual { steps, .. } = out else {
+            panic!("expected AlgebraVisual for egcd");
+        };
+        for st in &steps {
+            assert_eq!(st.description.matches('$').count() % 2, 0);
+            assert!(st.sub_steps.len() <= 8);
+            for sub in &st.sub_steps {
+                assert!(sub.sub_steps.is_empty());
+                assert_eq!(sub.description.matches('$').count() % 2, 0);
+            }
+        }
+        let last = steps.last().unwrap();
+        assert_eq!(last.sub_steps.len(), 4, "240,46 has 4 non-zero remainder back-sub rows: {:?}", last.sub_steps);
+        assert!(
+            last.sub_steps[0].left_latex.contains("2 = (1)(6) + (-1)(4)"),
+            "first back-sub row must start from last non-zero remainder: {:?}",
+            last.sub_steps[0]
+        );
+        assert!(
+            last.sub_steps[3].left_latex.contains("2 = (-9)(240) + (47)(46)"),
+            "final back-sub row must recover exact Bezout coefficients: {:?}",
+            last.sub_steps[3]
+        );
     }
 }
