@@ -4,6 +4,8 @@
  * Uses crisp monochrome inline SVG icons (zero emojis).
  */
 
+import { renderInlineMathText, renderKatexHtml, renderStepMathHtml } from "./ui/domUtils";
+
 export const ICON_HELP_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.4 9.2a2.8 2.8 0 0 1 5.3 1c0 1.8-2.7 2.2-2.7 3.8"/><circle cx="12" cy="17.2" r="0.8" fill="currentColor" stroke="none"/></svg>`;
 
 export const ICON_BRANCH_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v2a3.5 3.5 0 0 0 3.5 3.5h5A3.5 3.5 0 0 0 18 10.5v-2"/><path d="M12 14v1.5"/></svg>`;
@@ -1647,18 +1649,37 @@ export function computeFractionOp(
   const finalDen = rawNum === 0 ? 1 : Math.round(rawDen / gcdReduce);
   const finalDisplay = fmtFrac(finalNum, finalDen);
   const mixedDisplay = fmtMixed(finalNum, finalDen);
-  const opSym = op === "add" ? "+" : op === "sub" ? "−" : op === "mul" ? "×" : "÷";
+  const opTex = op === "add" ? "+" : op === "sub" ? "-" : op === "mul" ? "\\times" : "\\div";
+  const fmtFracTex = (n: number, d: number): string => {
+    if (d === 1) return String(n);
+    return n < 0 ? `-\\frac{${Math.abs(n)}}{${d}}` : `\\frac{${n}}{${d}}`;
+  };
+  const fmtMixedTex = (n: number, d: number): string | null => {
+    if (d <= 1 || Math.abs(n) <= d) return null;
+    const whole = Math.floor(Math.abs(n) / d);
+    const rem = Math.abs(n) % d;
+    if (rem === 0) return null;
+    return `${n < 0 ? "-" : ""}${whole}\\frac{${rem}}{${d}}`;
+  };
+
+  const f1Tex = fmtFracTex(n1, d1);
+  const f2Tex = fmtFracTex(n2, d2);
+  const s1Tex = fmtFracTex(scaledN1, lcmDen);
+  const s2Tex = fmtFracTex(scaledN2, lcmDen);
+  const rawTex = fmtFracTex(rawNum, rawDen);
+  const finalTex = fmtFracTex(finalNum, finalDen);
+  const mixedTex = fmtMixedTex(finalNum, finalDen);
 
   const steps: FractionStep[] = [];
   if (op === "add" || op === "sub") {
     steps.push({
       kind: "init",
-      caption: `Pecahan awal: ${fmtFrac(n1, d1)} ${opSym} ${fmtFrac(n2, d2)} (${d1} potongan dan ${d2} potongan).`,
+      caption: `Mulai dari pecahan awal $${f1Tex} ${opTex} ${f2Tex}$ ($${d1}$ potongan dan $${d2}$ potongan).`,
     });
     if (d1 !== d2) {
       steps.push({
         kind: "lcm",
-        caption: `Samakan penyebut dengan KPK(${d1}, ${d2}) = ${lcmDen}: ${fmtFrac(n1, d1)} = ${scaledN1}/${lcmDen} dan ${fmtFrac(n2, d2)} = ${scaledN2}/${lcmDen}.`,
+        caption: `Samakan penyebut dengan $\\operatorname{KPK}(${d1}, ${d2}) = ${lcmDen}$, sehingga $${f1Tex} = ${s1Tex}$ dan $${f2Tex} = ${s2Tex}$.`,
         pill: `KPK ${lcmDen}`,
       });
     }
@@ -1666,37 +1687,37 @@ export function computeFractionOp(
       kind: "combine",
       caption:
         op === "add"
-          ? `Penyebut sama (${lcmDen}), jumlahkan pembilang: ${scaledN1} + ${scaledN2} = ${rawNum} → ${rawNum}/${rawDen}.`
-          : `Penyebut sama (${lcmDen}), kurangkan pembilang: ${scaledN1} − ${scaledN2} = ${rawNum} → ${rawNum}/${rawDen}.`,
+          ? `Penyebut sudah sama ($${lcmDen}$), jumlahkan pembilang: $${scaledN1} + ${scaledN2} = ${rawNum} \\implies ${rawTex}$.`
+          : `Penyebut sudah sama ($${lcmDen}$), kurangkan pembilang: $${scaledN1} - ${scaledN2} = ${rawNum} \\implies ${rawTex}$.`,
     });
     if (gcdReduce > 1 && rawNum !== 0) {
       steps.push({
         kind: "reduce",
-        caption: `Sederhanakan dengan FPB(${Math.abs(rawNum)}, ${rawDen}) = ${gcdReduce}: ${rawNum}/${rawDen} = ${finalDisplay}${mixedDisplay ? ` (= ${mixedDisplay})` : ""}.`,
+        caption: `Sederhanakan dengan $\\operatorname{FPB}(${Math.abs(rawNum)}, ${rawDen}) = ${gcdReduce}$: $${rawTex} = ${finalTex}${mixedTex ? ` = ${mixedTex}` : ""}$.`,
         pill: `÷${gcdReduce}`,
       });
     } else if (rawNum === 0 && rawDen > 1) {
       steps.push({
         kind: "reduce",
-        caption: `Pembilang 0, sehingga 0/${rawDen} = 0.`,
+        caption: `Pembilangnya $0$, sehingga $\\frac{0}{${rawDen}} = 0$.`,
       });
     }
   } else if (op === "mul") {
     steps.push({
       kind: "init",
-      caption: `Siapkan perkalian pecahan: ${fmtFrac(n1, d1)} × ${fmtFrac(n2, d2)}.`,
+      caption: `Siapkan perkalian pecahan $${f1Tex} \\times ${f2Tex}$.`,
     });
     const useGrid = n1 > 0 && n2 > 0 && n1 <= d1 && n2 <= d2 && d1 <= 12 && d2 <= 12;
     steps.push({
       kind: "grid",
       caption: useGrid
-        ? `Grid luas ${d1} × ${d2} = ${rawDen} petak: irisan ${n1} baris dan ${n2} kolom menghasilkan ${rawNum} petak hijau → ${rawNum}/${rawDen}.`
-        : `Kalikan lurus pembilang × pembilang dan penyebut × penyebut: (${n1} × ${n2}) / (${d1} × ${d2}) = ${rawNum}/${rawDen}.`,
+        ? `Grid luas $${d1} \\times ${d2} = ${rawDen}$ petak: irisan $${n1}$ baris dan $${n2}$ kolom memberi $${rawNum}$ petak hijau $\\implies ${rawTex}$.`
+        : `Kalikan pembilang dengan pembilang dan penyebut dengan penyebut: $\\frac{${n1} \\times ${n2}}{${d1} \\times ${d2}} = ${rawTex}$.`,
     });
     if (gcdReduce > 1 && rawNum !== 0) {
       steps.push({
         kind: "reduce",
-        caption: `Sederhanakan dengan FPB(${Math.abs(rawNum)}, ${rawDen}) = ${gcdReduce}: ${rawNum}/${rawDen} = ${finalDisplay}${mixedDisplay ? ` (= ${mixedDisplay})` : ""}.`,
+        caption: `Sederhanakan dengan $\\operatorname{FPB}(${Math.abs(rawNum)}, ${rawDen}) = ${gcdReduce}$: $${rawTex} = ${finalTex}${mixedTex ? ` = ${mixedTex}` : ""}$.`,
         pill: `÷${gcdReduce}`,
       });
     }
@@ -1704,23 +1725,24 @@ export function computeFractionOp(
     // div
     const flipNum = n2 < 0 ? -d2 : d2;
     const flipDen = Math.abs(n2);
+    const flipTex = fmtFracTex(flipNum, flipDen);
     steps.push({
       kind: "init",
-      caption: `Soal pembagian pecahan: ${fmtFrac(n1, d1)} ÷ ${fmtFrac(n2, d2)}.`,
+      caption: `Soal pembagian pecahan $${f1Tex} \\div ${f2Tex}$.`,
     });
     steps.push({
       kind: "flip",
-      caption: `Balik pecahan pembagi (${fmtFrac(n2, d2)} → ${fmtFrac(flipNum, flipDen)}) lalu ubah ÷ menjadi ×.`,
+      caption: `Balik pecahan pembagi ($${f2Tex} \\to ${flipTex}$) lalu ubah $\\div$ menjadi $\\times$.`,
       pill: "balik ×",
     });
     steps.push({
       kind: "combine",
-      caption: `Kalikan lurus: (${n1} × ${flipNum}) / (${d1} × ${flipDen}) = ${rawNum}/${rawDen}${mixedDisplay && gcdReduce === 1 ? ` (= ${mixedDisplay})` : ""}.`,
+      caption: `Kalikan lurus: $\\frac{${n1} \\times ${flipNum}}{${d1} \\times ${flipDen}} = ${rawTex}${mixedTex && gcdReduce === 1 ? ` = ${mixedTex}` : ""}$.`,
     });
     if (gcdReduce > 1 && rawNum !== 0) {
       steps.push({
         kind: "reduce",
-        caption: `Sederhanakan dengan FPB(${Math.abs(rawNum)}, ${rawDen}) = ${gcdReduce}: ${rawNum}/${rawDen} = ${finalDisplay}${mixedDisplay ? ` (= ${mixedDisplay})` : ""}.`,
+        caption: `Sederhanakan dengan $\\operatorname{FPB}(${Math.abs(rawNum)}, ${rawDen}) = ${gcdReduce}$: $${rawTex} = ${finalTex}${mixedTex ? ` = ${mixedTex}` : ""}$.`,
         pill: `÷${gcdReduce}`,
       });
     }
@@ -1862,92 +1884,132 @@ export function renderFractionSpotlightHtml(
     return idx >= 0 && idx <= clamped;
   };
 
-  let svg = "";
+  const fmtFracTex = (n: number, d: number): string => {
+    if (d === 1) return String(n);
+    return n < 0 ? `-\\frac{${Math.abs(n)}}{${d}}` : `\\frac{${n}}{${d}}`;
+  };
+  const fmtMixedTex = (n: number, d: number): string | null => {
+    if (d <= 1 || Math.abs(n) <= d) return null;
+    const whole = Math.floor(Math.abs(n) / d);
+    const rem = Math.abs(n) % d;
+    if (rem === 0) return null;
+    return `${n < 0 ? "-" : ""}${whole}\\frac{${rem}}{${d}}`;
+  };
+
+  let visualStage = "";
 
   if (op === "add" || op === "sub") {
     const showLcm = hasStep("lcm");
     const showCombine = hasStep("combine");
     const showReduce = hasStep("reduce");
 
-    const r0Lbl = showLcm && res.mul1 > 1 ? `${res.scaledN1}/${res.lcmDen}` : fmtFrac(res.n1, res.d1);
-    const r1Lbl = showLcm && res.mul2 > 1 ? `${res.scaledN2}/${res.lcmDen}` : fmtFrac(res.n2, res.d2);
-    const rawLbl = `${res.rawNum}/${res.rawDen}`;
-    const maxLblLen = Math.max(r0Lbl.length, r1Lbl.length, rawLbl.length, res.finalDisplay.length);
-    const maxRightLen = Math.max(
-      String(res.mul1).length + 1,
-      String(res.mul2).length + 1,
-      String(res.gcdReduce).length + 1,
-    );
+    const renderBarWidget = (
+      num: number,
+      den: number,
+      fillRgba: string,
+      strokeHex: string,
+      dim: boolean,
+      opts?: {
+        splitSub?: number;
+        secondFillCount?: number;
+        secondFillRgba?: string;
+        crossedCount?: number;
+      },
+    ): string => {
+      if (num > den && den > 0) {
+        const whole = Math.floor(num / den);
+        const rem = num % den;
+        if (rem > 0) {
+          const remW = 140;
+          const remH = 28;
+          const remFw = Math.max(6, Math.round(remW * Math.min(1, rem / den)));
+          const remSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${remW}" height="${remH}" viewBox="0 0 ${remW} ${remH}" class="math-svg frac-rem-svg" preserveAspectRatio="none"><rect x="0" y="0" width="${remFw}" height="${remH}" fill="${fillRgba}"/></svg>`;
+          return `
+            <div class="frac-improper-bar${dim ? " is-dim" : ""}" style="--frac-stroke:${strokeHex};--frac-fill:${fillRgba}">
+              <span class="frac-whole-pill">${whole} utuh</span>
+              <span class="frac-whole-plus">+</span>
+              <div class="frac-rem-bar">
+                ${remSvg}
+                <span class="frac-rem-katex">${renderKatexHtml(`\\tfrac{${rem}}{${den}}`)}</span>
+              </div>
+            </div>`;
+        }
+      }
+      const barW = 240;
+      const barH = 28;
+      return `<svg xmlns="http://www.w3.org/2000/svg" width="${barW}" height="${barH}" viewBox="0 0 ${barW} ${barH}" class="math-svg frac-bar-svg">${drawFracBarSvg(0, 0, barW, barH, num, den, fillRgba, strokeHex, dim, opts)}</svg>`;
+    };
 
-    const opX = 16;
-    const labelX = Math.max(76, 36 + Math.round(maxLblLen * 8.6));
-    const barX = labelX + 12;
-    const barW = 246;
-    const barH = 28;
-    const rightPad = Math.max(46, 16 + maxRightLen * 8);
-    const rowsCount = 2 + (showCombine ? 1 : 0) + (showReduce ? 1 : 0);
-    const H = 26 + rowsCount * 44 + 12;
-    const W = barX + barW + rightPad;
-    svg += `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="math-svg frac-spotlight-svg">`;
-
-    // Row 0: First fraction bar (orig or split to LCM)
     const r0Dim = !showAll && (curKind === "combine" || curKind === "reduce");
     const r0Den = showLcm ? res.lcmDen : res.d1;
     const r0Num = showLcm ? res.scaledN1 : res.n1;
-    svg += `<text x="${labelX}" y="40" text-anchor="end" font-size="13" font-weight="700" font-family="var(--font-mono)" fill="var(--vector-cyan)" class="${r0Dim ? "svg-dimmed" : ""}">${escHtml(r0Lbl)}</text>`;
-    svg += drawFracBarSvg(barX, 20, barW, barH, r0Num, r0Den, "rgba(29,168,235,0.3)", "#0284c7", r0Dim, {
-      splitSub: showLcm && res.mul1 > 1 ? res.mul1 : 1,
-    });
-    if (showLcm && res.mul1 > 1) {
-      svg += `<text x="${barX + barW + 8}" y="39" font-size="11" font-weight="700" font-family="var(--font-mono)" fill="#f59e0b" class="${r0Dim ? "svg-dimmed" : ""}">×${res.mul1}</text>`;
-    }
+    const r0Tex = fmtFracTex(r0Num, r0Den);
 
-    // Row 1: Second fraction bar
     const r1Dim = !showAll && (curKind === "combine" || curKind === "reduce");
     const r1Den = showLcm ? res.lcmDen : res.d2;
     const r1Num = showLcm ? res.scaledN2 : res.n2;
-    svg += `<text x="${opX}" y="84" text-anchor="middle" font-size="16" font-weight="700" class="svg-op ${r1Dim ? "svg-dimmed" : ""}">${op === "add" ? "+" : "−"}</text>`;
-    svg += `<text x="${labelX}" y="84" text-anchor="end" font-size="13" font-weight="700" font-family="var(--font-mono)" fill="#f59e0b" class="${r1Dim ? "svg-dimmed" : ""}">${escHtml(r1Lbl)}</text>`;
-    svg += drawFracBarSvg(barX, 64, barW, barH, r1Num, r1Den, "rgba(245,158,11,0.3)", "#d97706", r1Dim, {
-      splitSub: showLcm && res.mul2 > 1 ? res.mul2 : 1,
-    });
-    if (showLcm && res.mul2 > 1) {
-      svg += `<text x="${barX + barW + 8}" y="83" font-size="11" font-weight="700" font-family="var(--font-mono)" fill="#f59e0b" class="${r1Dim ? "svg-dimmed" : ""}">×${res.mul2}</text>`;
-    }
+    const r1Tex = fmtFracTex(r1Num, r1Den);
 
-    let nextY = 108;
+    const rows: string[] = [];
+    rows.push(`
+      <div class="frac-katex-row${r0Dim ? " is-dim" : ""}">
+        <span class="frac-row-op"></span>
+        <span class="frac-row-lbl is-primary">${renderKatexHtml(r0Tex)}</span>
+        <div class="frac-row-bar">${renderBarWidget(r0Num, r0Den, "rgba(29,168,235,0.3)", "#0284c7", r0Dim, {
+          splitSub: showLcm && res.mul1 > 1 ? res.mul1 : 1,
+        })}</div>
+        <span class="frac-row-tag">${showLcm && res.mul1 > 1 ? `×${res.mul1}` : ""}</span>
+      </div>`);
+
+    rows.push(`
+      <div class="frac-katex-row${r1Dim ? " is-dim" : ""}">
+        <span class="frac-row-op">${op === "add" ? "+" : "−"}</span>
+        <span class="frac-row-lbl is-amber">${renderKatexHtml(r1Tex)}</span>
+        <div class="frac-row-bar">${renderBarWidget(r1Num, r1Den, "rgba(245,158,11,0.3)", "#d97706", r1Dim, {
+          splitSub: showLcm && res.mul2 > 1 ? res.mul2 : 1,
+        })}</div>
+        <span class="frac-row-tag">${showLcm && res.mul2 > 1 ? `×${res.mul2}` : ""}</span>
+      </div>`);
+
     if (showCombine) {
       const cDim = !showAll && curKind === "reduce";
-      svg += `<line x1="12" y1="${nextY - 8}" x2="${W - 12}" y2="${nextY - 8}" class="svg-rule ${cDim ? "svg-dimmed" : ""}"/>`;
       const combColor = showReduce ? "#0284c7" : "#10b981";
       const combFill = showReduce ? "rgba(29,168,235,0.28)" : "rgba(16,185,129,0.28)";
-      svg += `<text x="${labelX}" y="${nextY + 20}" text-anchor="end" font-size="13" font-weight="700" font-family="var(--font-mono)" fill="${combColor}" class="${cDim ? "svg-dimmed" : ""}">${escHtml(rawLbl)}</text>`;
-      if (op === "add" && res.scaledN1 >= 0 && res.scaledN2 >= 0 && res.rawNum <= res.rawDen) {
-        svg += drawFracBarSvg(barX, nextY, barW, barH, res.rawNum, res.rawDen, "rgba(29,168,235,0.32)", combColor, cDim, {
-          secondFillCount: res.scaledN2,
-          secondFillRgba: "rgba(245,158,11,0.36)",
-        });
-      } else if (op === "sub" && res.rawNum >= 0 && res.scaledN1 <= res.rawDen && res.scaledN2 >= 0) {
-        svg += drawFracBarSvg(barX, nextY, barW, barH, res.rawNum, res.rawDen, combFill, combColor, cDim, {
-          crossedCount: res.scaledN2,
-        });
-      } else {
-        svg += drawFracBarSvg(barX, nextY, barW, barH, res.rawNum, res.rawDen, combFill, combColor, cDim);
-      }
-      nextY += 44;
+      const combBar =
+        op === "add" && res.scaledN1 >= 0 && res.scaledN2 >= 0 && res.rawNum <= res.rawDen
+          ? renderBarWidget(res.rawNum, res.rawDen, "rgba(29,168,235,0.32)", combColor, cDim, {
+              secondFillCount: res.scaledN2,
+              secondFillRgba: "rgba(245,158,11,0.36)",
+            })
+          : op === "sub" && res.rawNum >= 0 && res.scaledN1 <= res.rawDen && res.scaledN2 >= 0
+            ? renderBarWidget(res.rawNum, res.rawDen, combFill, combColor, cDim, {
+                crossedCount: res.scaledN2,
+              })
+            : renderBarWidget(res.rawNum, res.rawDen, combFill, combColor, cDim);
+
+      rows.push(`<div class="frac-katex-rule${cDim ? " is-dim" : ""}"></div>`);
+      rows.push(`
+        <div class="frac-katex-row${cDim ? " is-dim" : ""}">
+          <span class="frac-row-op">=</span>
+          <span class="frac-row-lbl ${showReduce ? "is-primary" : "is-final"}">${renderKatexHtml(fmtFracTex(res.rawNum, res.rawDen))}</span>
+          <div class="frac-row-bar">${combBar}</div>
+          <span class="frac-row-tag"></span>
+        </div>`);
     }
 
     if (showReduce) {
-      svg += `<text x="${opX}" y="${nextY + 19}" text-anchor="middle" font-size="14" font-weight="700" fill="#10b981">=</text>`;
-      svg += `<text x="${labelX}" y="${nextY + 20}" text-anchor="end" font-size="13.5" font-weight="700" font-family="var(--font-mono)" fill="#10b981">${escHtml(res.finalDisplay)}</text>`;
-      svg += drawFracBarSvg(barX, nextY, barW, barH, res.finalNum, res.finalDen, "rgba(16,185,129,0.3)", "#10b981", false);
-      if (res.gcdReduce > 1 && res.rawNum !== 0) {
-        svg += `<text x="${barX + barW + 8}" y="${nextY + 19}" font-size="11" font-weight="700" font-family="var(--font-mono)" fill="#10b981">÷${res.gcdReduce}</text>`;
-      }
+      rows.push(`
+        <div class="frac-katex-row">
+          <span class="frac-row-op is-final">=</span>
+          <span class="frac-row-lbl is-final">${renderKatexHtml(fmtFracTex(res.finalNum, res.finalDen))}</span>
+          <div class="frac-row-bar">${renderBarWidget(res.finalNum, res.finalDen, "rgba(16,185,129,0.3)", "#10b981", false)}</div>
+          <span class="frac-row-tag is-final">${res.gcdReduce > 1 && res.rawNum !== 0 ? `÷${res.gcdReduce}` : ""}</span>
+        </div>`);
     }
 
-    svg += `</svg>`;
+    visualStage = `<div class="frac-katex-stage">${rows.join("")}</div>`;
   } else if (op === "mul") {
+    let svg = "";
     const useGrid =
       res.n1 > 0 && res.n2 > 0 && res.n1 <= res.d1 && res.n2 <= res.d2 && res.d1 <= 12 && res.d2 <= 12;
     const showGrid = hasStep("grid");
@@ -2027,7 +2089,9 @@ export function renderFractionSpotlightHtml(
     }
 
     svg += `</svg>`;
+    visualStage = svg;
   } else {
+    let svg = "";
     // div: Flip & Multiply visual stage!
     const showFlip = hasStep("flip");
     const showCombine = hasStep("combine");
@@ -2082,29 +2146,45 @@ export function renderFractionSpotlightHtml(
     }
 
     svg += `</svg>`;
+    visualStage = svg;
   }
 
   const isFinished = showAll || clamped === res.steps.length - 1;
+  const opLatex = op === "add" ? "+" : op === "sub" ? "-" : op === "mul" ? "\\times" : "\\div";
+  const mixedTex = fmtMixedTex(res.finalNum, res.finalDen);
+  const resultLatex = `${fmtFracTex(res.n1, res.d1)} ${opLatex} ${fmtFracTex(res.n2, res.d2)} = ${fmtFracTex(res.finalNum, res.finalDen)}${mixedTex ? ` = ${mixedTex}` : ""}`;
   const resultPill = isFinished
-    ? `<div class="prime-tree-result">${escHtml(fmtFrac(res.n1, res.d1))} ${op === "add" ? "+" : op === "sub" ? "−" : op === "mul" ? "×" : "÷"} ${escHtml(fmtFrac(res.n2, res.d2))} = <strong>${escHtml(res.finalDisplay)}</strong>${res.mixedDisplay ? ` (= ${escHtml(res.mixedDisplay)})` : ""}</div>`
+    ? `<div class="prime-tree-result frac-katex-result">${renderStepMathHtml(resultLatex)}</div>`
     : "";
 
   const detailList = showAll
-    ? `<div class="carry-micro-list">${res.steps
-        .map(
-          (st, i) => `
-          <div class="carry-micro-step">
-            <span class="carry-step-num">${i + 1}</span>
-            <span class="carry-step-txt">${escHtml(st.caption)}</span>
-            ${st.pill ? `<span class="carry-pill">${escHtml(st.pill)}</span>` : ""}
-          </div>`,
-        )
-        .join("")}</div>`
+    ? `<div class="step-sub-wrap frac-detail-wrap" data-step-sub-wrap="1">
+        <button
+          class="step-sub-toggle step-sublist-toggle"
+          type="button"
+          data-sp-sub-toggle="1"
+          data-closed-label="Rincian langkah (${res.steps.length}) ▾"
+          data-open-label="Tutup rincian ▴"
+          aria-expanded="false"
+        >Rincian langkah (${res.steps.length}) ▾</button>
+        <div class="step-sublist is-collapsed" data-step-sublist="1" hidden>
+          <div class="carry-micro-list">${res.steps
+            .map(
+              (st, i) => `
+              <div class="carry-micro-step">
+                <span class="carry-step-num">${i + 1}</span>
+                <span class="carry-step-txt">${renderInlineMathText(st.caption)}</span>
+                ${st.pill ? `<span class="carry-pill">${escHtml(st.pill)}</span>` : ""}
+              </div>`,
+            )
+            .join("")}</div>
+        </div>
+      </div>`
     : "";
 
   return `
     <div class="carry-breakdown-box">
-      <div class="carry-svg-wrap">${svg}</div>
+      <div class="carry-svg-wrap">${visualStage}</div>
       ${resultPill}
       ${detailList}
     </div>

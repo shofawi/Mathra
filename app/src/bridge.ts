@@ -1038,6 +1038,7 @@ export interface LinearStep {
   description: string;
   left_latex: string;
   right_latex: string;
+  sub_steps?: LinearStep[];
 }
 
 export interface LinearEquationTrace {

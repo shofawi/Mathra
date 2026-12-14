@@ -1648,6 +1648,7 @@ math-field::part(virtual-keyboard-toggle) {
 
 /* Floating SVG / Steps Card pinned to World Coordinates */
 .step-float-card {
+  --step-font-scale: 1;
   position: absolute;
   top: 0;
   left: 0;
@@ -1843,8 +1844,11 @@ math-field::part(virtual-keyboard-toggle) {
   position: fixed;
   inset: 0;
   z-index: 115;
-  background: rgba(7, 10, 26, 0.62);
-  backdrop-filter: blur(4px);
+  background: rgba(7, 10, 26, 0.78);
+}
+
+[data-theme="light"] .step-fs-backdrop {
+  background: rgba(15, 23, 42, 0.56);
 }
 
 .step-float-card.is-fullscreen {
@@ -1852,6 +1856,8 @@ math-field::part(virtual-keyboard-toggle) {
   inset: calc(56px + env(safe-area-inset-top, 0px)) 10px calc(10px + env(safe-area-inset-bottom, 0px)) 10px;
   transform: none !important;
   will-change: auto;
+  contain: layout style;
+  transition: none !important;
   width: auto !important;
   min-width: 0 !important;
   max-width: 820px !important;
@@ -1860,7 +1866,7 @@ math-field::part(virtual-keyboard-toggle) {
   padding: 14px 16px;
   border-radius: 14px;
   z-index: 120 !important;
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.42);
   overflow-y: auto;
   touch-action: pan-y;
 }
@@ -1884,21 +1890,65 @@ math-field::part(virtual-keyboard-toggle) {
 }
 
 .step-float-card.is-fullscreen .katex {
-  font-size: 1.18em;
+  font-size: calc(1.25em * var(--step-font-scale, 1));
+}
+
+.step-float-card.is-fullscreen .inline-math .katex,
+.step-float-card.is-fullscreen .step-desc .inline-math .katex,
+.step-float-card.is-fullscreen .step-player-caption .inline-math .katex,
+.step-float-card.is-fullscreen .step-sub-desc .inline-math .katex,
+.step-float-card.is-fullscreen .carry-step-txt .inline-math .katex {
+  font-size: 1.02em;
 }
 
 .step-float-card.is-fullscreen .step-row {
-  padding: 10px 12px;
-  font-size: 14px;
+  padding: 12px 14px;
+  font-size: calc(14.5px * var(--step-font-scale, 1));
 }
 
 .step-float-card.is-fullscreen .step-desc {
-  font-size: 12.5px;
+  font-size: calc(13.5px * var(--step-font-scale, 1));
+  line-height: 1.5;
 }
 
 .step-float-card.is-fullscreen .step-player-caption {
-  font-size: 13px;
+  font-size: calc(13.5px * var(--step-font-scale, 1));
   padding: 8px 10px;
+}
+
+.step-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.step-zoom-group[hidden] {
+  display: none;
+}
+
+.step-zoom-btn,
+.step-zoom-pct {
+  min-height: 24px !important;
+  padding: 2px 7px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  border: none !important;
+  background: transparent !important;
+}
+
+.step-zoom-pct {
+  min-width: 40px;
+  font-family: var(--font-mono) !important;
+  color: var(--ink-muted);
+}
+
+.step-zoom-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
 }
 
 /* Only expand standalone chart/diagram SVGs in fullscreen — NEVER KaTeX stretchy SVGs,
@@ -2654,8 +2704,362 @@ math-field::part(virtual-keyboard-toggle) {
 .step-row > div {
   overflow-x: auto;
   overflow-y: hidden;
-  padding-block: 2px;
+  padding-top: 4px;
+  padding-bottom: 10px;
+  padding-inline-end: 12px;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
+}
+
+.step-math-main {
+  line-height: 1.55;
+  padding-bottom: 10px;
+  padding-inline-end: 12px;
+}
+
+/* Progressive disclosure: tombol "Dari mana?" + kontainer sub-langkah 1 tingkat */
+.step-sub-wrap {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-anchor: none;
+}
+
+.step-sub-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--line-strong);
+  background: color-mix(in srgb, var(--vector-cyan) 8%, transparent);
+  color: var(--vector-cyan);
+  font: 600 11px/1.25 var(--font-sans);
+  cursor: pointer;
+  transition: none;
+}
+
+.step-sub-toggle:hover {
+  border-style: solid;
+  border-color: var(--accent-border);
+  background: color-mix(in srgb, var(--vector-cyan) 15%, transparent);
+}
+
+.is-lite-mode .step-sub-toggle {
+  transition: none;
+}
+
+.step-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 9px;
+  border-left: 2.5px solid var(--vector-cyan);
+  border-radius: 0 7px 7px 0;
+  background: color-mix(in srgb, var(--surface) 72%, var(--paper));
+  min-width: 0;
+  max-width: 100%;
+  overflow-anchor: none;
+  transition: none;
+}
+
+.step-sublist[hidden],
+.step-sublist.is-collapsed {
+  display: none !important;
+}
+
+.step-sub-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line-soft);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.step-sub-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.step-sub-desc {
+  font: 500 11.5px/1.4 var(--font-sans);
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.step-float-card.is-fullscreen .step-sub-desc {
+  font-size: calc(12.5px * var(--step-font-scale, 1));
+}
+
+.step-sub-math {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-top: 3px;
+  padding-bottom: 10px;
+  padding-inline-end: 12px;
+  line-height: 1.5;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.step-sub-math::-webkit-scrollbar {
+  height: 4px;
+  width: 4px;
+}
+
+.step-sub-math::-webkit-scrollbar-button {
+  display: none;
+}
+
+.step-sub-math::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.36);
+  border-radius: 999px;
+}
+
+/* Porogapit borrowed zero digit (e.g. 18 -> 180) */
+.svg-borrowed-zero {
+  fill: var(--amber);
+  font-style: italic;
+}
+
+/* High-contrast Porogapit SVG in dark mode so Bulat & Sisa matches Desimal legibility */
+[data-theme="dark"] .porogapit-svg {
+  --svg-axis: #e2ecff;
+}
+
+[data-theme="dark"] .porogapit-svg .svg-digit {
+  fill: #f8fafc;
+}
+
+[data-theme="dark"] .porogapit-svg .svg-divisor {
+  fill: #e0f2fe;
+}
+
+[data-theme="dark"] .porogapit-svg .svg-quotient {
+  fill: #53d0ff;
+}
+
+[data-theme="dark"] .porogapit-svg .svg-product {
+  fill: #dbeafe;
+}
+
+[data-theme="dark"] .porogapit-svg .svg-note {
+  fill: #cbd5e1;
+}
+
+[data-theme="dark"] .porogapit-svg .svg-rem {
+  fill: #34d399;
+}
+
+[data-theme="dark"] .porogapit-svg .svg-rem-nonzero,
+[data-theme="dark"] .porogapit-svg .svg-rem-note {
+  fill: #fbbf24;
+}
+
+.porogapit-svg .svg-step-done:not(.svg-quot-grp) {
+  opacity: 0.72;
+}
+
+/* Fraction Spotlight KaTeX stage (replaces plain x/x bars & result) */
+.frac-katex-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 4px;
+}
+
+.frac-katex-row {
+  display: grid;
+  grid-template-columns: 18px minmax(44px, auto) minmax(0, 1fr) minmax(24px, auto);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.frac-katex-row.is-dim,
+.frac-katex-rule.is-dim {
+  opacity: 0.68;
+}
+
+.frac-row-op {
+  text-align: center;
+  font: 700 15px/1 var(--font-mono);
+  color: var(--ink-muted);
+}
+
+.frac-row-op.is-final {
+  color: var(--emerald);
+}
+
+.frac-row-lbl {
+  text-align: right;
+  font-size: 14px;
+  line-height: 1.2;
+  color: var(--ink-text);
+  white-space: nowrap;
+}
+
+.frac-row-lbl.is-primary {
+  color: var(--vector-cyan);
+}
+
+.frac-row-lbl.is-amber {
+  color: var(--amber);
+}
+
+.frac-row-lbl.is-final {
+  color: var(--emerald);
+}
+
+.frac-row-bar {
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.frac-bar-svg {
+  width: 100%;
+  height: auto;
+  max-height: 30px;
+  display: block;
+}
+
+.frac-row-tag {
+  font: 700 11px/1 var(--font-mono);
+  color: var(--amber);
+  white-space: nowrap;
+}
+
+.frac-row-tag.is-final {
+  color: var(--emerald);
+}
+
+.frac-katex-rule {
+  height: 1.5px;
+  background: var(--line-strong);
+  margin: 2px 0;
+}
+
+.frac-improper-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+}
+
+.frac-whole-pill {
+  flex: 1 1 50%;
+  min-width: 64px;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1.4px solid var(--frac-stroke, #10b981);
+  background: var(--frac-fill, rgba(16, 185, 129, 0.28));
+  font: 700 12px/1.15 var(--font-mono);
+  color: var(--ink-text);
+  white-space: nowrap;
+}
+
+.frac-whole-plus {
+  display: inline-flex;
+  align-items: center;
+  font: 700 13px/1 var(--font-mono);
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.frac-rem-bar {
+  position: relative;
+  flex: 1 1 50%;
+  min-width: 68px;
+  min-height: 34px;
+  border-radius: 6px;
+  border: 1.4px solid var(--frac-stroke, #10b981);
+  background: var(--surface);
+  padding: 4px 10px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.frac-rem-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.frac-rem-katex {
+  position: relative;
+  z-index: 1;
+  font-size: 13px;
+  line-height: 1.15;
+  padding: 2px 4px;
+  color: var(--ink-text);
+}
+
+.frac-katex-result {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 8px 14px 12px !important;
+  line-height: 1.45;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.frac-katex-result::-webkit-scrollbar {
+  height: 4px;
+}
+
+.frac-katex-result::-webkit-scrollbar-button {
+  display: none;
+}
+
+.frac-detail-wrap {
+  margin-top: 6px;
+}
+
+.step-float-card.is-fullscreen .frac-row-lbl {
+  font-size: calc(15px * var(--step-font-scale, 1));
+}
+
+.step-float-card.is-fullscreen .frac-row-lbl .katex {
+  font-size: 1.05em;
+}
+
+.step-float-card.is-fullscreen .frac-rem-katex {
+  font-size: calc(13px * var(--step-font-scale, 1));
+}
+
+.step-float-card.is-fullscreen .frac-rem-katex .katex {
+  font-size: 1.05em;
+}
+
+.step-float-card.is-fullscreen .frac-rem-bar,
+.step-float-card.is-fullscreen .frac-whole-pill {
+  min-height: 42px;
+}
+
+.step-float-card.is-fullscreen .frac-rem-bar {
+  padding: 6px 12px;
 }
 
 .step-player-root,
@@ -4359,7 +4763,10 @@ math-field::part(virtual-keyboard-toggle) {
 }
 
 .kab-expr-box {
-  padding: 10px 10px;
+  display: flex;
+  justify-content: safe center;
+  align-items: center;
+  padding: 10px 14px 12px;
   border-radius: 8px;
   background: var(--paper);
   border: 1px solid var(--line-soft);
@@ -4368,6 +4775,7 @@ math-field::part(virtual-keyboard-toggle) {
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   font-size: 16px;
 }
@@ -4389,7 +4797,7 @@ math-field::part(virtual-keyboard-toggle) {
 }
 
 .kab-focus-pill {
-  padding: 4px 10px;
+  padding: 5px 12px 10px;
   border-radius: 14px;
   font-size: 13.5px;
   border: 1px solid var(--line);
@@ -4399,6 +4807,7 @@ math-field::part(virtual-keyboard-toggle) {
   overflow-x: auto;
   overflow-y: hidden;
   overflow-wrap: anywhere;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
 
@@ -4437,7 +4846,10 @@ math-field::part(virtual-keyboard-toggle) {
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
-  padding-block: 2px;
+  padding-top: 2px;
+  padding-bottom: 10px;
+  padding-inline-end: 12px;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
 
@@ -5698,11 +6110,20 @@ math-field::part(virtual-keyboard-toggle) {
 }
 
 .fgcd-bar-lbl {
-  width: 44px;
+  min-width: 44px;
+  width: auto;
   flex: 0 0 auto;
-  font: 700 11.5px var(--font-mono);
-  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  font: 700 13px/1.1 var(--font-mono);
+  color: var(--ink-text);
   text-align: right;
+  white-space: nowrap;
+}
+
+.step-float-card.is-fullscreen .fgcd-bar-lbl .katex {
+  font-size: 1.05em;
 }
 
 .fgcd-bar {
@@ -9579,12 +10000,20 @@ html[data-theme="dark"] .save-status.is-ok {
 }
 
 /* Sembunyikan slot luar saat layar penuh, zoom jauh (<55%), atau mode Polos */
-.step-float-card.is-fullscreen > .skin-slot,
+.step-float-card.is-fullscreen > .skin-slot {
+  display: none !important;
+}
+
 body.skin-motion-off .skin-slot,
 body.skin-motion-off .skin-card-badge,
 body.skin-lod-far .skin-slot,
 body.skin-lod-far .skin-card-badge {
   opacity: 0;
+}
+
+body.has-step-fullscreen .skin-slot *,
+body.has-step-fullscreen .cosmic-bg * {
+  animation-play-state: paused !important;
 }
 
 /* Mode Statis, Reduced Motion, serta jeda animasi saat geser/zoom agar bebas jejak hantu WebKitGTK */

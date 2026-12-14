@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.2.5%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
+  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.2.7%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-GPL--3.0-10b981?style=flat-square" alt="Lisensi GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Offline-100%25%20Lokal-f59e0b?style=flat-square" alt="Offline" />
@@ -43,9 +43,16 @@ Mathra dirancang sebagai ruang belajar matematika visual tempat pengguna bisa be
 | :---: | :---: | :---: | :---: |
 | <img src="preview/photo_51545.png" alt="Widget Vektor dan Geometri 2D" width="185" /> | <img src="preview/photo_51546.png" alt="Perkalian Pecahan Grid Luas" width="185" /> | <img src="preview/photo_51544.png" alt="Perkalian Bersusun Spotlight" width="185" /> | <img src="preview/photo_51541.png" alt="Katalog Rumus Mathra" width="185" /> |
 
-## Pembaruan v0.2.5 · Sektor Latihan Orbital & Remedial
+## Pembaruan v0.2.7 · Bedah Langkah, Mode Penuh, & Kerapian Notasi
 
 Lihat catatan lengkap seluruh versi di [CHANGELOG.md](CHANGELOG.md).
+
+- Bedah langkah `Dari mana?` dan alur kalkulus yang lebih utuh: baris langkah tertentu kini bisa dibuka satu tingkat untuk melihat asal perhitungannya tanpa memenuhi tampilan utama. Pada integral tentu, Mathra menampilkan alasan metode, pergeseran batas $x \to u$, serta bentuk substitusi mentah sebelum hasil akhir; aturan pembagian turunan menyederhanakan faktor polinomial secara eksak (`poly_gcd`), dan integral parsial merapikan susunan $uv$ serta menjabarkan $\int v\,du$ sebelum pemfaktoran.
+- Mode `Penuh` yang lebih nyaman dibaca dan ringan: rumus langkah utama dirender memakai `\displaystyle`, skalanya otomatis membesar saat layar penuh, dan tersedia tombol zoom `A−` / `A+` (`90%` sampai `150%`) yang tersimpan otomatis. Latar modal juga diganti ke scrim solid tanpa blur berat sehingga buka-tutup `Dari mana?` tetap responsif tanpa menggeser posisi gulir.
+- Kartu catatan LaTeX dan tempel rumus dari luar: kartu catatan (`DATA SLATE`) merender rumus `$...$` maupun `$$...$$` saat dibaca dan kembali ke teks mentah saat disunting. Menempel rumus lewat `Ctrl+V` di papan otomatis membersihkan pembatas LaTeX dan mengubah matriks array `[[...]]` menjadi `\begin{bmatrix}...\end{bmatrix}`, sedangkan teks biasa atau objek JSON dialihkan aman ke kartu catatan.
+- Konsistensi notasi dan perbaikan lintas platform: penyajian KaTeX diperluas ke kartu Operasi Pecahan, label FPB, banner grafik turunan, serta Eliminasi Gauss-Jordan (panah transformasi dan kebalikan pivot pecahan). Porogapit desimal kini selalu menulis `0,` beserta penanda digit pinjaman, kontras Porogapit bulat diperkuat di tema gelap, router `det(M)` langsung memunculkan metode determinan matriks, angka besar seperti `8^50` tidak terpotong oleh scrollbar, dan tata letak Sektor Latihan diperbaiki untuk Windows WebView2 serta rotasi layar Android.
+
+## Pembaruan v0.2.5 · Sektor Latihan Orbital & Remedial
 
 - **Tab Sektor Latihan (12 Topik Eksak Deterministik):** Latihan soal offline tanpa AI yang langsung terhubung ke mesin `mathra-core` dengan opsi Pilihan Ganda instan dan Mode Isian Eksak. Mencakup 12 topik dari SD sampai Kuliah: Kabataku, Pecahan, Linear 1 Variabel, Kuadrat, SPLDV, Statistika Deskriptif (Mean), Eksponen & Logaritma, Turunan Dasar, Integral Dasar, Determinan Matriks, Kombinatorika & Faktorial, serta Biner & Bitwise. Setiap soal punya tombol **`Buka di Papan ↗`** untuk membedah langkah penyelesaiannya.
 - **Tata Letak Orbital Berbasis Massa & Arketipe Kosmik:** Objek latihan otomatis membentuk sistem **Orbital** (3 cincin: Bintang, Planet, Gugus Asteroid), **Circumbinary**, **Dual-Hub** (dengan koridor jembatan tengah yang lega), atau **Jittered Grid** untuk sesi `4 | 6 | 8 | 12 | 16` objek. Tersedia 8 arketipe visual dengan bioma prosedural, pesawat probe **Recon Ship** berotasi dinamis, 6 wujud **remnant** permanen (*Puing*, *Inti*, *Retakan*, *Offline*, *Nebula*, *Tersebar*), dan **Kotak Hitam Evaluasi** untuk meninjau kesalahan.

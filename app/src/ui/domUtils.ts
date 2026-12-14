@@ -90,6 +90,17 @@ export function renderKatexHtml(
 }
 
 /**
+ * Renders main step/stage expressions in textbook `\displaystyle` sizing (full-size fractions,
+ * integral limits, and exponents) while keeping left-aligned flow inside flex/scroll boxes.
+ */
+export function renderStepMathHtml(latex: string): string {
+  const trimmed = latex.trim();
+  if (!trimmed) return "";
+  const tex = trimmed.startsWith("\\displaystyle") ? trimmed : `\\displaystyle ${trimmed}`;
+  return renderKatexHtml(tex, false, false);
+}
+
+/**
  * Renders plain text containing optional inline LaTeX spans delimited by `$...$`.
  * Plain text segments are HTML-escaped, unmatched single `$` or empty `$$` stay literal,
  * and escaped `\$` renders as a plain `$`.

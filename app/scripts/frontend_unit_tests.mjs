@@ -646,14 +646,13 @@ test("explainer: Fraction Operations Spotlight (LCM bars, Area Grid, Flip-Multip
   }
 
   // Regression guard for large-denominator improper sum (1/2 + 59/79 = 197/158):
-  // must show dual-bar `1 utuh` + `39/158`, percentage `50%`, and wide enough left column so `+` never overlaps `118/158`!
+  // must show dual-bar `1 utuh` + KaTeX remainder `\frac{39}{158}`, percentage `50%`, and KaTeX stage grid!
   const bigHtml = explainer.renderFractionSpotlightHtml(1, 2, "add", 59, 79, 2, true);
   assertCleanSvg(bigHtml, "frac 1/2 + 59/79");
   assert.ok(bigHtml.includes("1 utuh"), "improper result > 1 must show `1 utuh` dual bar");
-  assert.ok(bigHtml.includes("39/158"), "improper result > 1 must show remainder bar `39/158`");
+  assert.ok(bigHtml.includes("frac-rem-katex") && bigHtml.includes("158"), "improper result > 1 must render remainder bar in KaTeX");
   assert.ok(bigHtml.includes("50%"), "large-denominator bar must show clean percentage");
-  const lblMatch = bigHtml.match(/x="(\d+)" y="84" text-anchor="end"/);
-  assert.ok(lblMatch && Number(lblMatch[1]) >= 90, `labelX too narrow (${lblMatch?.[1]}), would overlap +`);
+  assert.ok(bigHtml.includes("frac-katex-stage"), "add/sub spotlight must use structured KaTeX stage without text overlap");
 });
 
 test("explainer: Square Root Spotlight (`sqrt_simplify`) satisfies outside^2 * inside == n across 60 random cases", () => {
@@ -2987,6 +2986,357 @@ test("domUtils: renderNoteMathHtml renders inline & display LaTeX, preserves new
   );
   assert.ok(fallbackHtml.includes("&lt;tag&gt;"), "throwing fragment must fall back to escaped text");
   assert.ok(fallbackHtml.includes("<disp>ok</disp>"), "subsequent valid fragments must still render");
+});
+
+test("stepPlayer v0.2.7: Dari mana? sub_steps stay 1-level flat without data-step-idx & zoom scale persists safely", () => {
+  // 1. renderStepMathHtml uses \displaystyle for full-size fractions/integrals
+  const dispHtml = domUtilsMod.renderStepMathHtml("\\int_0^2 \\frac{1}{8}u^4\\,du");
+  assert.ok(dispHtml.includes("katex"), "must render via KaTeX");
+  assert.ok(dispHtml.includes("displaystyle"), "must emit displaystyle sizing for step formulas");
+
+  // 2. renderStepRowsHtml emits Dari mana? toggle, caps at 8 flat items, and NEVER puts data-step-idx inside .step-sublist
+  const manySubs = Array.from({ length: 10 }, (_, k) => ({
+    kind: "Initial",
+    description: `Rincian ke-${k + 1} untuk $u = ${k}$`,
+    left_latex: `u_${k}`,
+    right_latex: `${k}`,
+    // Nested sub_steps must be ignored to enforce strict 1-level flat rendering
+    sub_steps: [{ kind: "Initial", description: "nested", left_latex: "z", right_latex: "0" }],
+  }));
+  const steps = [
+    { kind: "Initial", description: "Soal awal", left_latex: "f(x)", right_latex: "\\frac{x^2-4}{x-2}" },
+    {
+      kind: "CombineLikeTerms",
+      description: "Aturan pembagian",
+      left_latex: "f'(x)",
+      right_latex: "1",
+      sub_steps: manySubs,
+    },
+  ];
+  const html = stepPlayerMod.renderStepRowsHtml(steps);
+  assert.ok(html.includes('data-sp-sub-toggle="1"'), "must render Dari mana? toggle button");
+  assert.ok(html.includes("Dari mana? ▾"), "toggle must use natural Indonesian label");
+
+  const idxMatches = html.match(/data-step-idx="/g) ?? [];
+  assert.equal(idxMatches.length, 2, "only the 2 top-level steps may have data-step-idx");
+
+  const subItemMatches = html.match(/class="step-sub-item"/g) ?? [];
+  assert.equal(subItemMatches.length, 8, "sub_steps must cap at 8 items (1-level flat)");
+  assert.equal((html.match(/data-step-sublist="1"/g) ?? []).length, 1, "must never nest sublists");
+
+  // 3. Interactive mountStepPlayer toggles Dari mana? without affecting Langkah 1 / N counter
+  const makeMockEl = (dataset = {}, classes = []) => {
+    const cls = new Set(classes);
+    const listeners = new Map();
+    const attrs = new Map();
+    return {
+      dataset,
+      disabled: false,
+      textContent: "",
+      isConnected: true,
+      classList: {
+        add: (...xs) => xs.forEach((x) => cls.add(x)),
+        remove: (...xs) => xs.forEach((x) => cls.delete(x)),
+        toggle: (x, force) =>
+          force === undefined
+            ? cls.has(x)
+              ? cls.delete(x)
+              : cls.add(x)
+            : force
+              ? cls.add(x)
+              : cls.delete(x),
+        contains: (x) => cls.has(x),
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => attrs.get(k) ?? null,
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      click: () => {
+        for (const fn of listeners.get("click") ?? []) fn({ stopPropagation() {} });
+      },
+    };
+  };
+
+  const counterEl = makeMockEl();
+  const subList = makeMockEl({}, ["is-collapsed"]);
+  const subWrap = {
+    querySelector: (sel) => (sel === "[data-step-sublist]" ? subList : null),
+  };
+  const subToggleBtn = makeMockEl();
+  subToggleBtn.closest = (sel) => (sel === "[data-step-sub-wrap]" ? subWrap : null);
+  const row0 = makeMockEl({ stepIdx: "0" });
+  const row1 = makeMockEl({ stepIdx: "1" });
+  const rootEl = {
+    dataset: { playerTotal: "2" },
+    querySelector: (sel) => (sel === "[data-sp-counter]" ? counterEl : null),
+    querySelectorAll: (sel) => {
+      if (sel === ".step-row[data-step-idx]") return [row0, row1];
+      if (sel === "[data-sp-sub-toggle]") return [subToggleBtn];
+      return [];
+    },
+  };
+  const cardEl = {
+    isConnected: true,
+    querySelector: (sel) => (sel === "[data-player-root]" ? rootEl : null),
+  };
+
+  stepPlayerMod.mountStepPlayer(cardEl, {
+    id: "sub1",
+    title: "Uji Substeps",
+    x: 0,
+    y: 0,
+    bodyHtml: html,
+    summaryText: "",
+    fullStepsText: "",
+    playerInitialized: true,
+    playerStepIdx: 0,
+    playerShowAll: false,
+  });
+  assert.equal(counterEl.textContent, "Langkah 1 / 2");
+  subToggleBtn.click();
+  assert.equal(subList.classList.contains("is-collapsed"), false, "clicking Dari mana? opens sublist");
+  assert.equal(subToggleBtn.getAttribute("aria-expanded"), "true");
+  assert.equal(subToggleBtn.textContent, "Tutup rincian ▴");
+  assert.equal(counterEl.textContent, "Langkah 1 / 2", "opening sublist must not alter step counter");
+  subToggleBtn.click();
+  assert.equal(subList.classList.contains("is-collapsed"), true, "second click closes sublist");
+  assert.equal(subToggleBtn.textContent, "Dari mana? ▾");
+
+  // 4. Fullscreen font zoom helpers & localStorage persistence
+  const storeMap = new Map();
+  const mockStore = {
+    getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+    setItem: (k, v) => storeMap.set(k, String(v)),
+  };
+  assert.equal(stepPlayerMod.loadStepFontScale(mockStore), 1.0);
+  assert.equal(stepPlayerMod.stepFontScaleBy(1.0, 1), 1.15);
+  assert.equal(stepPlayerMod.stepFontScaleBy(1.5, 1), 1.5, "clamped at max preset 1.5");
+  assert.equal(stepPlayerMod.stepFontScaleBy(0.9, -1), 0.9, "clamped at min preset 0.9");
+  stepPlayerMod.saveStepFontScale(1.3, mockStore);
+  assert.equal(stepPlayerMod.loadStepFontScale(mockStore), 1.3);
+  assert.equal(stepPlayerMod.formatStepFontScalePct(1.3), "130%");
+  storeMap.set(stepPlayerMod.STEP_ZOOM_STORAGE_KEY, "corrupt_value");
+  assert.equal(stepPlayerMod.loadStepFontScale(mockStore), 1.0, "corrupt storage falls back to 1.0");
+});
+
+test("v0.2.7 polish: matrix array conversion, KaTeX Fraction Spotlight, Derivative banner, and Porogapit 0,75", () => {
+  // 1. Matrix array conversion [[...], [...]] -> \begin{bmatrix}...\end{bmatrix} with strict guards
+  assert.equal(
+    clipboardMod.convertArrayMatricesToLatex("[[2, 1, 3], [4, 2, 1], [1, 3, 2]]"),
+    "\\begin{bmatrix} 2 & 1 & 3 \\\\ 4 & 2 & 1 \\\\ 1 & 3 & 2 \\end{bmatrix}",
+  );
+  assert.equal(
+    clipboardMod.normalizePastedMathLatex("det([[1, 2], [3, 4]])"),
+    "det(\\begin{bmatrix} 1 & 2 \\\\ 3 & 4 \\end{bmatrix})",
+  );
+  assert.equal(
+    clipboardMod.convertArrayMatricesToLatex("[[1, 2], [3, 4]] + [[5, 6], [7, 8]]"),
+    "\\begin{bmatrix} 1 & 2 \\\\ 3 & 4 \\end{bmatrix} + \\begin{bmatrix} 5 & 6 \\\\ 7 & 8 \\end{bmatrix}",
+  );
+  // Negative guards: jagged arrays, JSON objects, and plain text must stay untouched
+  assert.equal(
+    clipboardMod.convertArrayMatricesToLatex("[[1, 2], [3]]"),
+    "[[1, 2], [3]]",
+  );
+  assert.equal(
+    clipboardMod.convertArrayMatricesToLatex('[{"id": "blk_1", "x": 10}]'),
+    '[{"id": "blk_1", "x": 10}]',
+  );
+  assert.equal(
+    clipboardMod.convertArrayMatricesToLatex("[[catatan penting], [baris kedua]]"),
+    "[[catatan penting], [baris kedua]]",
+  );
+
+  // 2. Fraction Spotlight 5/6 + 3/4 renders KaTeX fractions & clean mixed result 1\frac{7}{12}
+  const frac56 = explainer.renderFractionSpotlightHtml(5, 6, "add", 3, 4, 2, true);
+  assertCleanSvg(frac56, "frac 5/6 + 3/4");
+  assert.ok(frac56.includes("frac-katex-result") && frac56.includes("katex"), "result box must render KaTeX");
+  assert.ok(!frac56.includes("(= 1 7/12)"), "must not emit confusing plain-text `1 7/12`");
+  assert.ok(frac56.includes("frac-rem-katex"), "improper remainder bar 7/12 must render via KaTeX");
+
+  // 3. Derivative tangent yellow rule banner renders inline math via KaTeX (zero leaked raw $...$)
+  const derivBannerHtml = svgRenderers.renderIntegralVisualStage(
+    {
+      technique: "derivative_tangent",
+      var: "x",
+      order: 1,
+      f_latex: "\\frac{x^2-4}{x-2}",
+      d1_latex: "1",
+      d2_latex: null,
+      result_latex: "1",
+      rule_label: "Aturan pembagian: $\\left(\\frac{u}{v}\\right)' = \\frac{u' \\cdot v - u \\cdot v'}{v^{2}}$",
+      x_min: -3,
+      x_max: 5,
+      y_min: -2,
+      y_max: 6,
+      x_ticks: [-2, 0, 2, 4],
+      y_ticks: [0, 2, 4],
+      curve_points: [[-2, 0], [0, 2], [4, 6]],
+      deriv_curve_points: [[-2, 1], [0, 1], [4, 1]],
+      samples: [{ x: 0, y: 2, slope: 1, second: 0 }],
+      default_sample_idx: 0,
+      conclude_step: 2,
+    },
+    domUtilsMod.renderStepMathHtml,
+  );
+  assert.ok(derivBannerHtml.includes('class="dt-rule-pill"'), "must render derivative rule pill");
+  assert.ok(derivBannerHtml.includes('<span class="inline-math">'), "rule banner must render inline KaTeX");
+  assert.ok(!derivBannerHtml.includes("$\\left("), "rule banner must NEVER leak raw $ delimiters");
+
+  // 4. Porogapit decimal 18 ÷ 24 displays 0,75 with leading 0, borrowed 0 (18 -> 180), and consistent decimal comma
+  const trace1824 = {
+    dividend: "18",
+    divisor: "24",
+    is_negative: false,
+    integer_quotient: "0",
+    decimal_digits: "75",
+    remainder: "0",
+    repeating_start: null,
+    steps: [
+      { index: 0, digit_column: 2, brought_down_digit: 0, is_decimal_step: true, working_value: "180", quotient_digit: 7, product: "168", remainder: "12" },
+      { index: 1, digit_column: 3, brought_down_digit: 0, is_decimal_step: true, working_value: "120", quotient_digit: 5, product: "120", remainder: "0" },
+    ],
+  };
+  assert.equal(svgRenderers.formatPorogapitDisplay("0.75"), "0,75");
+  const poroCaptions = svgRenderers.porogapitStepCaptions(trace1824);
+  assert.equal(poroCaptions.length, 3, "18 ÷ 24 must include intro step 0 for 0, and borrowed 0 -> 180");
+  assert.ok(poroCaptions[0].includes("0,") && poroCaptions[0].includes("180"));
+  const poroSvg = svgRenderers.renderPorogapitSvg(trace1824, "0.75");
+  assertCleanSvg(poroSvg, "porogapit 18/24");
+  assert.ok(poroSvg.includes(">0,<"), "porogapit quotient must include leading 0 before comma (`0,`)");
+  assert.ok(poroSvg.includes("svg-borrowed-zero"), "porogapit must highlight borrowed 0 next to 18");
+  assert.ok(poroSvg.includes("porogapit-svg"), "porogapit SVG must carry porogapit-svg contrast class");
+});
+
+test("v0.2.7 hotfix: JSON paste guard, Dari mana toggle isolation, & FPB KaTeX labels", () => {
+  // 1. JSON object/quoted array paste guard -> routed to DATA SLATE note with `{...}` intact
+  const jsonDecision = clipboardMod.classifyBoardPasteText('{"a": [[1, 2], [3, 4]]}');
+  assert.equal(jsonDecision.kind, "note", "JSON object must route to note (DATA SLATE), not formula");
+  assert.equal(
+    jsonDecision.text,
+    '{"a": [[1, 2], [3, 4]]}',
+    "JSON curly braces must stay intact in note text",
+  );
+  const quotedArrDecision = clipboardMod.classifyBoardPasteText('["alpha", "beta"]');
+  assert.equal(quotedArrDecision.kind, "note", "quoted string array must route to note");
+
+  // Numeric 2D matrix & det([[...]]) must still route to formula cleanly
+  const matDecision = clipboardMod.classifyBoardPasteText("[[2, 1, 3], [4, 2, 1], [1, 3, 2]]");
+  assert.equal(matDecision.kind, "formula");
+  assert.equal(
+    matDecision.text,
+    "\\begin{bmatrix} 2 & 1 & 3 \\\\ 4 & 2 & 1 \\\\ 1 & 3 & 2 \\end{bmatrix}",
+  );
+  const detMatDecision = clipboardMod.classifyBoardPasteText("det([[2, 1, 3], [4, 2, 1], [1, 3, 2]])");
+  assert.equal(detMatDecision.kind, "formula");
+  assert.equal(
+    detMatDecision.text,
+    "det(\\begin{bmatrix} 2 & 1 & 3 \\\\ 4 & 2 & 1 \\\\ 1 & 3 & 2 \\end{bmatrix})",
+  );
+
+  // 2. Toggle `.step-sublist-toggle` (`Dari mana?` / `Tutup rincian`) toggles in-place without
+  // re-rendering `.steps-list`, without changing activeIdx, and preserving scrollTop.
+  const subListClasses = new Set(["step-sublist", "is-collapsed"]);
+  const mockSubList = {
+    hidden: true,
+    classList: {
+      contains: (c) => subListClasses.has(c),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (subListClasses.has(c)) subListClasses.delete(c);
+          else subListClasses.add(c);
+        } else if (force) subListClasses.add(c);
+        else subListClasses.delete(c);
+      },
+    },
+  };
+  const mockBtnAttrs = { "aria-expanded": "false" };
+  const mockBtn = {
+    dataset: { spSubToggle: "1", closedLabel: "Dari mana? ▾", openLabel: "Tutup rincian ▴" },
+    textContent: "Dari mana? ▾",
+    setAttribute: (k, v) => {
+      mockBtnAttrs[k] = v;
+    },
+    closest: (sel) => {
+      if (sel === "[data-sp-sub-toggle]") return mockBtn;
+      if (sel === "[data-step-sub-wrap]") {
+        return {
+          querySelector: (s) => (s === "[data-step-sublist]" ? mockSubList : null),
+        };
+      }
+      return null;
+    },
+  };
+  const cardListeners = {};
+  let parentBubbleCount = 0;
+  const mockCard = {
+    dataset: {},
+    scrollTop: 180,
+    scrollHeight: 900,
+    clientHeight: 400,
+    classList: { contains: (c) => c === "is-fullscreen" },
+    querySelector: () => null,
+    addEventListener: (ev, fn) => {
+      cardListeners[ev] = cardListeners[ev] || [];
+      cardListeners[ev].push(fn);
+    },
+  };
+  stepPlayerMod.mountSubStepToggles(mockCard);
+
+  let stopped = false;
+  let prevented = false;
+  const clickEv = {
+    target: mockBtn,
+    stopPropagation: () => {
+      stopped = true;
+    },
+    preventDefault: () => {
+      prevented = true;
+    },
+  };
+  for (const fn of cardListeners.click) fn(clickEv);
+  assert.equal(stopped, true, "toggle click must call stopPropagation()");
+  assert.equal(prevented, true, "toggle click must call preventDefault()");
+  assert.equal(parentBubbleCount, 0);
+  assert.equal(mockSubList.hidden, false, "first click must open sublist");
+  assert.equal(mockSubList.classList.contains("is-collapsed"), false);
+  assert.equal(mockBtnAttrs["aria-expanded"], "true");
+  assert.equal(mockBtn.textContent, "Tutup rincian ▴");
+  assert.equal(mockCard.scrollTop, 180, "opening sublist must preserve scrollTop");
+
+  // Second click collapses cleanly without jumping scrollTop to 0
+  for (const fn of cardListeners.click) fn(clickEv);
+  assert.equal(mockSubList.hidden, true, "second click must close sublist");
+  assert.equal(mockSubList.classList.contains("is-collapsed"), true);
+  assert.equal(mockBtnAttrs["aria-expanded"], "false");
+  assert.equal(mockBtn.textContent, "Dari mana? ▾");
+  assert.equal(mockCard.scrollTop, 180, "closing sublist must preserve scrollTop without jumping to top");
+
+  // 3. `Sederhanakan Pecahan (FPB)` `Pecahan senilai` bars render KaTeX (not plain `18/24` / `3/4`)
+  const fgcdHtml = svgRenderers.renderAlgebraVisualStage(
+    {
+      mode: "fraction_gcd",
+      orig_num: "18",
+      orig_den: "24",
+      gcd_str: "6",
+      red_num: "3",
+      red_den: "4",
+      result_latex: "\\frac{3}{4}",
+      orig_bar_parts: [18, 24],
+      red_bar_parts: [3, 4],
+      conclude_step: 2,
+    },
+    domUtilsMod.renderKatexHtml,
+  );
+  assert.ok(fgcdHtml.includes("Pecahan senilai"), "must render Pecahan senilai card");
+  assert.ok(!fgcdHtml.includes(">18/24<"), "FPB bar label must not be plain `18/24`");
+  assert.ok(!fgcdHtml.includes(">3/4<"), "FPB bar label must not be plain `3/4`");
+  assert.ok(
+    fgcdHtml.includes('class="fgcd-bar-lbl"><span class="katex">'),
+    "FPB bar labels must render via KaTeX",
+  );
 });
 
 test.after(() => {

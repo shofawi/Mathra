@@ -2,19 +2,45 @@
 import type { ColumnMulTrace, PorogapitTrace } from "../bridge";
 import { esc } from "./shared";
 
+/** Formats decimal quotient consistently using Indonesian decimal comma (e.g. `0.75` -> `0,75`). */
+export function formatPorogapitDisplay(formattedQuotient: string): string {
+  return formattedQuotient.replace(".", ",");
+}
+
 /**
- * Generates plain-Indonesian captions for each Porogapit step (shown in the Step Player).
+ * Generates natural Indonesian captions for each Porogapit step (shown in the Step Player).
+ * When dividend < divisor in decimal mode (e.g. `18 ÷ 24`), prepends step 0 explaining
+ * why `0,` is written above the bracket and borrowed `0` turns `18` into `180`.
  */
 export function porogapitStepCaptions(trace: PorogapitTrace): string[] {
   const div = trace.divisor.replace(/^-/, "");
-  return trace.steps.map((st, idx) => {
+  const absDividend = trace.dividend.replace(/^-/, "");
+  const startsWithDecimal = trace.steps.length > 0 && trace.steps[0].is_decimal_step;
+  const captions: string[] = [];
+
+  if (startsWithDecimal) {
+    captions.push(
+      `Karena ${absDividend} lebih kecil dari ${div}, tulis 0, di atas lalu tambahkan angka pinjaman 0 sehingga ${absDividend} menjadi ${trace.steps[0].working_value}`,
+    );
+  }
+
+  for (let idx = 0; idx < trace.steps.length; idx++) {
+    const st = trace.steps[idx];
     const next = trace.steps[idx + 1];
-    const base = `Bagi ${st.working_value} dengan ${div} → tulis ${st.quotient_digit} di atas (${st.quotient_digit} × ${div} = ${st.product}), sisa ${st.remainder}`;
+    const isFirstDec = st.is_decimal_step && idx > 0 && !trace.steps[idx - 1].is_decimal_step;
+    const writeText = isFirstDec ? `tulis koma lalu ${st.quotient_digit}` : `tulis ${st.quotient_digit}`;
+    const base = `Bagi ${st.working_value} dengan ${div}: ${writeText} di atas (${st.quotient_digit} × ${div} = ${st.product}), sisa ${st.remainder}`;
     if (next && next.brought_down_digit !== null) {
-      return `${base}, lalu turunkan angka ${next.brought_down_digit}`;
+      if (next.is_decimal_step) {
+        captions.push(`${base}, lalu tambahkan 0 pinjaman menjadi ${next.working_value}`);
+      } else {
+        captions.push(`${base}, lalu turunkan angka ${next.brought_down_digit}`);
+      }
+    } else {
+      captions.push(`${base} (selesai)`);
     }
-    return `${base} (selesai)`;
-  });
+  }
+  return captions;
 }
 
 /**
@@ -43,17 +69,20 @@ export function renderPorogapitSvg(trace: PorogapitTrace, formattedQuotient: str
   const rowH = 26;
   const absDivisor = trace.divisor.replace(/^-/, "");
   const absDividend = trace.dividend.replace(/^-/, "");
+  const startsWithDecimal = trace.steps.length > 0 && trace.steps[0].is_decimal_step;
+  const stepOffset = startsWithDecimal ? 1 : 0;
+  const displayQuotient = formatPorogapitDisplay(formattedQuotient);
 
   const leftPad = Math.max(64, absDivisor.length * cellW + 28);
   const topY = 46;
   const maxCol = Math.max(
-    absDividend.length,
+    absDividend.length + (startsWithDecimal ? 1 : 0),
     ...trace.steps.map((s) => s.digit_column + 1),
   );
   const totalWidth = leftPad + (maxCol + 3) * cellW;
   const totalHeight = topY + (trace.steps.length * 2 + 3) * rowH;
 
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth}" height="${totalHeight}" viewBox="0 0 ${totalWidth} ${totalHeight}" class="math-svg">`;
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth}" height="${totalHeight}" viewBox="0 0 ${totalWidth} ${totalHeight}" class="math-svg porogapit-svg">`;
 
   // Quotient digits above the horizontal bracket bar (each tagged with its step index!).
   let qCursorX = leftPad + 8;
@@ -62,14 +91,22 @@ export function renderPorogapitSvg(trace: PorogapitTrace, formattedQuotient: str
     qCursorX += 13;
   }
   let decimalDotPlaced = false;
+  if (startsWithDecimal) {
+    decimalDotPlaced = true;
+    svg += `<g data-anim-step="0" class="svg-step-grp svg-quot-grp">`;
+    svg += `<text x="${qCursorX}" y="${topY - 12}" class="svg-quotient">0,</text>`;
+    svg += `</g>`;
+    qCursorX += 26;
+  }
   for (let idx = 0; idx < trace.steps.length; idx++) {
     const st = trace.steps[idx];
+    const animIdx = idx + stepOffset;
     let qPiece = String(st.quotient_digit);
     if (st.is_decimal_step && !decimalDotPlaced) {
       decimalDotPlaced = true;
       qPiece = `,${qPiece}`;
     }
-    svg += `<g data-anim-step="${idx}" class="svg-step-grp svg-quot-grp">`;
+    svg += `<g data-anim-step="${animIdx}" class="svg-step-grp svg-quot-grp">`;
     svg += `<text x="${qCursorX}" y="${topY - 12}" class="svg-quotient">${esc(qPiece)}</text>`;
     svg += `</g>`;
     qCursorX += qPiece.length * 13;
@@ -77,9 +114,9 @@ export function renderPorogapitSvg(trace: PorogapitTrace, formattedQuotient: str
 
   // Repeating overline indicator if repeating decimal was detected.
   if (trace.repeating_start !== null) {
-    const lastIdx = Math.max(0, trace.steps.length - 1);
+    const lastIdx = Math.max(0, trace.steps.length - 1 + stepOffset);
     svg += `<g data-anim-step="${lastIdx}" class="svg-step-grp">`;
-    svg += `<text x="${qCursorX + 8}" y="${topY - 12}" class="svg-note">desimal berulang (${esc(formattedQuotient)})</text>`;
+    svg += `<text x="${qCursorX + 8}" y="${topY - 12}" class="svg-note">desimal berulang (${esc(displayQuotient)})</text>`;
     svg += `</g>`;
   }
 
@@ -97,13 +134,24 @@ export function renderPorogapitSvg(trace: PorogapitTrace, formattedQuotient: str
     svg += `<text x="${cx}" y="${topY + 20}" text-anchor="middle" class="svg-digit">${esc(absDividend[i])}</text>`;
   }
 
+  // When dividend < divisor in decimal mode (e.g. 18 ÷ 24), render the borrowed `0` next to `18`
+  // at step 0 with a subtle distinct style so `180` aligns cleanly above `168`!
+  if (startsWithDecimal) {
+    const borrowCx = leftPad + 12 + absDividend.length * cellW;
+    svg += `<g data-anim-step="0" class="svg-step-grp svg-borrow-grp">`;
+    svg += `<text x="${borrowCx}" y="${topY + 20}" text-anchor="middle" class="svg-digit svg-borrowed-zero">0</text>`;
+    svg += `<line x1="${borrowCx - 7}" y1="${topY + 24}" x2="${borrowCx + 7}" y2="${topY + 24}" stroke="var(--amber)" stroke-width="1.4" stroke-dasharray="2.5 2"/>`;
+    svg += `</g>`;
+  }
+
   // Step rows: product, minus bar, next working value / remainder + drop arrow.
   let y = topY + rowH + 20;
   for (let idx = 0; idx < trace.steps.length; idx++) {
     const st = trace.steps[idx];
+    const animIdx = idx + stepOffset;
     const rightCol = st.digit_column;
 
-    svg += `<g data-anim-step="${idx}" class="svg-step-grp">`;
+    svg += `<g data-anim-step="${animIdx}" class="svg-step-grp">`;
 
     // Product right-aligned to `rightCol`.
     const prodStr = st.product;

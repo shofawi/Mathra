@@ -1,6 +1,7 @@
 // Pintu ekspor bersama untuk seluruh modul renderer SVG di folder ./svg/.
 export {
   columnMulStepCaptions,
+  formatPorogapitDisplay,
   porogapitStepCaptions,
   renderColumnMulSvg,
   renderPorogapitSvg,

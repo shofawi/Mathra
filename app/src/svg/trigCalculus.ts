@@ -1,5 +1,6 @@
 // Renderer lingkaran satuan trigonometri, integral, limit, turunan, Newton-Raphson, dan ODE.
 import type { IntegralVisualTrace } from "../bridge";
+import { renderInlineMathText } from "../ui/domUtils";
 import { esc, formatRulerTick } from "./shared";
 
 const EXACT_DEG_LOOKUP: Record<number, { sin: string; cos: string; tan: string }> = {
@@ -991,7 +992,7 @@ export function renderIntegralVisualStage(
            data-dt-yzero="${yZero.toFixed(1)}"
            data-dt-samples="${esc(JSON.stringify(packedSamples))}">
         <div class="dt-head-row">
-          <span class="dt-rule-pill">${esc(visual.rule_label)}</span>
+          <span class="dt-rule-pill">${renderInlineMathText(visual.rule_label)}</span>
         </div>
 
         <div class="rm-svg-wrap">
@@ -1338,13 +1339,13 @@ export function renderIntegralVisualStage(
         </div>
         <div class="iv-cell-card is-dv">
           <span class="iv-box-label">Integralkan (dv)</span>
-          <div class="iv-box-math">${renderKatex(`dv = ${visual.dv_latex}\\, d${v}`)}</div>
+          <div class="iv-box-math">${renderKatex(`dv = ${visual.dv_latex === "1" ? `d${v}` : `${visual.dv_latex}\\, d${v}`}`)}</div>
         </div>
         <div class="iv-cell-arrow" data-iv-min-step="2">↓ d/d${esc(v)}</div>
         <div class="iv-cell-arrow" data-iv-min-step="2">↓ ∫</div>
         <div class="iv-cell-card is-du" data-iv-min-step="2">
           <span class="iv-box-label">Turunan (du)</span>
-          <div class="iv-box-math">${renderKatex(`du = ${visual.du_latex}\\, d${v}`)}</div>
+          <div class="iv-box-math">${renderKatex(`du = ${visual.du_latex === "1" ? `d${v}` : `${visual.du_latex}\\, d${v}`}`)}</div>
         </div>
         <div class="iv-cell-card is-v" data-iv-min-step="2">
           <span class="iv-box-label">Antiturunan (v)</span>

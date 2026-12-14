@@ -1,7 +1,65 @@
 // Pemutar langkah bertahap untuk kartu penjelasan dan visualisasi interaktif.
 import type { LinearStep } from "../bridge";
 import { STEP_SPEED_MS, getAppSettings } from "../config/settings";
-import { escapeHtml, renderInlineMathText, renderKatexHtml } from "./domUtils";
+import {
+  escapeHtml,
+  renderInlineMathText,
+  renderKatexHtml,
+  renderStepMathHtml,
+} from "./domUtils";
+
+export const STEP_ZOOM_STORAGE_KEY = "mathra_step_font_scale_v1";
+export const STEP_ZOOM_PRESETS = [0.9, 1.0, 1.15, 1.3, 1.5] as const;
+export const STEP_ZOOM_DEFAULT = 1.0;
+
+export function sanitizeStepFontScale(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return STEP_ZOOM_DEFAULT;
+  let best: number = STEP_ZOOM_DEFAULT;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const p of STEP_ZOOM_PRESETS) {
+    const d = Math.abs(p - n);
+    if (d < bestDist) {
+      bestDist = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+export function loadStepFontScale(storage?: Pick<Storage, "getItem"> | null): number {
+  try {
+    const store = storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
+    if (!store) return STEP_ZOOM_DEFAULT;
+    const raw = store.getItem(STEP_ZOOM_STORAGE_KEY);
+    if (raw === null) return STEP_ZOOM_DEFAULT;
+    return sanitizeStepFontScale(raw);
+  } catch {
+    return STEP_ZOOM_DEFAULT;
+  }
+}
+
+export function saveStepFontScale(scale: number, storage?: Pick<Storage, "setItem"> | null): number {
+  const clean = sanitizeStepFontScale(scale);
+  try {
+    const store = storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
+    store?.setItem(STEP_ZOOM_STORAGE_KEY, String(clean));
+  } catch {
+    // ignore storage quota/privacy mode failures
+  }
+  return clean;
+}
+
+export function stepFontScaleBy(current: number, dir: -1 | 1): number {
+  const clean = sanitizeStepFontScale(current);
+  const idx = STEP_ZOOM_PRESETS.indexOf(clean as (typeof STEP_ZOOM_PRESETS)[number]);
+  const nextIdx = Math.max(0, Math.min(STEP_ZOOM_PRESETS.length - 1, idx + dir));
+  return STEP_ZOOM_PRESETS[nextIdx];
+}
+
+export function formatStepFontScalePct(scale: number): string {
+  return `${Math.round(sanitizeStepFontScale(scale) * 100)}%`;
+}
 import {
   type AddSubOp,
   type FracOp,
@@ -82,11 +140,46 @@ export function shouldCollapseStepsInAllMode(
 }
 
 export function renderStepRowsHtml(
-  steps: ReadonlyArray<Pick<LinearStep, "kind" | "description" | "left_latex" | "right_latex">>,
+  steps: ReadonlyArray<
+    Pick<LinearStep, "kind" | "description" | "left_latex" | "right_latex" | "sub_steps">
+  >,
   options: RenderStepRowsOptions = {},
 ): string {
   const indexed = options.indexed !== false;
-  const renderMath = options.renderMath ?? ((latex: string) => renderKatexHtml(latex, false));
+  const renderFormula = options.renderMath ?? renderStepMathHtml;
+  const renderInline = options.renderMath ?? ((latex: string) => renderKatexHtml(latex, false));
+
+  const renderSubStepsBlock = (subSteps?: ReadonlyArray<LinearStep>): string => {
+    if (!subSteps || subSteps.length === 0) return "";
+    // Strict 1-level flat disclosure (max 8 rows), never tagged with `data-step-idx`.
+    const flatSubs = subSteps.slice(0, 8);
+    const subItems = flatSubs
+      .map((sub) => {
+        const subExpr =
+          sub.left_latex === sub.right_latex
+            ? sub.left_latex
+            : `${sub.left_latex} = ${sub.right_latex}`;
+        return `
+          <div class="step-sub-item">
+            <span class="step-sub-desc">${renderInlineMathText(sub.description, renderInline)}</span>
+            <div class="step-sub-math">${renderFormula(subExpr)}</div>
+          </div>`;
+      })
+      .join("");
+    return `
+      <div class="step-sub-wrap" data-step-sub-wrap="1">
+        <button
+          class="step-sub-toggle step-sublist-toggle"
+          type="button"
+          data-sp-sub-toggle="1"
+          data-closed-label="Dari mana? ▾"
+          data-open-label="Tutup rincian ▴"
+          aria-expanded="false"
+        >Dari mana? ▾</button>
+        <div class="step-sublist is-collapsed" data-step-sublist="1" hidden>${subItems}</div>
+      </div>`;
+  };
+
   const rows = steps
     .map((st, idx) => {
       const attrs = indexed
@@ -98,8 +191,9 @@ export function renderStepRowsHtml(
       return `
         <div class="step-row"${attrs}>
           ${badge}
-          <span class="step-desc">${renderInlineMathText(st.description, renderMath)}</span>
-          <div>${renderMath(exprLatex)}</div>
+          <span class="step-desc">${renderInlineMathText(st.description, renderInline)}</span>
+          <div class="step-math-main">${renderFormula(exprLatex)}</div>
+          ${renderSubStepsBlock(st.sub_steps)}
         </div>`;
     })
     .join("");
@@ -109,14 +203,16 @@ export function renderStepRowsHtml(
     return `${rows}
         <div class="step-row"${attrs}>
           <span class="step-desc">Hasil akhir</span>
-          <div>${renderMath(options.fallbackSummaryLatex)}</div>
+          <div class="step-math-main">${renderFormula(options.fallbackSummaryLatex)}</div>
         </div>`;
   }
   return rows;
 }
 
 export function renderStepsListSectionHtml(
-  steps: ReadonlyArray<Pick<LinearStep, "kind" | "description" | "left_latex" | "right_latex">>,
+  steps: ReadonlyArray<
+    Pick<LinearStep, "kind" | "description" | "left_latex" | "right_latex" | "sub_steps">
+  >,
   options: RenderStepsSectionOptions = {},
 ): string {
   const rowsHtml = renderStepRowsHtml(steps, options);
@@ -169,7 +265,73 @@ export function wrapWithStepPlayer(totalSteps: number, innerHtml: string, hasCap
   `;
 }
 
+const wiredSubToggleContainers = new WeakSet<HTMLElement>();
+
+function toggleSubListForButton(btn: HTMLButtonElement, container: HTMLElement): void {
+  const wrap = btn.closest<HTMLElement>("[data-step-sub-wrap]");
+  const list = wrap?.querySelector<HTMLElement>("[data-step-sublist]");
+  if (!list) return;
+
+  const scroller =
+    (container.classList?.contains?.("is-fullscreen") ? container : null) ??
+    container.querySelector?.<HTMLElement>(".step-scroll-body") ??
+    container;
+  const prevScrollTop = typeof scroller.scrollTop === "number" ? scroller.scrollTop : 0;
+
+  const isNowOpen = Boolean(list.hidden) || list.classList.contains("is-collapsed");
+  list.hidden = !isNowOpen;
+  list.classList.toggle("is-collapsed", !isNowOpen);
+  btn.setAttribute("aria-expanded", String(isNowOpen));
+  const openLabel = btn.dataset?.openLabel || "Tutup rincian ▴";
+  const closedLabel = btn.dataset?.closedLabel || "Dari mana? ▾";
+  btn.textContent = isNowOpen ? openLabel : closedLabel;
+
+  if (
+    typeof scroller.scrollTop === "number" &&
+    typeof scroller.scrollHeight === "number" &&
+    typeof scroller.clientHeight === "number"
+  ) {
+    const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    scroller.scrollTop = Math.min(prevScrollTop, maxTop);
+  }
+}
+
+export function mountSubStepToggles(container: HTMLElement): void {
+  if (wiredSubToggleContainers.has(container)) return;
+  wiredSubToggleContainers.add(container);
+
+  if (typeof container.addEventListener === "function") {
+    container.addEventListener("pointerdown", (e) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.("[data-sp-sub-toggle]")) {
+        e.stopPropagation();
+      }
+    });
+
+    container.addEventListener("click", (e) => {
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest?.<HTMLButtonElement>("[data-sp-sub-toggle]");
+      if (!btn) return;
+      e.stopPropagation();
+      e.preventDefault();
+      toggleSubListForButton(btn, container);
+    });
+    return;
+  }
+
+  const scope = container.querySelector?.<HTMLElement>("[data-player-root]") ?? container;
+  scope.querySelectorAll?.<HTMLButtonElement>("[data-sp-sub-toggle]").forEach((btn) => {
+    btn.addEventListener("pointerdown", (e) => e.stopPropagation());
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      e.preventDefault?.();
+      toggleSubListForButton(btn, container);
+    });
+  });
+}
+
 export function mountStepPlayer(cardEl: HTMLElement, st: FloatingStepCard): void {
+  mountSubStepToggles(cardEl);
   const root = cardEl.querySelector<HTMLElement>("[data-player-root]");
   if (!root) return;
   const total = Number(root.dataset.playerTotal ?? "0");
@@ -458,11 +620,8 @@ export function mountStepPlayer(cardEl: HTMLElement, st: FloatingStepCard): void
         : `Langkah ${activeIdx + 1} / ${total}`;
     }
     if (captionEl) {
-      if (showAllMode) {
-        captionEl.textContent = captions[captions.length - 1] ?? "";
-      } else {
-        captionEl.textContent = captions[activeIdx] ?? "";
-      }
+      const rawCap = showAllMode ? (captions[captions.length - 1] ?? "") : (captions[activeIdx] ?? "");
+      captionEl.innerHTML = renderInlineMathText(rawCap);
     }
     if (prevBtn) prevBtn.disabled = !showAllMode && activeIdx <= 0;
     if (nextBtn) nextBtn.disabled = !showAllMode && activeIdx >= total - 1;

@@ -75,6 +75,7 @@ import {
   type PracticeSectorController,
 } from "./ui/practiceSector";
 import {
+  formatPorogapitDisplay,
   mountTrigUnitCircle,
   porogapitStepCaptions,
   renderAdvancedLinalgVisual,
@@ -163,14 +164,20 @@ import {
   renderInlineMathText,
   renderKatexHtml,
   renderNoteMathHtml,
+  renderStepMathHtml,
   showToast,
 } from "./ui/domUtils";
 import {
   type FloatingStepCard,
+  STEP_ZOOM_DEFAULT,
+  formatStepFontScalePct,
+  loadStepFontScale,
   mountStepPlayer,
   renderStepRowsHtml,
   renderStepsListSectionHtml,
+  saveStepFontScale,
   shouldCollapseStepsInAllMode,
+  stepFontScaleBy,
   wrapWithStepPlayer,
 } from "./ui/stepPlayer";
 import { appTemplate } from "./ui/appTemplate";
@@ -197,9 +204,10 @@ import {
 } from "./skins";
 import {
   type AndroidClipboardGlobal,
+  classifyBoardPasteText,
+  convertArrayMatricesToLatex,
   copyTextToClipboard,
   exportStepCardSvgToPng,
-  isProseOrStepsText,
   normalizePastedMathLatex,
   readTextFromClipboard,
 } from "./io/clipboardAndExport";
@@ -814,7 +822,7 @@ async function bootstrap(): Promise<void> {
             <div>
               <div class="about-title-row">
                 <h2 class="about-title">Mathra</h2>
-                <span class="about-ver-pill">v0.2.5 · Cosmos</span>
+                <span class="about-ver-pill">v0.2.7 · Cosmos</span>
               </div>
               <div class="about-tags">Gratis · Tanpa Iklan · Offline · Cepat</div>
             </div>
@@ -3533,9 +3541,10 @@ async function bootstrap(): Promise<void> {
             title = out.method_title;
 
             if (out.kind === "porogapit") {
-              title = `${out.method_title} = ${out.formatted_quotient}`;
+              const displayQuot = formatPorogapitDisplay(out.formatted_quotient);
+              title = `${out.method_title} = ${displayQuot}`;
               summaryText = out.formatted_quotient;
-              fullStepsText = `${block.expression} = ${out.formatted_quotient}`;
+              fullStepsText = `${block.expression} = ${displayQuot}`;
               playerCaptions = porogapitStepCaptions(out.trace);
               playerSteps = playerCaptions.length;
               const absDiv = out.trace.divisor.replace(/^-/, "");
@@ -3645,7 +3654,7 @@ async function bootstrap(): Promise<void> {
                 const n2 = Number(fm[4]);
                 const d2 = Number(fm[5]);
                 const fRes = computeFractionOp(n1, d1, fop, n2, d2);
-                title = `Operasi Pecahan = ${fRes.finalDisplay}`;
+                title = "Operasi Pecahan";
                 summaryText = fRes.finalDisplay;
                 fullStepsText = [
                   `${block.expression} = ${fRes.finalDisplay}`,
@@ -3881,7 +3890,7 @@ async function bootstrap(): Promise<void> {
                 ...out.steps.map((st, i) => `${i + 1}. ${st.description}`),
               ].join("\n");
             } else if (out.kind === "integral_visual") {
-              const stageHtml = renderIntegralVisualStage(out.visual, renderKatexHtml);
+              const stageHtml = renderIntegralVisualStage(out.visual, renderStepMathHtml);
               const collapseInAllMode = shouldCollapseStepsInAllMode(
                 out.kind,
                 out.visual.technique,
@@ -3908,7 +3917,7 @@ async function bootstrap(): Promise<void> {
               const stageHtml = renderInequalityVisualStage(
                 out.visual,
                 playerSteps,
-                renderKatexHtml,
+                renderStepMathHtml,
               );
               bodyHtml = wrapWithStepPlayer(
                 playerSteps,
@@ -3925,7 +3934,7 @@ async function bootstrap(): Promise<void> {
               ].join("\n");
             } else if (out.kind === "matrix_visual") {
               playerSteps = out.steps.length;
-              const stageHtml = renderMatrixVisualStage(out.visual, renderKatexHtml);
+              const stageHtml = renderMatrixVisualStage(out.visual, renderStepMathHtml);
               const collapseInAllMode = shouldCollapseStepsInAllMode(out.kind, out.visual.mode);
               bodyHtml = wrapWithStepPlayer(
                 playerSteps,
@@ -3942,7 +3951,7 @@ async function bootstrap(): Promise<void> {
               ].join("\n");
             } else if (out.kind === "human_visual") {
               playerSteps = out.steps.length;
-              const stageHtml = renderHumanVisualStage(out.visual, renderKatexHtml);
+              const stageHtml = renderHumanVisualStage(out.visual, renderStepMathHtml);
               bodyHtml = wrapWithStepPlayer(
                 playerSteps,
                 `${stageHtml}${renderStepsListSectionHtml(out.steps)}`,
@@ -3974,7 +3983,7 @@ async function bootstrap(): Promise<void> {
               ].join("\n");
             } else if (out.kind === "algebra_visual") {
               playerSteps = out.steps.length;
-              const stageHtml = renderAlgebraVisualStage(out.visual, renderKatexHtml);
+              const stageHtml = renderAlgebraVisualStage(out.visual, renderStepMathHtml);
               const collapseInAllMode = shouldCollapseStepsInAllMode(out.kind, out.visual.mode);
               bodyHtml = wrapWithStepPlayer(
                 playerSteps,
@@ -4233,35 +4242,30 @@ async function bootstrap(): Promise<void> {
     addItem("Tempel di sini", () => {
       void (async () => {
         const raw = await readTextFromClipboard();
-        const trimmed = raw.trim();
-        if (!trimmed) {
+        const decision = classifyBoardPasteText(raw);
+        if (decision.kind === "ignore") {
           openQuickPastePopover(dropWorldX, dropWorldY);
           return;
         }
-        if (isProseOrStepsText(trimmed)) {
-          const noteText = trimmed.length > 2000 ? `${trimmed.slice(0, 1997)}...` : trimmed;
+        if (decision.kind === "note") {
           const next = await upsertBoardBlock({
             id: `note_${Date.now()}`,
             x: dropWorldX,
             y: dropWorldY,
             label: null,
-            expression: noteText,
+            expression: decision.text,
             history_trail: [],
             on_board: true,
             is_answer: false,
             is_note: true,
-            title: "Catatan langkah",
+            title: "Catatan",
           });
           renderBoard(next);
           canvas.scheduleViewportSync();
-          showToast("Langkah ditempel sebagai kartu catatan");
+          showToast("Ditempel sebagai kartu catatan");
           return;
         }
-        const text = normalizePastedMathText(trimmed);
-        if (!text) {
-          openQuickPastePopover(dropWorldX, dropWorldY);
-          return;
-        }
+        const text = decision.text;
         if (text.length > 500) {
           showToast("Teks terlalu panjang untuk satu kartu");
           return;
@@ -4500,6 +4504,7 @@ async function bootstrap(): Promise<void> {
   let stepFsBackdrop: HTMLElement | null = null;
   const syncStepFullscreenBackdrop = () => {
     const hasFs = floatingSteps.some((s) => s.fullscreen) || boardWidgets.some((w) => w.fullscreen);
+    document.body.classList.toggle("has-step-fullscreen", hasFs);
     if (hasFs && !stepFsBackdrop) {
       stepFsBackdrop = document.createElement("div");
       stepFsBackdrop.className = "step-fs-backdrop";
@@ -4520,9 +4525,29 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  let stepFontScale = loadStepFontScale();
+
+  const syncAllStepFontScales = () => {
+    const pctText = formatStepFontScalePct(stepFontScale);
+    document.querySelectorAll<HTMLElement>(".step-float-card").forEach((card) => {
+      card.style.setProperty?.("--step-font-scale", String(stepFontScale));
+      const pctBtn = card.querySelector<HTMLButtonElement>("[data-step-zoom-reset]");
+      if (pctBtn) pctBtn.textContent = pctText;
+      const decBtn = card.querySelector<HTMLButtonElement>("[data-step-zoom-dec]");
+      const incBtn = card.querySelector<HTMLButtonElement>("[data-step-zoom-inc]");
+      if (decBtn) decBtn.disabled = stepFontScale <= 0.901;
+      if (incBtn) incBtn.disabled = stepFontScale >= 1.499;
+    });
+  };
+
   const applyStepFullscreenState = (el: HTMLElement, st: FloatingStepCard, z: number) => {
     const isFs = Boolean(st.fullscreen);
     el.classList.toggle("is-fullscreen", isFs);
+    el.style.setProperty?.("--step-font-scale", String(stepFontScale));
+    const zoomGroup = el.querySelector<HTMLElement>("[data-step-zoom-group]");
+    if (zoomGroup) {
+      zoomGroup.hidden = !isFs;
+    }
     const fsBtn = el.querySelector<HTMLButtonElement>("[data-step-fs]");
     if (fsBtn) {
       fsBtn.textContent = isFs ? "⤡ Kecil" : "⤢ Penuh";
@@ -5490,6 +5515,11 @@ async function bootstrap(): Promise<void> {
             <button class="step-link-pill" data-step-link="1" type="button" hidden></button>
           </div>
           <div class="step-float-actions">
+            <div class="step-zoom-group" data-step-zoom-group="1" hidden>
+              <button class="btn-subtle step-zoom-btn" data-step-zoom-dec="1" type="button" title="Perkecil teks langkah">A−</button>
+              <button class="btn-subtle step-zoom-pct" data-step-zoom-reset="1" type="button" title="Kembalikan ukuran standar">${formatStepFontScalePct(stepFontScale)}</button>
+              <button class="btn-subtle step-zoom-btn" data-step-zoom-inc="1" type="button" title="Perbesar teks langkah">A+</button>
+            </div>
             <button class="btn-subtle w-icon-btn" data-step-color="1" type="button" title="Ganti warna neon"><span class="w-color-dot"></span></button>
             <button class="btn-subtle w-icon-btn" data-step-connect="1" type="button" title="Hubungkan ke kartu atau widget lain">${ICON_LINK}</button>
             ${st.bodyHtml.includes("<svg") ? `<button class="btn-subtle step-png-btn" data-step-png="1" type="button" title="Simpan visual ke gambar PNG">${ICON_EXPORT_PNG_SVG}<span>PNG</span></button>` : ""}
@@ -5542,6 +5572,22 @@ async function bootstrap(): Promise<void> {
           void exportStepCardSvgToPng(el, st.title);
         });
       }
+
+      el.querySelector("[data-step-zoom-dec]")?.addEventListener("click", (ce) => {
+        ce.stopPropagation();
+        stepFontScale = saveStepFontScale(stepFontScaleBy(stepFontScale, -1));
+        syncAllStepFontScales();
+      });
+      el.querySelector("[data-step-zoom-inc]")?.addEventListener("click", (ce) => {
+        ce.stopPropagation();
+        stepFontScale = saveStepFontScale(stepFontScaleBy(stepFontScale, 1));
+        syncAllStepFontScales();
+      });
+      el.querySelector("[data-step-zoom-reset]")?.addEventListener("click", (ce) => {
+        ce.stopPropagation();
+        stepFontScale = saveStepFontScale(STEP_ZOOM_DEFAULT);
+        syncAllStepFontScales();
+      });
 
       el.querySelector("[data-step-copy]")!.addEventListener("click", (ce) => {
         ce.stopPropagation();
@@ -5675,6 +5721,7 @@ async function bootstrap(): Promise<void> {
 
       spatialLayer.appendChild(el);
       applyStepFullscreenState(el, st, z);
+      syncAllStepFontScales();
       const trigRoot = el.querySelector<HTMLElement>(".trig-vis-root");
       if (trigRoot) {
         mountTrigUnitCircle(trigRoot);
@@ -6083,8 +6130,9 @@ async function bootstrap(): Promise<void> {
 
   document.getElementById("btn-add-block")?.addEventListener("click", async () => {
     const labelInput = document.getElementById("block-label") as HTMLInputElement;
-    const expr = (mf?.value ?? "").trim();
-    if (!expr) return;
+    const rawExpr = (mf?.value ?? "").trim();
+    if (!rawExpr) return;
+    const expr = convertArrayMatricesToLatex(rawExpr);
     const label = labelInput.value.trim() || null;
     const countOnBoard = latestSnapshot?.blocks.filter((b) => b.on_board).length ?? 0;
     const baseScreenX = isNarrowScreen()
@@ -6380,10 +6428,46 @@ async function bootstrap(): Promise<void> {
     activeOverlay = pop;
     const ta = pop.querySelector<HTMLTextAreaElement>("[data-qp-txt]")!;
 
+    const placeNoteOnBoard = async (
+      noteText: string,
+      noteTitle: string,
+      worldX?: number,
+      worldY?: number,
+    ) => {
+      let wx = worldX;
+      let wy = worldY;
+      if (wx === undefined || wy === undefined) {
+        const stageEl = document.getElementById("canvas-stage");
+        const r = stageEl ? stageEl.getBoundingClientRect() : { width: 960, height: 640 };
+        wx = Math.round(canvas.screenToWorldX(r.width * 0.5 - 110));
+        wy = Math.round(canvas.screenToWorldY(r.height * 0.36));
+      }
+      const next = await upsertBoardBlock({
+        id: `note_${Date.now()}`,
+        x: wx,
+        y: wy,
+        label: null,
+        expression: noteText,
+        history_trail: [],
+        on_board: true,
+        is_answer: false,
+        is_note: true,
+        title: noteTitle,
+      });
+      renderBoard(next);
+      canvas.scheduleViewportSync();
+    };
+
     const commitToBoard = async () => {
-      const cleaned = normalizePastedMathText(ta.value);
+      const decision = classifyBoardPasteText(ta.value);
       closeOverlay();
-      if (!cleaned) return;
+      if (decision.kind === "ignore") return;
+      if (decision.kind === "note") {
+        await placeNoteOnBoard(decision.text, "Catatan", dropWorldX, dropWorldY);
+        showToast("Ditempel sebagai kartu catatan");
+        return;
+      }
+      const cleaned = decision.text;
       if (dropWorldX !== undefined && dropWorldY !== undefined) {
         const next = await upsertBoardBlock({
           id: `pst_${Date.now()}`,
@@ -6422,40 +6506,42 @@ async function bootstrap(): Promise<void> {
     requestAnimationFrame(() => ta.focus());
   };
 
+  const createPastedNoteCard = async (noteText: string, noteTitle = "Catatan") => {
+    const stageEl = document.getElementById("canvas-stage");
+    const r = stageEl ? stageEl.getBoundingClientRect() : { width: 960, height: 640 };
+    const wx = Math.round(canvas.screenToWorldX(r.width * 0.5 - 110));
+    const wy = Math.round(canvas.screenToWorldY(r.height * 0.36));
+    const next = await upsertBoardBlock({
+      id: `note_${Date.now()}`,
+      x: wx,
+      y: wy,
+      label: null,
+      expression: noteText,
+      history_trail: [],
+      on_board: true,
+      is_answer: false,
+      is_note: true,
+      title: noteTitle,
+    });
+    renderBoard(next);
+    canvas.scheduleViewportSync();
+  };
+
   document.getElementById("btn-paste-quick")?.addEventListener("click", () => {
     void (async () => {
       const raw = await readTextFromClipboard();
-      const trimmed = raw.trim();
-      if (trimmed && isProseOrStepsText(trimmed)) {
-        const noteText = trimmed.length > 2000 ? `${trimmed.slice(0, 1997)}...` : trimmed;
-        const stageEl = document.getElementById("canvas-stage");
-        const r = stageEl ? stageEl.getBoundingClientRect() : { width: 960, height: 640 };
-        const wx = Math.round(canvas.screenToWorldX(r.width * 0.5 - 110));
-        const wy = Math.round(canvas.screenToWorldY(r.height * 0.36));
-        const next = await upsertBoardBlock({
-          id: `note_${Date.now()}`,
-          x: wx,
-          y: wy,
-          label: null,
-          expression: noteText,
-          history_trail: [],
-          on_board: true,
-          is_answer: false,
-          is_note: true,
-          title: "Catatan langkah",
-        });
-        renderBoard(next);
-        canvas.scheduleViewportSync();
-        showToast("Langkah ditempel sebagai kartu catatan");
+      const decision = classifyBoardPasteText(raw);
+      if (decision.kind === "note") {
+        await createPastedNoteCard(decision.text, "Catatan");
+        showToast("Ditempel sebagai kartu catatan");
         if (isAutoHide) setPeekOpen(false);
         return;
       }
-      const cleaned = normalizePastedMathText(trimmed);
-      if (cleaned && cleaned.length <= 500) {
+      if (decision.kind === "formula" && decision.text.length <= 500) {
         if (mf) {
-          mf.value = cleaned;
+          mf.value = decision.text;
         }
-        await placeFormulaOnBoard(cleaned);
+        await placeFormulaOnBoard(decision.text);
         showToast("Ditempel dari clipboard ke papan");
         if (isAutoHide) setPeekOpen(false);
         return;
@@ -6464,7 +6550,7 @@ async function bootstrap(): Promise<void> {
     })();
   });
 
-  // Paste formula onto the board with Ctrl+V when no text field is focused.
+  // Paste formula (or JSON/prose note) onto the board with Ctrl+V when no text field is focused.
   document.addEventListener("paste", (pe) => {
     const activeEl = document.activeElement as HTMLElement | null;
     if (
@@ -6481,13 +6567,18 @@ async function bootstrap(): Promise<void> {
     // Do not intercept pasted images/files.
     if (pe.clipboardData?.files && pe.clipboardData.files.length > 0) return;
     const rawText = pe.clipboardData?.getData("text/plain")?.trim();
-    if (!rawText || rawText.length > 500) return;
-    // Do not intercept serialized JSON/internal Mathra payloads or multi-sentence prose notes.
-    if (/^\s*[\[{]\s*"/.test(rawText) || isProseOrStepsText(rawText)) return;
-    const text = normalizePastedMathLatex(rawText);
-    if (!text) return;
+    if (!rawText || rawText.length > 2000) return;
+    const decision = classifyBoardPasteText(rawText);
+    if (decision.kind === "ignore") return;
     pe.preventDefault();
-    void placeFormulaOnBoard(text);
+    if (decision.kind === "note") {
+      void createPastedNoteCard(decision.text, "Catatan").then(() => {
+        showToast("Ditempel sebagai kartu catatan");
+      });
+      return;
+    }
+    if (decision.text.length > 500) return;
+    void placeFormulaOnBoard(decision.text);
   });
 
   // Interactive Statistik Widget Cards pinned directly on Papan (replacing legacy Statistik page).

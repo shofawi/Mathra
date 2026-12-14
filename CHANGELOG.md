@@ -2,6 +2,27 @@
 
 Seluruh perubahan penting pada Mathra dicatat di berkas ini.
 
+## [0.2.7] - 2026-12-14
+
+### Bedah Langkah & Alur Kalkulus
+- Menambahkan field opsional `sub_steps` pada `LinearStep` beserta tombol lipat satu tingkat `Dari mana?` di kartu langkah, sehingga rincian turunan $u, v, u', v'$ dan turunan substitusi bisa dibuka seperlunya tanpa mengubah hitungan langkah pemutar.
+- Menerapkan perambatan rencana antiturunan (`Plan Propagation`) dan substitusi sebelum evaluasi (`Show-Before-Eval`) pada integral tentu, sehingga alasan metode, perubahan batas $x \to u$, dan substitusi batas mentah terlihat sebelum angka akhir `RBig`.
+- Merapikan integral parsial (`ByParts`): menghilangkan koefisien `1` pada `du = dx`, menyederhanakan hasil kali `u * v`, menampilkan integral sisa $\int v\,du$ dan bentuk jabaran sebelum pemfaktoran, serta mengarahkan $\int c\ln(ax+b)\,dx$ ke jalur parsial.
+- Menambahkan analisis tanda eksak (`is_strictly_positive_real`) untuk menghilangkan tanda mutlak pada $\ln(|u|)$ saat $u > 0$ selalu berlaku, serta penyederhanaan hasil bagi polinomial eksak (`poly_gcd`) pada aturan pembagian turunan seperti $\frac{x^2 - 4}{x - 2} \to 1$.
+
+### Mode Penuh, Notasi Buku Teks, & Kartu Visual
+- Merender rumus langkah utama memakai `\displaystyle` dengan skala otomatis saat mode `Penuh` aktif dan tombol zoom `A−` / `%` / `A+` (`90%` sampai `150%`) yang tersimpan di `localStorage`.
+- Menghapus `backdrop-filter: blur()` dari latar modal `Penuh`, mengisolasi reflow modal dengan `contain: layout style`, menjeda animasi latar belakang sementara, dan menjaga posisi gulir tetap diam saat tombol `Dari mana?` / `Tutup rincian` diklik.
+- Menghilangkan `\cdot` berlebih pada perkalian implisit yang aman untuk roundtrip (`6x`, `2x(x-2)`, `x e^{3x}`), merender inline math `$...$` di seluruh deskripsi langkah serta banner grafik turunan, dan melipat rincian teks berulang di mode `Semua`.
+- Memperbarui kartu `Operasi Pecahan` dan label `Pecahan senilai` FPB ke KaTeX (`\frac`/`\tfrac`) dengan proporsi batang pecahan campuran `1 utuh` dan sisa yang seimbang, memperbaiki Porogapit desimal (`0,75` dan penanda pinjaman `18 -> 180`), serta menaikkan kontras SVG `Porogapit Bulat & Sisa` di tema gelap.
+- Merapikan `Eliminasi Gauss-Jordan` (inline math di deskripsi, kebalikan eksak pivot pecahan tanpa `\frac{1}{\frac{a}{b}}`, serta panah transformasi `\Longrightarrow`), memperbaiki notasi langkah metode Horner, memformat pemisah ribuan `\,` pada penjabaran pangkat bulat seperti `8^9`, dan mencegah angka raksasa (`8^50`) terpotong scrollbar atau berulang di deskripsi.
+- Memperluas router metode `det(M)` agar langsung menawarkan Determinan Sarrus/2×2, Gauss-Jordan, dan LU serta menghapus kurung ganda `det((...))` di pretty-printer.
+
+### Catatan LaTeX, Paste Kanvas, & Perbaikan Lintas Platform
+- Menambahkan render LaTeX inline (`$...$`, `\(...\)`) dan display (`$$...$$`, `\[...\]`) pada mode baca kartu catatan (`DATA SLATE`) sambil tetap menyimpan teks mentah saat disunting.
+- Menambahkan normalisasi tempel `Ctrl+V` di Papan Utama (`normalizePastedMathLatex`), konversi otomatis matriks array `[[...]]` ke `\begin{bmatrix}...\end{bmatrix}`, dan guard `classifyBoardPasteText` agar objek JSON atau array berkutip dialihkan aman ke kartu catatan dengan kurung kurawal tetap utuh.
+- Membereskan scrollbar ganda pada opsi pecahan di Windows WebView2, posisi docking probe agar tidak menutupi label bawah, topbar & padding kamera Android Portrait, serta reflow orientasi Portrait dan Landscape tanpa mereset progres sektor.
+
 ## [0.2.5] - 2026-12-14
 
 ### Sektor Latihan & Tata Letak Orbital

@@ -5,6 +5,7 @@ import type {
   MatrixVisualTrace,
 } from "../bridge";
 import { esc, formatRulerTick, niceRulerStep } from "./shared";
+import { renderInlineMathText } from "../ui/domUtils";
 
 /**
  * Renders an animated number-line ruler (auto-window Heckbert 1-2-5 scale), sign-test (`+ / −`
@@ -1186,17 +1187,22 @@ export function renderAlgebraVisualStage(
       return `<div class="fgcd-bar" style="--fgcd-den:${den}">${cells}</div>`;
     };
 
+    const origLblLatex = `\\tfrac{${visual.orig_num}}{${visual.orig_den}}`;
+    const redLblLatex =
+      visual.red_den === "1"
+        ? visual.red_num
+        : `\\tfrac{${visual.red_num}}{${visual.red_den}}`;
     const barsHtml =
       visual.orig_bar_parts && visual.red_bar_parts
         ? `
           <div class="fgcd-bars-card" data-iv-min-step="2">
             <span class="iv-box-label">Pecahan senilai (panjang arsiran sama persis)</span>
             <div class="fgcd-bar-row">
-              <span class="fgcd-bar-lbl">${esc(visual.orig_num)}/${esc(visual.orig_den)}</span>
+              <span class="fgcd-bar-lbl">${renderKatex(origLblLatex)}</span>
               ${renderFracBar(visual.orig_bar_parts[0], visual.orig_bar_parts[1], "is-orig")}
             </div>
             <div class="fgcd-bar-row">
-              <span class="fgcd-bar-lbl">${esc(visual.red_num)}/${esc(visual.red_den)}</span>
+              <span class="fgcd-bar-lbl">${renderKatex(redLblLatex)}</span>
               ${renderFracBar(visual.red_bar_parts[0], visual.red_bar_parts[1], "is-red")}
             </div>
           </div>`
@@ -1361,7 +1367,7 @@ export function renderAlgebraVisualStage(
         return `
           <div class="obe-frame" data-iv-exact-step="${fr.step_idx}">
             <div class="obe-frame-head">
-              <span class="kab-step-badge">${esc(fr.op_label)}</span>
+              <span class="kab-step-badge">${renderInlineMathText(fr.op_label, renderKatex)}</span>
               <span class="obe-op-pill">${renderKatex(fr.op_latex)}</span>
             </div>
             <div class="obe-mat-wrap">

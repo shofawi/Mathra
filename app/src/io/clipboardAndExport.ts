@@ -61,6 +61,123 @@ const unwrapOuterMathbf = (s: string): string => {
   return s;
 };
 
+/** Splits a bracket/brace/paren-balanced list by top-level commas. */
+const splitTopLevelComma = (inner: string): string[] | null => {
+  const parts: string[] = [];
+  let start = 0;
+  let parenDepth = 0;
+  let braceDepth = 0;
+  let bracketDepth = 0;
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (ch === "(") parenDepth += 1;
+    else if (ch === ")") parenDepth -= 1;
+    else if (ch === "{") braceDepth += 1;
+    else if (ch === "}") braceDepth -= 1;
+    else if (ch === "[") bracketDepth += 1;
+    else if (ch === "]") bracketDepth -= 1;
+    else if (ch === "," && parenDepth === 0 && braceDepth === 0 && bracketDepth === 0) {
+      parts.push(inner.slice(start, i).trim());
+      start = i + 1;
+    }
+    if (parenDepth < 0 || braceDepth < 0 || bracketDepth < 0) return null;
+  }
+  if (parenDepth !== 0 || braceDepth !== 0 || bracketDepth !== 0) return null;
+  parts.push(inner.slice(start).trim());
+  return parts;
+};
+
+/**
+ * Safely converts valid 2D rectangular array matrices (`[[a, b], [c, d]]`, `det([[...]])`,
+ * `[[...]] + [[...]]`) into LaTeX `\begin{bmatrix} a & b \\ c & d \end{bmatrix}`.
+ * Leaves JSON payloads, jagged arrays, quoted strings, and plain prose completely untouched.
+ */
+export const convertArrayMatricesToLatex = (input: string): string => {
+  if (!input.includes("[")) return input;
+  // Never touch JSON objects/strings or key-value maps
+  if (/["':]/.test(input) && /^\s*[\[{]/.test(input)) return input;
+
+  let out = "";
+  let i = 0;
+  const n = input.length;
+
+  while (i < n) {
+    if (input[i] === "[") {
+      // Find matching closing `]`
+      let depth = 0;
+      let endIdx = -1;
+      for (let j = i; j < n; j += 1) {
+        if (input[j] === "[") depth += 1;
+        else if (input[j] === "]") {
+          depth -= 1;
+          if (depth === 0) {
+            endIdx = j;
+            break;
+          }
+        }
+      }
+
+      if (endIdx > i + 3) {
+        const inner = input.slice(i + 1, endIdx).trim();
+        if (inner.startsWith("[") && inner.endsWith("]")) {
+          const rawRows = splitTopLevelComma(inner);
+          if (rawRows && rawRows.length >= 1 && rawRows.length <= 12) {
+            const parsedRows: string[][] = [];
+            let expectedCols = -1;
+            let valid = true;
+
+            for (const rowStr of rawRows) {
+              if (!rowStr.startsWith("[") || !rowStr.endsWith("]")) {
+                valid = false;
+                break;
+              }
+              const rowInner = rowStr.slice(1, -1).trim();
+              if (!rowInner || rowInner.includes("[") || rowInner.includes("]")) {
+                valid = false;
+                break;
+              }
+              const cells = splitTopLevelComma(rowInner);
+              if (!cells || cells.length === 0 || cells.length > 12) {
+                valid = false;
+                break;
+              }
+              if (expectedCols === -1) expectedCols = cells.length;
+              else if (cells.length !== expectedCols) {
+                valid = false;
+                break;
+              }
+              for (const cell of cells) {
+                if (
+                  !cell ||
+                  /["':;\n]/.test(cell) ||
+                  /\b(?:true|false|null)\b/i.test(cell) ||
+                  cell.split(/\s+/).filter((w) => /^[A-Za-z]{4,}$/.test(w)).length >= 2
+                ) {
+                  valid = false;
+                  break;
+                }
+              }
+              if (!valid) break;
+              parsedRows.push(cells);
+            }
+
+            if (valid && parsedRows.length >= 1 && expectedCols >= 1) {
+              const body = parsedRows.map((r) => r.join(" & ")).join(" \\\\ ");
+              out += `\\begin{bmatrix} ${body} \\end{bmatrix}`;
+              i = endIdx + 1;
+              continue;
+            }
+          }
+        }
+      }
+    }
+    out += input[i];
+    i += 1;
+  }
+
+  return out;
+};
+
 /**
  * Normalizes pasted LaTeX / math expressions from browsers, PDFs, or AI chats for direct board
  * card creation without breaking plain text or unmatched `$`.
@@ -95,7 +212,7 @@ export const normalizePastedMathLatex = (raw: string): string => {
     if (s === before) break;
   }
 
-  return s
+  const normalized = s
     .replace(/\r?\n+/g, " ")
     // Strip LaTeX display/style macros and spacing commands
     .replace(/\\(?:displaystyle|textstyle|scriptstyle|scriptscriptstyle)\b/g, " ")
@@ -119,6 +236,71 @@ export const normalizePastedMathLatex = (raw: string): string => {
     .replace(/√\s*(\d+(?:\.\d+)?)/g, "sqrt($1)")
     .replace(/\s+/g, " ")
     .trim();
+
+  return convertArrayMatricesToLatex(normalized);
+};
+
+export type BoardPasteKind = "formula" | "note" | "ignore";
+
+/**
+ * Returns true when `raw` looks like a JSON object/array with quoted keys/strings or
+ * non-matrix JSON data that should never be parsed as a math formula.
+ */
+export const isJsonOrQuotedNonMathText = (raw: string): boolean => {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (isWrappedMathDelimiter(trimmed)) return false;
+
+  if (
+    (trimmed.startsWith("{") && trimmed.endsWith("}")) ||
+    (trimmed.startsWith("[") && trimmed.endsWith("]"))
+  ) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (parsed !== null && typeof parsed === "object") {
+        if (!Array.isArray(parsed)) {
+          return true;
+        }
+        const isPureNumericMatrix =
+          parsed.length >= 1 &&
+          parsed.every(
+            (row) =>
+              Array.isArray(row) &&
+              row.length >= 1 &&
+              row.length === (parsed[0] as unknown[]).length &&
+              row.every((cell) => typeof cell === "number" && Number.isFinite(cell)),
+          );
+        if (!isPureNumericMatrix) {
+          return true;
+        }
+      }
+    } catch {
+      // Not strict JSON; continue to heuristic checks below.
+    }
+  }
+
+  // Quoted string literals (e.g. `"a": [[1, 2]]`) are never valid math expressions.
+  if (/"[^"\n]*"/.test(trimmed)) return true;
+  // Key-value object braces `{ key: value }`
+  if (/^\{[\s\S]*:[\s\S]*\}$/.test(trimmed)) return true;
+
+  return false;
+};
+
+/**
+ * Classifies pasted plain text on the Main Board into a math formula card or a DATA SLATE note,
+ * preserving raw braces `{...}` for JSON/non-math text.
+ */
+export const classifyBoardPasteText = (raw: string): { kind: BoardPasteKind; text: string } => {
+  const trimmed = raw.trim();
+  if (!trimmed) return { kind: "ignore", text: "" };
+  if (isJsonOrQuotedNonMathText(trimmed) || isProseOrStepsText(trimmed)) {
+    const noteText = trimmed.length > 2000 ? `${trimmed.slice(0, 1997)}...` : trimmed;
+    return { kind: "note", text: noteText };
+  }
+  const cleaned = normalizePastedMathLatex(trimmed);
+  if (!cleaned) return { kind: "ignore", text: "" };
+  return { kind: "formula", text: cleaned };
 };
 
 export const isProseOrStepsText = (raw: string): boolean => {
