@@ -1632,21 +1632,28 @@ pub fn eval_truth_table_str(input: &str) -> Result<HumanMethodEval, MathError> {
     };
 
     let formula_pretty = ast.pretty_top();
+    let formula_latex = formula_pretty
+        .replace('¬', r"\neg ")
+        .replace('∧', r"\land")
+        .replace('∨', r"\lor")
+        .replace('⊕', r"\oplus")
+        .replace('↔', r"\leftrightarrow")
+        .replace('→', r"\to");
     let display = format!("{classification} ({true_count}/{total_rows} Benar)");
     let summary_latex = format!(r"\text{{{classification}}}\;({true_count}/{total_rows}\;\text{{Benar}})");
 
     let steps = vec![
         LinearStep {
             kind: LinearStepKind::Initial,
-            description: format!("Terdapat {} variabel ({}), sehingga tabel kebenaran memiliki 2^{} = {total_rows} baris kombinasi", vars.len(), vars.join(", "), vars.len()),
+            description: format!("Terdapat {} variabel ({}), sehingga tabel kebenaran memiliki $2^{{{}}} = {total_rows}$ baris kombinasi", vars.len(), vars.join(", "), vars.len()),
             left_latex: format!(r"\text{{Variabel: }}{}", vars.join(", ")),
             right_latex: format!(r"2^{{{}}} = {total_rows}\;\text{{baris}}", vars.len()),
             sub_steps: Vec::new(),
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
-            description: format!("Kolom akhir `{formula_pretty}` bernilai Benar pada {true_count} dari {total_rows} baris → {classification}"),
-            left_latex: format!(r"\text{{{formula_pretty}}}"),
+            description: format!("Kolom akhir ${formula_latex}$ bernilai Benar pada {true_count} dari {total_rows} baris ({classification})"),
+            left_latex: formula_latex.clone(),
             right_latex: summary_latex.clone(),
             sub_steps: Vec::new(),
         },
@@ -1655,7 +1662,7 @@ pub fn eval_truth_table_str(input: &str) -> Result<HumanMethodEval, MathError> {
     Ok(HumanMethodEval {
         method_id: "human_truth_table".into(),
         method_title: "Tabel Kebenaran & Logika Proposisi".into(),
-        expr_latex: format!(r"\text{{{formula_pretty}}}"),
+        expr_latex: formula_latex,
         display,
         summary_latex,
         visual: HumanVisualTrace::TruthTable(TruthTableVisualTrace {

@@ -8,6 +8,10 @@
     "build": "tsc --noEmit && vite build",
     "smoke": "node scripts/ui_smoke_bench.mjs",
     "test:unit": "node --test scripts/frontend_unit_tests.mjs",
+    "verify:katex": "node scripts/verify_katex_strict.mjs",
+    "verify:journeys": "node scripts/verify_ui_journeys.mjs",
+    "verify:fast": "npm run build && npm run test:unit && npm run verify:katex",
+    "verify:full": "npm run verify:fast && npm run smoke && npm run verify:journeys",
     "preview": "vite preview",
     "tauri": "tauri"
   },

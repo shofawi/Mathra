@@ -1310,6 +1310,12 @@ pub fn eval_complex_str(
         ),
     )];
 
+    let mod_tex = if (mod_f - mod_f.round()).abs() < 1e-10 {
+        format!("{}", mod_f.round() as i64)
+    } else {
+        format!(r"\sqrt{{{mod_sq_s}}}")
+    };
+    let polar_tex = format!(r"{mod_tex}(\cos {arg_s} + i\sin {arg_s})");
     let steps = vec![
         LinearStep::new(
             LinearStepKind::Initial,
@@ -1329,7 +1335,7 @@ pub fn eval_complex_str(
         .with_sub_steps(mod_subs),
         LinearStep::new(
             LinearStepKind::Conclude,
-            format!(r"Konjugat $\bar{{z}} = {conj_s}$, bentuk polar ${polar_s}$, dan bentuk Euler"),
+            format!(r"Konjugat $\bar{{z}} = {conj_s}$, bentuk polar ${polar_tex}$, dan bentuk Euler"),
             r"\bar{z}",
             conj_s.clone(),
         ),

@@ -1,0 +1,424 @@
+//! Mathematical Plug-Back Oracles & Global `LinearStep` Invariants.
+//!
+//! Independently verifies exact solver outputs by substituting solutions back into the
+//! original mathematical objects (not string matching), and sweeps all solver domains +
+//! all 12 Sektor Latihan generator topics to guarantee structural step invariants.
+
+use std::collections::BTreeMap;
+
+use mathra_core::{
+    Difficulty, EquationOutcome, ExactValue, LinearStep, MethodStepsOutput, QuestionMode,
+    SystemSolution, antiderivative_expr, available_methods, eval_str, generate_question,
+    generate_steps_by_method, list_generator_topics, parse_expr, solve_equation_str,
+    solve_inequality_str, solve_system_str,
+};
+
+fn count_unescaped_dollars(s: &str) -> usize {
+    let bytes = s.as_bytes();
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'$' {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+fn assert_no_bad_tokens(s: &str, ctx: &str) {
+    assert!(
+        !s.contains("NaN") && !s.contains("Infinity") && !s.contains("inf_err"),
+        "{ctx}: numeric poison token found in `{s}`"
+    );
+}
+
+fn extract_steps(out: &MethodStepsOutput) -> (&str, &[LinearStep]) {
+    match out {
+        MethodStepsOutput::StepsList {
+            summary_latex,
+            steps,
+            ..
+        }
+        | MethodStepsOutput::IntegralVisual {
+            summary_latex,
+            steps,
+            ..
+        }
+        | MethodStepsOutput::AlgebraVisual {
+            summary_latex,
+            steps,
+            ..
+        }
+        | MethodStepsOutput::MatrixVisual {
+            summary_latex,
+            steps,
+            ..
+        }
+        | MethodStepsOutput::InequalityVisual {
+            summary_latex,
+            steps,
+            ..
+        }
+        | MethodStepsOutput::HumanVisual {
+            summary_latex,
+            steps,
+            ..
+        }
+        | MethodStepsOutput::RadixVisual {
+            summary_latex,
+            steps,
+            ..
+        } => (summary_latex.as_str(), steps.as_slice()),
+        MethodStepsOutput::TrigVisual { steps, .. } => ("", steps.as_slice()),
+        MethodStepsOutput::Porogapit { .. } | MethodStepsOutput::ColumnMul { .. } => ("", &[]),
+    }
+}
+
+fn assert_global_step_invariants(out: &MethodStepsOutput, ctx: &str) {
+    let (summary, steps) = extract_steps(out);
+    assert_no_bad_tokens(summary, &format!("{ctx}::summary"));
+    for (idx, st) in steps.iter().enumerate() {
+        let sctx = format!("{ctx}::step[{idx}]");
+        assert!(
+            !st.description.trim().is_empty(),
+            "{sctx}: description must not be empty"
+        );
+        assert_no_bad_tokens(&st.description, &sctx);
+        assert_no_bad_tokens(&st.left_latex, &sctx);
+        assert_no_bad_tokens(&st.right_latex, &sctx);
+        assert_eq!(
+            count_unescaped_dollars(&st.description) % 2,
+            0,
+            "{sctx}: unbalanced `$` in description: `{}`",
+            st.description
+        );
+        assert!(
+            st.sub_steps.len() <= 8,
+            "{sctx}: sub_steps length {} exceeds max 8",
+            st.sub_steps.len()
+        );
+        for (sidx, sub) in st.sub_steps.iter().enumerate() {
+            let subctx = format!("{sctx}::sub[{sidx}]");
+            assert!(
+                sub.sub_steps.is_empty(),
+                "{subctx}: nested sub_steps forbidden (must be 1-level flat)"
+            );
+            assert!(
+                !sub.description.trim().is_empty(),
+                "{subctx}: sub_step description must not be empty"
+            );
+            assert_no_bad_tokens(&sub.description, &subctx);
+            assert_no_bad_tokens(&sub.left_latex, &subctx);
+            assert_no_bad_tokens(&sub.right_latex, &subctx);
+            assert_eq!(
+                count_unescaped_dollars(&sub.description) % 2,
+                0,
+                "{subctx}: unbalanced `$` in sub_step description: `{}`",
+                sub.description
+            );
+        }
+    }
+}
+
+#[test]
+fn oracle_plug_back_equations() {
+    let env = BTreeMap::new();
+    let cases = [
+        ("2*x + 5 = 5*x - 4", "2*x + 5", "5*x - 4"),
+        ("3*(x - 2) = 15", "3*(x - 2)", "15"),
+        ("x^2 - 5*x + 6 = 0", "x^2 - 5*x + 6", "0"),
+        ("2*x^2 + 5*x + 2 = 0", "2*x^2 + 5*x + 2", "0"),
+        ("x^2 - 6*x + 2 = 0", "x^2 - 6*x + 2", "0"),
+        ("x^2 - 4*x + 4 = 0", "x^2 - 4*x + 4", "0"),
+        ("x^3 - x - 2 = 0", "x^3 - x - 2", "0"),
+        ("cos(x) = x", "cos(x)", "x"),
+    ];
+
+    let empty_f64 = BTreeMap::new();
+    for (eq, lhs_s, rhs_s) in cases {
+        let out = solve_equation_str(eq, &env)
+            .unwrap_or_else(|e| panic!("equation `{eq}` failed: {e}"));
+        let lhs = parse_expr(lhs_s).unwrap();
+        let rhs = parse_expr(rhs_s).unwrap();
+        let roots_f64: Vec<f64> = match &out {
+            EquationOutcome::Linear { trace } => match &trace.solution {
+                mathra_core::LinearSolution::Unique(v) => vec![v.to_f64()],
+                other => panic!("expected unique linear root for `{eq}`, got {other:?}"),
+            },
+            EquationOutcome::Quadratic { roots, .. } => roots.iter().map(ExactValue::to_f64).collect(),
+            EquationOutcome::NumericRoots { roots, .. } => roots.clone(),
+            other => panic!("unexpected outcome for `{eq}`: {other:?}"),
+        };
+        assert!(!roots_f64.is_empty(), "expected >= 1 root for `{eq}`");
+        for r in roots_f64 {
+            let lv = lhs.eval_f64("x", r, &empty_f64);
+            let rv = rhs.eval_f64("x", r, &empty_f64);
+            let err = (lv - rv).abs();
+            assert!(
+                err < 1e-6,
+                "plug-back failed on `{eq}` at x={r}: lhs={lv}, rhs={rv}, |err|={err}"
+            );
+        }
+    }
+}
+
+#[test]
+fn oracle_plug_back_indefinite_integrals_by_central_diff() {
+    let cases: &[(&str, &[f64])] = &[
+        ("3*x^2 + 2*x - 5", &[-2.0, -0.5, 0.7, 1.5, 3.0]),
+        ("x * (1 + x^2)^3", &[-1.5, -0.4, 0.3, 1.1, 2.0]),
+        ("x * exp(3*x)", &[-1.0, -0.3, 0.2, 0.8, 1.2]),
+        ("ln(2*x + 3)", &[-0.5, 0.2, 1.0, 2.5, 4.0]),
+        ("1 / (3*x^2 + 2)", &[-2.0, -0.7, 0.0, 0.9, 2.1]),
+        ("sin(2*x) + cos(3*x)", &[-1.2, -0.4, 0.5, 1.3, 2.2]),
+    ];
+
+    let empty_f64 = BTreeMap::new();
+    let h = 1e-6;
+    for &(integrand_s, pts) in cases {
+        let f = parse_expr(integrand_s).unwrap();
+        let big_f = antiderivative_expr(&f, "x")
+            .unwrap_or_else(|| panic!("antiderivative failed for `{integrand_s}`"));
+        for &x in pts {
+            let num_deriv = (big_f.eval_f64("x", x + h, &empty_f64)
+                - big_f.eval_f64("x", x - h, &empty_f64))
+                / (2.0 * h);
+            let expected = f.eval_f64("x", x, &empty_f64);
+            let tol = 1e-5 * (1.0 + expected.abs());
+            assert!(
+                (num_deriv - expected).abs() < tol,
+                "FTC plug-back failed for `{integrand_s}` at x={x}: dF/dx={num_deriv}, f(x)={expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn oracle_plug_back_matrix_inverse_and_linear_systems() {
+    let env = BTreeMap::new();
+
+    // 1. Matrix inverse: A * A^-1 == I
+    for mat_str in [
+        r"\begin{bmatrix} 4 & 7 \\ 2 & 6 \end{bmatrix}",
+        r"\begin{bmatrix} 2 & 1 & 3 \\ 4 & 2 & 1 \\ 1 & 3 & 2 \end{bmatrix}",
+        r"\begin{bmatrix} 3 & -1 \\ 5 & 2 \end{bmatrix}",
+    ] {
+        let a = eval_str(mat_str).unwrap();
+        let a_inv = a.matrix_inverse().unwrap();
+        let prod = a.checked_mul(&a_inv).unwrap();
+        let ExactValue::Matrix(rows) = prod else {
+            panic!("expected matrix product");
+        };
+        let n = rows.len();
+        for (r, row) in rows.iter().enumerate() {
+            for (c, cell) in row.iter().enumerate() {
+                let target = if r == c { 1.0 } else { 0.0 };
+                assert!(
+                    (cell.to_f64() - target).abs() < 1e-9,
+                    "A * A^-1 != I on `{mat_str}` at ({r},{c}): got {}",
+                    cell.to_f64()
+                );
+            }
+        }
+        assert!(n >= 2);
+    }
+
+    // 2. SPLDV & SPLTV plug-back into every original equation
+    let sys_cases: &[(&str, &[(&str, &str)])] = &[
+        (
+            "2*x + 3*y = 12 ; x - y = 1",
+            &[("2*x + 3*y", "12"), ("x - y", "1")],
+        ),
+        (
+            "3*x - 2*y = 5 ; 2*x + 5*y = 16",
+            &[("3*x - 2*y", "5"), ("2*x + 5*y", "16")],
+        ),
+        (
+            "x + y + z = 6 ; 2*x - y + z = 3 ; x + 2*y - z = 2",
+            &[
+                ("x + y + z", "6"),
+                ("2*x - y + z", "3"),
+                ("x + 2*y - z", "2"),
+            ],
+        ),
+    ];
+
+    for &(sys_str, eqs) in sys_cases {
+        let sol = solve_system_str(sys_str, &env).unwrap();
+        let SystemSolution::Unique(bindings) = sol else {
+            panic!("expected unique solution for `{sys_str}`, got {sol:?}");
+        };
+        let mut sol_env = BTreeMap::new();
+        for (v, val) in bindings {
+            sol_env.insert(v, val);
+        }
+        for &(lhs_s, rhs_s) in eqs {
+            let lv = parse_expr(lhs_s).unwrap().eval(&sol_env).unwrap().to_f64();
+            let rv = parse_expr(rhs_s).unwrap().eval(&sol_env).unwrap().to_f64();
+            assert!(
+                (lv - rv).abs() < 1e-9,
+                "system plug-back failed for `{sys_str}` on `{lhs_s} = {rhs_s}`: {lv} != {rv}"
+            );
+        }
+    }
+}
+
+#[test]
+fn oracle_plug_back_inequalities() {
+    let env = BTreeMap::new();
+    let empty_f64 = BTreeMap::new();
+    // (input, lhs - rhs expression, op_holds(f64)->bool, expected_inside_pts, expected_outside_pts)
+    let cases: &[(&str, &str, fn(f64) -> bool, &[f64], &[f64])] = &[
+        ("2*x - 4 > 6", "2*x - 10", |v| v > 1e-9, &[6.0, 10.0], &[4.0, 5.0, -2.0]),
+        ("-3*x + 6 >= 0", "-3*x + 6", |v| v >= -1e-9, &[-5.0, 0.0, 2.0], &[2.5, 10.0]),
+        ("x^2 - 5*x + 6 <= 0", "x^2 - 5*x + 6", |v| v <= 1e-9, &[2.0, 2.5, 3.0], &[0.0, 1.5, 4.0]),
+        ("x^2 - 4*x + 4 > 0", "x^2 - 4*x + 4", |v| v > 1e-9, &[0.0, 1.0, 3.0, 5.0], &[2.0]),
+        ("x^2 + 2*x + 5 > 0", "x^2 + 2*x + 5", |v| v > 1e-9, &[-10.0, -1.0, 0.0, 5.0], &[]),
+    ];
+
+    for &(input, diff_s, holds, inside_pts, outside_pts) in cases {
+        let sol = solve_inequality_str(input, &env)
+            .unwrap_or_else(|e| panic!("inequality `{input}` failed: {e}"));
+        let diff_ast = parse_expr(diff_s).unwrap();
+        let vis = sol
+            .visual
+            .as_ref()
+            .unwrap_or_else(|| panic!("expected visual trace for `{input}`"));
+        let pts = &vis.points;
+        let regs = &vis.regions;
+        assert_eq!(
+            regs.len(),
+            pts.len() + 1,
+            "inequality `{input}` must partition number line into points.len()+1 regions"
+        );
+        let point_in_solution = |x: f64| -> bool {
+            for p in pts {
+                if (x - p.value).abs() < 1e-9 {
+                    return p.closed;
+                }
+            }
+            // Locate interval index among sorted boundary points
+            let mut idx = 0usize;
+            while idx < pts.len() && x > pts[idx].value {
+                idx += 1;
+            }
+            regs.get(idx).is_some_and(|r| r.shaded)
+        };
+        for &x in inside_pts {
+            let v = diff_ast.eval_f64("x", x, &empty_f64);
+            assert!(holds(v), "test sanity: x={x} should satisfy `{input}`");
+            assert!(
+                point_in_solution(x),
+                "inequality `{input}` missed valid solution point x={x} (visual={:?})",
+                sol.visual
+            );
+        }
+        for &x in outside_pts {
+            let v = diff_ast.eval_f64("x", x, &empty_f64);
+            assert!(!holds(v), "test sanity: x={x} should violate `{input}`");
+            assert!(
+                !point_in_solution(x),
+                "inequality `{input}` falsely included invalid point x={x} (visual={:?})",
+                sol.visual
+            );
+        }
+    }
+}
+
+#[test]
+fn global_linear_step_invariants_across_all_domains_and_12_practice_topics() {
+    let env = BTreeMap::new();
+
+    // 1. Wide solver corpus covering Waves 1-5 & all core domains
+    let corpus = [
+        "5/6 + 3/4 + 18/24",
+        "8^9",
+        "18 / 24",
+        "2*x + 5 = 5*x - 4",
+        "2*x^2 + 5*x + 2 = 0",
+        "x^2 - 6*x + 2 = 0",
+        "2*x + 3*y = 12 ; x - y = 1",
+        "x + y + z = 6 ; 2*x - y + z = 3 ; x + 2*y - z = 2",
+        r"\begin{bmatrix} 4 & 7 \\ 2 & 6 \end{bmatrix}",
+        r"\begin{bmatrix} 2 & 1 & 3 \\ 4 & 2 & 1 \\ 1 & 3 & 2 \end{bmatrix}",
+        r"det(\begin{bmatrix} 2 & 1 & 3 \\ 4 & 2 & 1 \\ 1 & 3 & 2 \end{bmatrix})",
+        r"\begin{bmatrix} 4 & 2 \\ 1 & 3 \end{bmatrix}",
+        r"\begin{bmatrix} 2 & 1 & 0 \\ 1 & 3 & 1 \\ 0 & 1 & 2 \end{bmatrix}",
+        "x^2 - 5*x + 6 <= 0",
+        "2*x - 4 > 6",
+        r"\frac{d}{dx}(\frac{x^2 - 4}{x - 2})",
+        "x^3 - 3*x^2 + 2",
+        r"\int_{0}^{2} x*(1 + x^2)^3 dx",
+        r"\int x*exp(3*x) dx",
+        r"\int ln(2*x + 3) dx",
+        r"\int \frac{6*x}{3*x^2 + 2} dx",
+        r"\lim_{x \to 2} \frac{x^2 - 4}{x - 2}",
+        r"\lim_{x \to \infty} \frac{3*x^2 + 1}{x^2 - 4}",
+        "y' = -y",
+        "cos(x) = x",
+        "egcd(240, 46)",
+        "sqrt(72)",
+        "2^2 * 2^3",
+        "log(4) + log(25)",
+        "proglin(max: 5*x + 4*y, x + y <= 6, 2*x + y <= 8)",
+        "komposisi(2*x + 3, x^2 - 1)",
+        "invers((2*x + 1)/(x - 3))",
+        "kompleks((3 + 4*i)/(1 - 2*i))",
+        "binomial(5, 2, 0.4)",
+        "bayes(0.02, 0.95, 0.05)",
+    ];
+
+    let mut checked_methods = 0usize;
+    for expr in corpus {
+        let methods = available_methods(expr, &env);
+        assert!(!methods.is_empty(), "expected >= 1 method for `{expr}`");
+        for m in methods {
+            let out = generate_steps_by_method(expr, &m.id, &env)
+                .unwrap_or_else(|e| panic!("method `{}` failed on `{expr}`: {e}", m.id));
+            assert_global_step_invariants(&out, &format!("{expr}::{}", m.id));
+            checked_methods += 1;
+        }
+    }
+    assert!(checked_methods >= 50, "expected >= 50 solver invocations, got {checked_methods}");
+
+    // 2. All 12 Sektor Latihan topics x 3 difficulties x 3 deterministic seeds -> board_expression steps
+    let topics = list_generator_topics();
+    assert_eq!(topics.len(), 12);
+    for topic in &topics {
+        for diff in [Difficulty::Easy, Difficulty::Medium, Difficulty::Hard] {
+            for seed in [101u64, 2026u64, 99991u64] {
+                let q = generate_question(
+                    &topic.topic_id,
+                    diff,
+                    QuestionMode::MultipleChoice,
+                    seed,
+                    4,
+                )
+                .unwrap_or_else(|e| {
+                    panic!("gen {} {:?} seed {seed} failed: {e}", topic.topic_id, diff)
+                });
+                assert!(!q.prompt_text.trim().is_empty());
+                assert!(!q.prompt_latex.trim().is_empty());
+                assert_no_bad_tokens(&q.prompt_latex, &topic.topic_id);
+                assert_eq!(q.options.len(), 4);
+                for opt in &q.options {
+                    assert_no_bad_tokens(&opt.display_latex, &topic.topic_id);
+                }
+                let methods = available_methods(&q.board_expression, &env);
+                if let Some(first) = methods.first() {
+                    if let Ok(out) = generate_steps_by_method(&q.board_expression, &first.id, &env) {
+                        assert_global_step_invariants(
+                            &out,
+                            &format!("practice::{}::seed={seed}::{}", topic.topic_id, first.id),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

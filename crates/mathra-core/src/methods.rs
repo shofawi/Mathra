@@ -3863,8 +3863,8 @@ fn generate_matrix_det_steps(
             LinearStep {
                 kind: LinearStepKind::Initial,
                 description: "Salin kolom 1 dan kolom 2 ke sebelah kanan matriks (Aturan Sarrus)".into(),
-                left_latex: r"\text{Susun kolom bantu Sarrus (3×5)}".into(),
-                right_latex: r"\text{Susun kolom bantu Sarrus (3×5)}".into(),
+                left_latex: r"\text{Susun kolom bantu Sarrus }(3 \times 5)".into(),
+                right_latex: r"\text{Susun kolom bantu Sarrus }(3 \times 5)".into(),
                 sub_steps: Vec::new(),
             },
             LinearStep::new(

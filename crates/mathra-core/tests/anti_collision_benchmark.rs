@@ -577,3 +577,204 @@ fn test_full_abc_python_oracle_if_present() {
     }
     println!("Full Tahap A+B+C independent Python oracle verified: {verified}/{verified} (100.0%)");
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExtendedRoute {
+    // 15+ specialized school & human prefix detectors (in available_methods precedence)
+    LinearProg,
+    FuncCompInv,
+    ComplexArgand,
+    ProbBayesBinom,
+    Venn,
+    GeoTransform,
+    CircleSimilarity,
+    RatioScale,
+    ClockAngle,
+    PieChart,
+    LatticeCall,
+    TruthTable,
+    AbsRelation,
+    SequenceGauss,
+    ExplicitHorner,
+    Radix,
+    // 6 core routes
+    Calculus,
+    Ode,
+    Inequality,
+    System,
+    Equation,
+    Expression,
+}
+
+fn detect_extended_routes(input: &str) -> Vec<ExtendedRoute> {
+    let mut matched = Vec::new();
+    if mathra_core::is_linear_prog_expr_str(input) {
+        matched.push(ExtendedRoute::LinearProg);
+    }
+    if mathra_core::is_func_comp_inv_expr_str(input) {
+        matched.push(ExtendedRoute::FuncCompInv);
+    }
+    if mathra_core::is_complex_expr_str(input) {
+        matched.push(ExtendedRoute::ComplexArgand);
+    }
+    if mathra_core::is_prob_bayes_binom_expr_str(input) {
+        matched.push(ExtendedRoute::ProbBayesBinom);
+    }
+    if mathra_core::is_venn_expr_str(input) {
+        matched.push(ExtendedRoute::Venn);
+    }
+    if mathra_core::is_geo_transform_expr_str(input) {
+        matched.push(ExtendedRoute::GeoTransform);
+    }
+    if mathra_core::is_circle_similarity_expr_str(input) {
+        matched.push(ExtendedRoute::CircleSimilarity);
+    }
+    if mathra_core::is_ratio_scale_expr_str(input) {
+        matched.push(ExtendedRoute::RatioScale);
+    }
+    if mathra_core::is_clock_angle_expr_str(input) {
+        matched.push(ExtendedRoute::ClockAngle);
+    }
+    if mathra_core::is_pie_chart_expr_str(input) {
+        matched.push(ExtendedRoute::PieChart);
+    }
+    if mathra_core::is_lattice_call_expr_str(input) {
+        matched.push(ExtendedRoute::LatticeCall);
+    }
+    if mathra_core::is_truth_table_str(input) {
+        matched.push(ExtendedRoute::TruthTable);
+    }
+    if mathra_core::is_abs_relation_str(input) {
+        matched.push(ExtendedRoute::AbsRelation);
+    }
+    if mathra_core::is_sequence_query_str(input) {
+        matched.push(ExtendedRoute::SequenceGauss);
+    }
+    if mathra_core::is_explicit_horner_str(input) {
+        matched.push(ExtendedRoute::ExplicitHorner);
+    }
+    if mathra_core::is_radix_expr_str(input) {
+        matched.push(ExtendedRoute::Radix);
+    }
+    // Only check core routes when no dedicated prefix detector matched, except check
+    // cross-contamination against specialized prefixes!
+    if matched.is_empty() {
+        if is_calculus_str(input) {
+            matched.push(ExtendedRoute::Calculus);
+        }
+        if is_ode_str(input) {
+            matched.push(ExtendedRoute::Ode);
+        }
+        if is_inequality_str(input) {
+            matched.push(ExtendedRoute::Inequality);
+        }
+        if is_system_str(input) {
+            matched.push(ExtendedRoute::System);
+        }
+        if is_equation_str(input) {
+            matched.push(ExtendedRoute::Equation);
+        }
+        if matched.is_empty() {
+            matched.push(ExtendedRoute::Expression);
+        }
+    }
+    matched
+}
+
+#[test]
+fn test_full_prefix_and_boundary_anti_collision_matrix() {
+    let empty = BTreeMap::new();
+
+    // Every specialized prefix detector must match uniquely (no two prefix detectors collide)
+    // AND route to its exact expected method ID in `available_methods`.
+    let prefix_cases: &[(&str, ExtendedRoute, &str)] = &[
+        ("proglin(max: 5*x + 4*y, x + y <= 6, 2*x + y <= 8)", ExtendedRoute::LinearProg, "sma_linear_prog"),
+        ("komposisi(2*x + 3, x^2 - 1)", ExtendedRoute::FuncCompInv, "sma_func_comp_inv"),
+        ("invers((2*x + 1)/(x - 3))", ExtendedRoute::FuncCompInv, "sma_func_comp_inv"),
+        ("kompleks((3 + 4*i)/(1 - 2*i))", ExtendedRoute::ComplexArgand, "sma_complex_argand"),
+        ("binomial(5, 2, 0.4)", ExtendedRoute::ProbBayesBinom, "sma_prob_bayes_binom"),
+        ("bayes(0.02, 0.95, 0.05)", ExtendedRoute::ProbBayesBinom, "sma_prob_bayes_binom"),
+        ("himpunan(A={1,2,3}, B={2,3,4})", ExtendedRoute::Venn, "smp_venn"),
+        ("translasi((2, 3), (4, -1))", ExtendedRoute::GeoTransform, "smp_geo_transform"),
+        ("refleksi((3, 5), x)", ExtendedRoute::GeoTransform, "smp_geo_transform"),
+        ("rotasi((2, 1), 90)", ExtendedRoute::GeoTransform, "smp_geo_transform"),
+        ("dilatasi((2, 3), 2)", ExtendedRoute::GeoTransform, "smp_geo_transform"),
+        ("sudutlingkaran(pusat=80)", ExtendedRoute::CircleSimilarity, "smp_circle_similarity"),
+        ("sebangun(6 -> 9, 4 -> ?)", ExtendedRoute::CircleSimilarity, "smp_circle_similarity"),
+        ("senilai(3 -> 12000, 5 -> ?)", ExtendedRoute::RatioScale, "elem_ratio_scale"),
+        ("skala(1:500000, jp=4)", ExtendedRoute::RatioScale, "elem_ratio_scale"),
+        ("jam(03:30)", ExtendedRoute::ClockAngle, "elem_clock_angle"),
+        ("diagram(IPA=30, IPS=20, MTK=50)", ExtendedRoute::PieChart, "elem_pie_chart"),
+        ("kisi(23, 14)", ExtendedRoute::LatticeCall, "mul_lattice"),
+        ("p AND q -> r", ExtendedRoute::TruthTable, "human_truth_table"),
+        ("|x - 3| < 5", ExtendedRoute::AbsRelation, "human_abs_distance"),
+        ("|2x - 4| = 6", ExtendedRoute::AbsRelation, "human_abs_distance"),
+        ("aritmetika(3, 4, 10)", ExtendedRoute::SequenceGauss, "human_gauss"),
+        ("geometri(2, 3, 5)", ExtendedRoute::SequenceGauss, "human_gauss"),
+        ("deret(2, 5, 8, 11)", ExtendedRoute::SequenceGauss, "human_gauss"),
+        ("horner(x^3 - 2x^2 + 3x - 4, 2)", ExtendedRoute::ExplicitHorner, "human_horner"),
+        ("0b1010 + 0b0101", ExtendedRoute::Radix, "radix_steps"),
+    ];
+
+    let mut failures = Vec::new();
+    for &(expr, expected_route, expected_method_id) in prefix_cases {
+        let routes = detect_extended_routes(expr);
+        if routes != vec![expected_route] {
+            failures.push(format!("`{expr}` -> routes {:?}, expected [{expected_route:?}]", routes));
+        }
+        let methods = available_methods(expr, &empty);
+        if !methods.iter().any(|m| m.id == expected_method_id) {
+            failures.push(format!(
+                "`{expr}` -> available_methods {:?}, missing `{expected_method_id}`",
+                methods.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()
+            ));
+        }
+    }
+
+    // Critical boundary collision guards:
+    // 1) `invers(...)` (SMA function inverse) vs `inv([[...]])` (matrix inverse)
+    let mat_inv_expr = r"inv(\begin{bmatrix} 4 & 7 \\ 2 & 6 \end{bmatrix})";
+    assert!(
+        !mathra_core::is_func_comp_inv_expr_str(mat_inv_expr),
+        "matrix `inv(...)` must NEVER trigger `is_func_comp_inv_expr_str`"
+    );
+    assert_eq!(detect_extended_routes(mat_inv_expr), vec![ExtendedRoute::Expression]);
+
+    // 2) Variables `p, q, r` in algebra equations/systems vs propositional truth tables
+    for alg in ["3*p + 5 = 20", "2*p + 3*q = 12 ; p - q = 1", "p^2 - 5*p + 6 = 0"] {
+        assert!(
+            !mathra_core::is_truth_table_str(alg),
+            "algebra `{alg}` with p/q/r must NEVER trigger `is_truth_table_str`"
+        );
+    }
+    assert_eq!(detect_extended_routes("3*p + 5 = 20"), vec![ExtendedRoute::Equation]);
+    assert_eq!(detect_extended_routes("2*p + 3*q = 12 ; p - q = 1"), vec![ExtendedRoute::System]);
+
+    // 3) Index variable `i` in sigma sum vs imaginary unit `i` in `kompleks(...)`
+    let sigma_i = r"\sum_{i=1}^{5} i";
+    assert!(
+        !mathra_core::is_complex_expr_str(sigma_i),
+        "sigma series with index `i` must NEVER trigger `is_complex_expr_str`"
+    );
+    assert_eq!(detect_extended_routes(sigma_i), vec![ExtendedRoute::Expression]);
+    assert!(
+        available_methods(sigma_i, &empty).iter().any(|m| m.id == "series_expand"),
+        "sigma series must route to series_expand"
+    );
+
+    // 4) Absolute value inequalities: `|x - 3| < 5` must route to `human_abs_distance`,
+    //    while scaled variant `2|x - 3| < 5` must stay panic-free and deterministic.
+    let abs_methods = available_methods("|x - 3| < 5", &empty);
+    assert_eq!(abs_methods.first().map(|m| m.id.as_str()), Some("human_abs_distance"));
+    let scaled_abs_methods = available_methods("2|x - 3| < 5", &empty);
+    for m in &scaled_abs_methods {
+        let _ = generate_steps_by_method("2|x - 3| < 5", &m.id, &empty);
+    }
+
+    assert!(
+        failures.is_empty(),
+        "Extended prefix anti-collision failures ({}):\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
