@@ -346,7 +346,7 @@ pub fn solve_linear_equation(
         let rhs = ExactValue::Rational(d.clone()).to_latex();
         steps.push(LinearStep {
             kind: LinearStepKind::MoveVariableTerm,
-            description: format!("Pindah ruas suku variabel `{var}` ke sisi kiri"),
+            description: format!("Pindah ruas suku variabel ${var}$ ke sisi kiri"),
             left_latex: lhs,
             right_latex: rhs,
         });
@@ -408,7 +408,7 @@ pub fn solve_linear_equation(
         let rhs_latex = ExactValue::Rational(rhs_val.clone()).to_latex();
         steps.push(LinearStep {
             kind: LinearStepKind::DivideByCoefficient,
-            description: format!("Bagi kedua ruas dengan {coeff_latex}"),
+            description: format!("Bagi kedua ruas dengan ${coeff_latex}$"),
             left_latex: var.to_string(),
             right_latex: format!("\\frac{{{rhs_latex}}}{{{coeff_latex}}}"),
         });

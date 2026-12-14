@@ -673,7 +673,7 @@ pub fn generate_elimination_steps(
     steps.push(LinearStep {
         kind: LinearStepKind::CombineLikeTerms,
         description: format!(
-            "Eliminasi {v}: kalikan pers. (1) dengan {} dan pers. (2) dengan {}, lalu {op_word_v}",
+            "Eliminasi ${v}$: kalikan pers. (1) dengan ${}$ dan pers. (2) dengan ${}$, lalu {op_word_v}",
             fmt_rbig(&m1_v),
             fmt_rbig(&m2_v)
         ),
@@ -702,7 +702,7 @@ pub fn generate_elimination_steps(
     let u_val = &rhs_u / &coeff_u;
     steps.push(LinearStep {
         kind: LinearStepKind::DivideByCoefficient,
-        description: format!("Hitung nilai {u}"),
+        description: format!("Hitung nilai ${u}$"),
         left_latex: u.clone(),
         right_latex: fmt_rbig(&u_val),
     });
@@ -723,7 +723,7 @@ pub fn generate_elimination_steps(
     steps.push(LinearStep {
         kind: LinearStepKind::CombineLikeTerms,
         description: format!(
-            "Eliminasi {u}: kalikan pers. (1) dengan {} dan pers. (2) dengan {}, lalu {op_word_u}",
+            "Eliminasi ${u}$: kalikan pers. (1) dengan ${}$ dan pers. (2) dengan ${}$, lalu {op_word_u}",
             fmt_rbig(&m1_u),
             fmt_rbig(&m2_u)
         ),
@@ -734,7 +734,7 @@ pub fn generate_elimination_steps(
     let v_val = &rhs_v / &coeff_v;
     steps.push(LinearStep {
         kind: LinearStepKind::Conclude,
-        description: format!("Diperoleh nilai {u} dan {v}"),
+        description: format!("Diperoleh nilai ${u}$ dan ${v}$"),
         left_latex: format!("({u}, {v})"),
         right_latex: format!("({}, {})", fmt_rbig(&u_val), fmt_rbig(&v_val)),
     });
@@ -836,7 +836,7 @@ pub fn generate_substitution_steps(
     let u_expr_tex = fmt_const_plus_var(&p, &q, v);
     steps.push(LinearStep {
         kind: LinearStepKind::MoveConstantTerm,
-        description: format!("Nyatakan {u} dalam {v} dari pers. ({})", src_idx + 1),
+        description: format!("Nyatakan ${u}$ dalam ${v}$ dari pers. ({})", src_idx + 1),
         left_latex: u.clone(),
         right_latex: u_expr_tex.clone(),
     });
@@ -848,14 +848,14 @@ pub fn generate_substitution_steps(
     let subst_rhs = fmt_rbig(c2);
     steps.push(LinearStep {
         kind: LinearStepKind::CombineLikeTerms,
-        description: format!("Substitusikan {u} ke pers. ({})", dst_idx + 1),
+        description: format!("Substitusikan ${u}$ ke pers. ({})", dst_idx + 1),
         left_latex: subst_lhs.clone(),
         right_latex: subst_rhs.clone(),
     });
 
     steps.push(LinearStep {
         kind: LinearStepKind::CombineLikeTerms,
-        description: format!("Sederhanakan suku sejenis untuk {v}"),
+        description: format!("Sederhanakan suku sejenis untuk ${v}$"),
         left_latex: fmt_coeff_var(&coeff_v, v),
         right_latex: fmt_rbig(&rhs_v),
     });
@@ -878,13 +878,13 @@ pub fn generate_substitution_steps(
     let u_val = &p + &q * &v_val;
     steps.push(LinearStep {
         kind: LinearStepKind::DivideByCoefficient,
-        description: format!("Didapat nilai {v}"),
+        description: format!("Didapat nilai ${v}$"),
         left_latex: v.clone(),
         right_latex: fmt_rbig(&v_val),
     });
     steps.push(LinearStep {
         kind: LinearStepKind::Conclude,
-        description: format!("Substitusi balik {v} = {} untuk mencari {u}", fmt_rbig(&v_val)),
+        description: format!("Substitusi balik ${v} = {}$ untuk mencari ${u}$", fmt_rbig(&v_val)),
         left_latex: u.clone(),
         right_latex: fmt_rbig(&u_val),
     });
@@ -951,7 +951,7 @@ pub fn generate_mixed_steps(
     };
     steps.push(LinearStep {
         kind: LinearStepKind::CombineLikeTerms,
-        description: format!("Langkah 1 (Eliminasi {v})"),
+        description: format!("Langkah 1 (Eliminasi ${v}$)"),
         left_latex: fmt_coeff_var(&coeff_u, u),
         right_latex: fmt_rbig(&rhs_u),
     });
@@ -973,7 +973,7 @@ pub fn generate_mixed_steps(
     let u_val = &rhs_u / &coeff_u;
     steps.push(LinearStep {
         kind: LinearStepKind::DivideByCoefficient,
-        description: format!("Diperoleh nilai {u}"),
+        description: format!("Diperoleh nilai ${u}$"),
         left_latex: u.clone(),
         right_latex: fmt_rbig(&u_val),
     });
@@ -989,7 +989,7 @@ pub fn generate_mixed_steps(
     steps.push(LinearStep {
         kind: LinearStepKind::MoveConstantTerm,
         description: format!(
-            "Langkah 2 (Substitusi {u} = {} ke pers. ({use_idx}))",
+            "Langkah 2 (Substitusi ${u} = {}$ ke pers. ({use_idx}))",
             fmt_rbig(&u_val)
         ),
         left_latex: fmt_coeff_var(bu, v),
@@ -997,7 +997,7 @@ pub fn generate_mixed_steps(
     });
     steps.push(LinearStep {
         kind: LinearStepKind::Conclude,
-        description: format!("Diperoleh nilai {v}"),
+        description: format!("Diperoleh nilai ${v}$"),
         left_latex: v.clone(),
         right_latex: fmt_rbig(&v_val),
     });
@@ -1101,14 +1101,14 @@ pub fn generate_cramer_steps(
         let det_step_idx = steps.len();
         steps.push(LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Ganti kolom {var} dengan konstanta untuk menghitung D_{{{var}}}"),
+            description: format!("Ganti kolom ${var}$ dengan konstanta untuk menghitung $D_{{{var}}}$"),
             left_latex: format!("D_{{{var}}} = {}", fmt_det_matrix_latex(&replaced)),
             right_latex: fmt_rbig(&dk),
         });
         let val_step_idx = steps.len();
         steps.push(LinearStep {
             kind: LinearStepKind::DivideByCoefficient,
-            description: format!("Bagi D_{{{var}}} dengan D"),
+            description: format!("Bagi $D_{{{var}}}$ dengan $D$"),
             left_latex: format!(r"{var} = \frac{{{}}}{{{}}}", fmt_rbig(&dk), fmt_rbig(&d)),
             right_latex: fmt_rbig(&val),
         });
@@ -1514,7 +1514,7 @@ pub fn generate_isolate_var_steps(
     let rhs_expr_tex = fmt_const_plus_linear(&row.rhs, &other_vars, &other_rhs_coeffs);
     steps.push(LinearStep {
         kind: LinearStepKind::MoveVariableTerm,
-        description: format!("Pindahkan suku selain {target_var} ke ruas kanan"),
+        description: format!("Pindahkan suku selain ${target_var}$ ke ruas kanan"),
         left_latex: fmt_linear_lhs_latex(&[target_var.to_string()], std::slice::from_ref(&target_coeff)),
         right_latex: rhs_expr_tex,
     });
@@ -1527,7 +1527,7 @@ pub fn generate_isolate_var_steps(
     if target_coeff != RBig::ONE {
         steps.push(LinearStep {
             kind: LinearStepKind::DivideByCoefficient,
-            description: format!("Bagi kedua ruas dengan {}", fmt_rbig(&target_coeff)),
+            description: format!("Bagi kedua ruas dengan ${}$", fmt_rbig(&target_coeff)),
             left_latex: target_var.to_string(),
             right_latex: final_rhs,
         });

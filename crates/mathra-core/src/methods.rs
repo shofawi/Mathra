@@ -2928,7 +2928,7 @@ fn generate_fraction_gcd_steps(cleaned: &str) -> Result<MethodStepsOutput, MathE
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Cari FPB({a}, {b}) = {g}, lalu bagi pembilang & penyebut dengan {g}"),
+            description: format!("Cari $\\operatorname{{FPB}}({a}, {b}) = {g}$, lalu bagi pembilang dan penyebut dengan ${g}$"),
             left_latex: format!(r"\frac{{{a} \div {g}}}{{{b} \div {g}}}"),
             right_latex: format!(r"\frac{{{num_red}}}{{{den_red}}}"),
         },
@@ -3354,7 +3354,7 @@ fn generate_matrix_adjoin_inv_steps(
         },
         LinearStep {
             kind: LinearStepKind::DivideByCoefficient,
-            description: format!("Bagi semua elemen adjoin dengan det(A) = {det}"),
+            description: format!("Bagi semua elemen adjoin dengan $\\det(A) = {}$", det.to_latex()),
             left_latex: r"A^{-1}".into(),
             right_latex: format!(r"\frac{{1}}{{{}}} {}", det.to_latex(), adj.to_latex()),
         },
@@ -3382,6 +3382,200 @@ fn generate_matrix_adjoin_inv_steps(
     })
 }
 
+/// Expands a standalone integer power `b^n` (for `2 <= n <= 32`, `|b| >= 2`, and result `<= 50`
+/// digits) into a flat exponentiation-by-squaring sequence so students see how large powers are
+/// built without step explosion.
+fn try_generate_int_power_steps(
+    orig: &Expr,
+    final_val: &ExactValue,
+) -> Option<MethodStepsOutput> {
+    let Expr::Binary {
+        op: BinaryOp::Pow,
+        left,
+        right,
+    } = orig
+    else {
+        return None;
+    };
+
+    let base_int: IBig = match left.as_ref() {
+        Expr::Literal(ExactValue::Rational(r)) if r.denominator().is_one() => r.numerator().clone(),
+        Expr::Unary {
+            op: crate::UnaryOp::Neg,
+            expr: inner,
+        } => match inner.as_ref() {
+            Expr::Literal(ExactValue::Rational(r)) if r.denominator().is_one() => {
+                -r.numerator().clone()
+            }
+            _ => return None,
+        },
+        _ => return None,
+    };
+    if base_int.clone().unsigned_abs() <= dashu::integer::UBig::ONE {
+        return None;
+    }
+
+    let exp_u32: u32 = match right.as_ref() {
+        Expr::Literal(ExactValue::Rational(r)) if r.denominator().is_one() => {
+            u32::try_from(r.numerator().clone()).ok()?
+        }
+        _ => return None,
+    };
+    if !(2..=32).contains(&exp_u32) {
+        return None;
+    }
+
+    let ExactValue::Rational(final_r) = final_val else {
+        return None;
+    };
+    if !final_r.denominator().is_one() {
+        return None;
+    }
+    if final_r.numerator().unsigned_abs().to_string().len() > 50 {
+        return None;
+    }
+
+    let initial_expr_latex = orig.to_latex();
+    let final_latex = final_val.to_latex();
+    let base_is_neg = base_int < IBig::ZERO;
+    let base_pow_tex = if base_is_neg {
+        format!(r"\left({base_int}\right)")
+    } else {
+        base_int.to_string()
+    };
+    let fmt_int_mul = |v: &IBig| -> String {
+        if *v < IBig::ZERO {
+            format!(r"\left({v}\right)")
+        } else {
+            v.to_string()
+        }
+    };
+    let fmt_pow = |p: u32| -> String {
+        if p == 1 {
+            base_pow_tex.clone()
+        } else {
+            format!("{base_pow_tex}^{{{p}}}")
+        }
+    };
+
+    let mut steps = vec![LinearStep {
+        kind: LinearStepKind::Initial,
+        description: "Ekspresi awal".into(),
+        left_latex: initial_expr_latex.clone(),
+        right_latex: initial_expr_latex.clone(),
+    }];
+
+    if exp_u32 == 2 {
+        steps.push(LinearStep {
+            kind: LinearStepKind::CombineLikeTerms,
+            description: "Kalikan basis dengan dirinya sendiri".into(),
+            left_latex: format!(r"{base_pow_tex} \cdot {base_pow_tex}"),
+            right_latex: final_latex.clone(),
+        });
+    } else if exp_u32 == 3 {
+        let sq = &base_int * &base_int;
+        let sq_s = sq.to_string();
+        steps.push(LinearStep {
+            kind: LinearStepKind::CombineLikeTerms,
+            description: format!("Hitung kuadrat terlebih dahulu (${base_pow_tex}^{{2}}$)"),
+            left_latex: format!("{base_pow_tex}^{{2}}"),
+            right_latex: sq_s.clone(),
+        });
+        steps.push(LinearStep {
+            kind: LinearStepKind::CombineLikeTerms,
+            description: format!("Kalikan hasil kuadrat dengan ${base_pow_tex}$"),
+            left_latex: format!(r"{sq_s} \cdot {base_pow_tex}"),
+            right_latex: final_latex.clone(),
+        });
+    } else {
+        let mut doublings: Vec<(u32, IBig)> = vec![(1, base_int.clone())];
+        let mut p = 1u32;
+        let mut cur_val = base_int.clone();
+        while p * 2 <= exp_u32 {
+            let prev_p = p;
+            let prev_val = cur_val.clone();
+            p *= 2;
+            cur_val = &prev_val * &prev_val;
+            let prev_mul = fmt_int_mul(&prev_val);
+            let desc = if p == 2 {
+                format!(
+                    "Hitung kuadrat dasar: ${base_pow_tex}^{{2}} = {base_pow_tex} \\cdot {base_pow_tex}$"
+                )
+            } else {
+                format!(
+                    "Kuadratkan hasil sebelumnya: $({base_pow_tex}^{{{prev_p}}})^{{2}} = {prev_mul} \\cdot {prev_mul}$"
+                )
+            };
+            steps.push(LinearStep {
+                kind: LinearStepKind::CombineLikeTerms,
+                description: desc,
+                left_latex: format!("{base_pow_tex}^{{{p}}}"),
+                right_latex: cur_val.to_string(),
+            });
+            doublings.push((p, cur_val.clone()));
+        }
+
+        let active_bits: Vec<(u32, IBig)> = doublings
+            .into_iter()
+            .rev()
+            .filter(|(bit_p, _)| (exp_u32 & bit_p) != 0)
+            .collect();
+
+        if active_bits.len() >= 2 {
+            let mut acc_exp = active_bits[0].0;
+            let mut acc_val = active_bits[0].1.clone();
+            for &(bit_p, ref bit_val) in &active_bits[1..] {
+                let next_exp = acc_exp + bit_p;
+                let next_val = &acc_val * bit_val;
+                let left_pow = fmt_pow(acc_exp);
+                let right_pow = fmt_pow(bit_p);
+                if next_exp == exp_u32 && active_bits.len() == 2 {
+                    steps.push(LinearStep {
+                        kind: LinearStepKind::CombineLikeTerms,
+                        description: format!(
+                            "Gabungkan pangkat ${exp_u32} = {acc_exp} + {bit_p}$ dengan perkalian"
+                        ),
+                        left_latex: format!("{base_pow_tex}^{{{exp_u32}}}"),
+                        right_latex: format!(r"{left_pow} \cdot {right_pow} = {next_val}"),
+                    });
+                } else {
+                    steps.push(LinearStep {
+                        kind: LinearStepKind::CombineLikeTerms,
+                        description: format!(
+                            "Gabungkan ${left_pow}$ dan ${right_pow}$ (${acc_exp} + {bit_p} = {next_exp}$)"
+                        ),
+                        left_latex: format!(r"{left_pow} \cdot {right_pow}"),
+                        right_latex: format!(
+                            r"{} \cdot {} = {next_val}",
+                            fmt_int_mul(&acc_val),
+                            fmt_int_mul(bit_val)
+                        ),
+                    });
+                }
+                acc_exp = next_exp;
+                acc_val = next_val;
+            }
+        }
+    }
+
+    steps.push(LinearStep {
+        kind: LinearStepKind::Conclude,
+        description: "Hasil akhir eksak".into(),
+        left_latex: initial_expr_latex,
+        right_latex: final_latex.clone(),
+    });
+
+    Some(MethodStepsOutput::StepsList {
+        method_title: if exp_u32 >= 4 {
+            "Evaluasi Pangkat (Pengelompokan Kuadrat)".into()
+        } else {
+            "Evaluasi Pangkat Bulat".into()
+        },
+        summary_latex: final_latex,
+        steps,
+    })
+}
+
 /// Evaluates a compound expression one highest-priority KABATAKU step at a time:
 /// deeper parentheses -> powers/functions -> multiplication/division -> addition/subtraction
 /// (ties broken left-to-right), returning an animated `AlgebraVisualTrace::Kabataku`.
@@ -3393,6 +3587,10 @@ fn generate_kabataku_steps(
     let initial_expr_latex = orig.to_latex();
     let mut cur = orig.clone();
     let final_val = cur.eval(env)?;
+
+    if let Some(pow_out) = try_generate_int_power_steps(&orig, &final_val) {
+        return Ok(pow_out);
+    }
 
     let mut steps = vec![LinearStep {
         kind: LinearStepKind::Initial,
@@ -3529,7 +3727,7 @@ fn collect_kabataku_candidates(
                 score: paren_depth * 10 + 4,
                 priority: if paren_depth > 0 { "paren" } else { "pow" }.into(),
                 op_label: format!("Substitusi {name}"),
-                desc: format!("Substitusi nilai variabel `{name}` = {v}"),
+                desc: format!("Substitusi nilai variabel ${name} = {}$", v.to_latex()),
                 focus_before_latex: expr.to_latex(),
                 focus_after_latex: after,
                 replacement: Expr::Literal(v),
@@ -3576,8 +3774,9 @@ fn collect_kabataku_candidates(
                     priority: if paren_depth > 0 { "paren" } else { "pow" }.into(),
                     op_label: format!("Fungsi {name}"),
                     desc: format!(
-                        "Nilai eksak {name}({}) = {exact_val}",
-                        args[0].to_plain_string()
+                        "Nilai eksak ${} = {}$",
+                        expr.to_latex(),
+                        exact_val.to_latex()
                     ),
                     focus_before_latex: expr.to_latex(),
                     focus_after_latex: after,
@@ -3594,7 +3793,7 @@ fn collect_kabataku_candidates(
                     score: paren_depth * 10 + 3,
                     priority: if paren_depth > 0 { "paren" } else { "pow" }.into(),
                     op_label: format!("Fungsi {name}"),
-                    desc: format!("Hitung fungsi `{name}`"),
+                    desc: format!("Hitung fungsi ${}$", expr.to_latex()),
                     focus_before_latex: expr.to_latex(),
                     focus_after_latex: after,
                     replacement: Expr::Literal(v),
@@ -3659,7 +3858,7 @@ fn collect_kabataku_candidates(
                     score: eff_depth * 10 + my_prec as usize,
                     priority: priority.into(),
                     op_label,
-                    desc: format!("Hitung {op_word}: {} = {v}", expr.to_plain_string()),
+                    desc: format!("Hitung {op_word}: ${} = {}$", expr.to_latex(), v.to_latex()),
                     focus_before_latex: expr.to_latex(),
                     focus_after_latex: after,
                     replacement: Expr::Literal(v),
@@ -4309,5 +4508,67 @@ mod tests {
                 "ellipsis compression mismatch for `{expr}`: {payload}"
             );
         }
+    }
+
+    #[test]
+    fn expands_integer_power_by_squaring_with_strict_bounds() {
+        let env = BTreeMap::new();
+
+        // 8^9 -> 8^2 = 64, 8^4 = 4096, 8^8 = 16777216, 8^9 = 8^8 \cdot 8 = 134217728
+        let out_8_9 = generate_steps_by_method("8^9", "expr_kabataku", &env).unwrap();
+        let MethodStepsOutput::StepsList {
+            summary_latex,
+            steps,
+            ..
+        } = out_8_9
+        else {
+            panic!("expected flat StepsList for 8^9");
+        };
+        assert_eq!(summary_latex, "134217728");
+        assert!(steps.iter().any(|s| s.left_latex == "8^{2}" && s.right_latex == "64"));
+        assert!(steps.iter().any(|s| s.left_latex == "8^{4}" && s.right_latex == "4096"));
+        assert!(steps.iter().any(|s| s.left_latex == "8^{8}" && s.right_latex == "16777216"));
+        assert!(
+            steps
+                .iter()
+                .any(|s| s.left_latex == "8^{9}" && s.right_latex == r"8^{8} \cdot 8 = 134217728")
+        );
+
+        // Small power 2^3 -> 2 natural computation rows (plus Initial + Conclude)
+        let out_2_3 = generate_steps_by_method("2^3", "expr_kabataku", &env).unwrap();
+        let MethodStepsOutput::StepsList {
+            summary_latex: s23,
+            steps: st23,
+            ..
+        } = out_2_3
+        else {
+            panic!("expected flat StepsList for 2^3");
+        };
+        assert_eq!(s23, "8");
+        assert_eq!(st23.len(), 4);
+
+        // Guard: 8^50 exceeds n <= 32, must NOT expand into squaring chain
+        let out_8_50 = generate_steps_by_method("8^50", "expr_kabataku", &env).unwrap();
+        let step_count_50 = match out_8_50 {
+            MethodStepsOutput::AlgebraVisual { steps, .. }
+            | MethodStepsOutput::StepsList { steps, .. } => steps.len(),
+            other => panic!("unexpected output for 8^50: {other:?}"),
+        };
+        assert!(
+            step_count_50 <= 3,
+            "8^50 should stay concise, got {step_count_50} steps"
+        );
+
+        // Guard: 100^30 has n <= 32 but 61 digits (> 50), must NOT expand
+        let out_100_30 = generate_steps_by_method("100^30", "expr_kabataku", &env).unwrap();
+        let step_count_digits = match out_100_30 {
+            MethodStepsOutput::AlgebraVisual { steps, .. }
+            | MethodStepsOutput::StepsList { steps, .. } => steps.len(),
+            other => panic!("unexpected output for 100^30: {other:?}"),
+        };
+        assert!(
+            step_count_digits <= 3,
+            "100^30 (> 50 digits) should stay concise, got {step_count_digits} steps"
+        );
     }
 }

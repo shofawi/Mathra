@@ -1422,9 +1422,9 @@ fn describe_diff_rule(expr: &Expr, var: &str) -> &'static str {
             right,
         } => {
             if left.referenced_vars().contains(var) && right.referenced_vars().contains(var) {
-                "Aturan perkalian: (u·v)' = u'·v + u·v'"
+                "Aturan perkalian: $(u \\cdot v)' = u' \\cdot v + u \\cdot v'$"
             } else {
-                "Aturan pengali konstanta: (c·u)' = c·u'"
+                "Aturan pengali konstanta: $(c \\cdot u)' = c \\cdot u'$"
             }
         }
         Expr::Binary {
@@ -1433,15 +1433,15 @@ fn describe_diff_rule(expr: &Expr, var: &str) -> &'static str {
             ..
         } => {
             if right.referenced_vars().contains(var) {
-                "Aturan pembagian: (u/v)' = (u'·v − u·v') / v²"
+                "Aturan pembagian: $\\left(\\frac{u}{v}\\right)' = \\frac{u' \\cdot v - u \\cdot v'}{v^{2}}$"
             } else {
                 "Aturan pembagi konstanta"
             }
         }
         Expr::Binary {
             op: BinaryOp::Pow, ..
-        } => "Aturan pangkat & rantai: (uⁿ)' = n·uⁿ⁻¹·u'",
-        Expr::Call { .. } => "Aturan turunan fungsi & rantai: f(u)' = f'(u)·u'",
+        } => "Aturan pangkat dan rantai: $(u^{n})' = n u^{n-1} \\cdot u'$",
+        Expr::Call { .. } => "Aturan turunan fungsi dan rantai: $(f(u))' = f'(u) \\cdot u'$",
         _ => "Turunkan ekspresi secara simbolik",
     }
 }
@@ -1707,7 +1707,11 @@ fn poly_to_expr(coeffs: &[RBig], var: &str) -> Expr {
 
 fn antiderivative_with_plan(expr: &Expr, var: &str) -> Option<(Expr, AntiderivPlan)> {
     let s = simplify_expr(expr);
-    antideriv_plan_inner(&s, var).map(|(res, plan)| (simplify_expr(&res), plan))
+    antideriv_plan_inner(&s, var).map(|(res, plan)| {
+        let simplified = simplify_expr(&res);
+        let (stripped, _) = strip_positive_ln_abs(&simplified, var);
+        (stripped, plan)
+    })
 }
 
 fn antideriv_plan_inner(expr: &Expr, var: &str) -> Option<(Expr, AntiderivPlan)> {
@@ -1803,6 +1807,205 @@ fn antideriv_plan_inner(expr: &Expr, var: &str) -> Option<(Expr, AntiderivPlan)>
             ))
         }
         _ => None,
+    }
+}
+
+/// Conservative exact positivity predicate over all real values of `var`.
+/// Returns `true` only when `expr > 0` holds for every real `var` without unknown parameters.
+pub fn is_strictly_positive_real(expr: &Expr, var: &str) -> bool {
+    if !only_known_real_vars(expr, var) {
+        return false;
+    }
+
+    if let Some(coeffs) = extract_poly_coeffs(expr, var, 12) {
+        let deg = coeffs.len().saturating_sub(1);
+        match deg {
+            0 => return coeffs.first().is_some_and(|c| *c > RBig::ZERO),
+            1 => return false,
+            2 => {
+                let c = &coeffs[0];
+                let b = &coeffs[1];
+                let a = &coeffs[2];
+                let disc = b * b - RBig::from(4) * a * c;
+                return *a > RBig::ZERO && disc < RBig::ZERO;
+            }
+            _ => {
+                if coeffs[0] > RBig::ZERO
+                    && coeffs
+                        .iter()
+                        .enumerate()
+                        .all(|(k, c)| if k % 2 == 1 { c.is_zero() } else { *c >= RBig::ZERO })
+                {
+                    return true;
+                }
+            }
+        }
+    }
+
+    match expr {
+        Expr::Literal(ExactValue::Rational(r)) => *r > RBig::ZERO,
+        Expr::Var(v) if v == "e" || v == "pi" => true,
+        Expr::Unary {
+            op: UnaryOp::Pos,
+            expr: inner,
+        } => is_strictly_positive_real(inner, var),
+        Expr::Call { name, args } if name == "exp" && args.len() == 1 => {
+            only_known_real_vars(&args[0], var)
+        }
+        Expr::Binary {
+            op: BinaryOp::Pow,
+            left,
+            right,
+        } => {
+            if matches!(left.as_ref(), Expr::Var(v) if v == "e") {
+                return only_known_real_vars(right, var);
+            }
+            is_strictly_positive_real(left, var) && only_known_real_vars(right, var)
+        }
+        Expr::Binary {
+            op: BinaryOp::Add,
+            left,
+            right,
+        } => {
+            (is_strictly_positive_real(left, var) && is_nonnegative_real(right, var))
+                || (is_nonnegative_real(left, var) && is_strictly_positive_real(right, var))
+        }
+        Expr::Binary {
+            op: BinaryOp::Mul | BinaryOp::Div,
+            left,
+            right,
+        } => is_strictly_positive_real(left, var) && is_strictly_positive_real(right, var),
+        _ => false,
+    }
+}
+
+fn only_known_real_vars(expr: &Expr, var: &str) -> bool {
+    expr.referenced_vars()
+        .iter()
+        .all(|v| v == var || v == "e" || v == "pi")
+}
+
+fn is_nonnegative_real(expr: &Expr, var: &str) -> bool {
+    if is_strictly_positive_real(expr, var) {
+        return true;
+    }
+    if !only_known_real_vars(expr, var) {
+        return false;
+    }
+    match expr {
+        Expr::Literal(ExactValue::Rational(r)) => *r >= RBig::ZERO,
+        Expr::Unary {
+            op: UnaryOp::Pos,
+            expr: inner,
+        } => is_nonnegative_real(inner, var),
+        Expr::Call { name, args }
+            if matches!(name.as_str(), "abs" | "sqrt") && args.len() == 1 =>
+        {
+            only_known_real_vars(&args[0], var)
+        }
+        Expr::Binary {
+            op: BinaryOp::Pow,
+            left,
+            right,
+        } => {
+            if let Expr::Literal(ExactValue::Rational(r)) = right.as_ref()
+                && r.denominator().is_one()
+                && let Ok(k) = u32::try_from(r.numerator().clone())
+                && k >= 2
+                && k % 2 == 0
+            {
+                return only_known_real_vars(left, var);
+            }
+            false
+        }
+        Expr::Binary {
+            op: BinaryOp::Add | BinaryOp::Mul,
+            left,
+            right,
+        } => is_nonnegative_real(left, var) && is_nonnegative_real(right, var),
+        Expr::Binary {
+            op: BinaryOp::Div,
+            left,
+            right,
+        } => is_nonnegative_real(left, var) && is_strictly_positive_real(right, var),
+        _ => false,
+    }
+}
+
+/// Removes `abs(...)` inside `ln(abs(u))` whenever `u` is provably strictly positive for all real
+/// `var`, returning the simplified AST along with the first strictly positive argument found.
+fn strip_positive_ln_abs(expr: &Expr, var: &str) -> (Expr, Option<Expr>) {
+    match expr {
+        Expr::Call { name, args } if name == "ln" && args.len() == 1 => {
+            if let Expr::Call {
+                name: inner_name,
+                args: inner_args,
+            } = &args[0]
+                && inner_name == "abs"
+                && inner_args.len() == 1
+                && is_strictly_positive_real(&inner_args[0], var)
+            {
+                let pos = inner_args[0].clone();
+                return (
+                    Expr::Call {
+                        name: "ln".into(),
+                        args: vec![pos.clone()],
+                    },
+                    Some(pos),
+                );
+            }
+            let (new_arg, found) = strip_positive_ln_abs(&args[0], var);
+            (
+                Expr::Call {
+                    name: name.clone(),
+                    args: vec![new_arg],
+                },
+                found,
+            )
+        }
+        Expr::Unary { op, expr: inner } => {
+            let (new_inner, found) = strip_positive_ln_abs(inner, var);
+            (
+                Expr::Unary {
+                    op: *op,
+                    expr: Box::new(new_inner),
+                },
+                found,
+            )
+        }
+        Expr::Binary { op, left, right } => {
+            let (nl, fl) = strip_positive_ln_abs(left, var);
+            let (nr, fr) = strip_positive_ln_abs(right, var);
+            (
+                Expr::Binary {
+                    op: *op,
+                    left: Box::new(nl),
+                    right: Box::new(nr),
+                },
+                fl.or(fr),
+            )
+        }
+        Expr::Call { name, args } => {
+            let mut found = None;
+            let new_args = args
+                .iter()
+                .map(|a| {
+                    let (na, fa) = strip_positive_ln_abs(a, var);
+                    if found.is_none() {
+                        found = fa;
+                    }
+                    na
+                })
+                .collect();
+            (
+                Expr::Call {
+                    name: name.clone(),
+                    args: new_args,
+                },
+                found,
+            )
+        }
+        _ => (expr.clone(), None),
     }
 }
 
@@ -2170,20 +2373,6 @@ fn antideriv_direct(expr: &Expr, var: &str) -> Option<(Expr, AntiderivPlan)> {
                     AntiderivPlan::Direct,
                 )),
                 "exp" => Some((scale_expr(inv_a, expr.clone()), AntiderivPlan::Direct)),
-                "ln" => {
-                    // int ln(ax + b) dx = (1/a) * ((ax + b) * ln(ax + b) - (ax + b))
-                    let u_ln_u = Expr::Binary {
-                        op: BinaryOp::Mul,
-                        left: Box::new(u.clone()),
-                        right: Box::new(expr.clone()),
-                    };
-                    let body = Expr::Binary {
-                        op: BinaryOp::Sub,
-                        left: Box::new(u_ln_u),
-                        right: Box::new(u.clone()),
-                    };
-                    Some((scale_expr(inv_a, body), AntiderivPlan::Direct))
-                }
                 "sqrt" => {
                     // sqrt(ax+b) = (ax+b)^(1/2)
                     let half = RBig::from_parts(1u8.into(), 2u8.into());
@@ -2245,10 +2434,10 @@ fn flatten_product_factors(expr: &Expr) -> (RBig, Vec<Expr>) {
 }
 
 /// Tabular Integration by Parts (DI method) for `P(x) * dv(x)` where `P(x)` is a polynomial
-/// (degree <= 6) and `dv(x)` is `e^(ax+b)`, `exp(ax+b)`, `sin(ax+b)`, `cos(ax+b)`, or `ln(ax)`.
+/// (degree <= 6) and `dv(x)` is `e^(ax+b)`, `exp(ax+b)`, `sin(ax+b)`, `cos(ax+b)`, or `ln(ax+b)`.
 fn try_integration_by_parts(expr: &Expr, var: &str) -> Option<(Expr, AntiderivPlan)> {
     let (scalar, factors) = flatten_product_factors(expr);
-    if scalar.is_zero() || factors.len() < 2 {
+    if scalar.is_zero() || factors.is_empty() {
         return None;
     }
 
@@ -2267,7 +2456,63 @@ fn try_integration_by_parts(expr: &Expr, var: &str) -> Option<(Expr, AntiderivPl
     }
 
     let special = special?;
-    // Require a non-constant polynomial factor (constant * special is handled by direct rules).
+
+    // Standalone `c * ln(a*x + b)` via LIATE (`u = ln(a*x + b)`, `dv = c dx`).
+    if poly.len() == 1
+        && let Expr::Call { name, args } = &special
+        && name == "ln"
+        && args.len() == 1
+        && let Some((a, b)) = extract_linear_arg(&args[0], var)
+        && !a.is_zero()
+    {
+        let c = poly[0].clone();
+        let dv_expr = Expr::Literal(ExactValue::Rational(c.clone()));
+        let du_expr = if b.is_zero() {
+            Expr::Binary {
+                op: BinaryOp::Div,
+                left: Box::new(Expr::Literal(ExactValue::one())),
+                right: Box::new(Expr::Var(var.to_string())),
+            }
+        } else {
+            simplify_expr(&Expr::Binary {
+                op: BinaryOp::Div,
+                left: Box::new(Expr::Literal(ExactValue::Rational(a.clone()))),
+                right: Box::new(args[0].clone()),
+            })
+        };
+        let v_expr = if b.is_zero() {
+            scale_expr(c.clone(), Expr::Var(var.to_string()))
+        } else {
+            poly_to_expr(&[&c * &b / &a, c.clone()], var)
+        };
+        let v_du_expr = Expr::Literal(ExactValue::Rational(c.clone()));
+        let uv_term = Expr::Binary {
+            op: BinaryOp::Mul,
+            left: Box::new(v_expr.clone()),
+            right: Box::new(special.clone()),
+        };
+        let rem_term = scale_expr(c, Expr::Var(var.to_string()));
+        let cand = simplify_expr(&Expr::Binary {
+            op: BinaryOp::Sub,
+            left: Box::new(uv_term),
+            right: Box::new(rem_term),
+        });
+        if verify_antiderivative_ftc(expr, &cand, var) {
+            return Some((
+                cand,
+                AntiderivPlan::ByParts {
+                    u_expr: special,
+                    dv_expr,
+                    du_expr,
+                    v_expr,
+                    v_du_expr,
+                    tabular_rows: Vec::new(),
+                },
+            ));
+        }
+    }
+
+    // Require a non-constant polynomial factor for all other ByParts families.
     if poly.len() <= 1 {
         return None;
     }
@@ -2837,7 +3082,8 @@ fn try_u_substitution(expr: &Expr, var: &str) -> Option<(Expr, AntiderivPlan)> {
                 };
                 let integrand_in_u = simplify_expr(&scale_expr(c_rat.clone(), g_sym));
                 let antideriv_in_u = simplify_expr(&scale_expr(c_rat, big_g_sym));
-                let cand = simplify_expr(&substitute_expr(&antideriv_in_u, sub_var, &u_expr));
+                let cand_raw = simplify_expr(&substitute_expr(&antideriv_in_u, sub_var, &u_expr));
+                let (cand, _) = strip_positive_ln_abs(&cand_raw, var);
                 if verify_antiderivative_ftc(expr, &cand, var) {
                     return Some((
                         cand,
@@ -3187,7 +3433,7 @@ pub fn generate_derivative_steps(
     let mut steps = vec![
         LinearStep {
             kind: LinearStepKind::Initial,
-            description: format!("Fungsi awal terhadap {var}"),
+            description: format!("Fungsi awal terhadap ${var}$"),
             left_latex: format!("f({var})"),
             right_latex: ast.to_latex(),
         },
@@ -3736,7 +3982,7 @@ pub fn generate_indefinite_integral_steps(
 
     let mut steps = vec![LinearStep {
         kind: LinearStepKind::Initial,
-        description: format!("Integralkan terhadap {var}"),
+        description: format!("Integralkan terhadap ${var}$"),
         left_latex: integral_tex.clone(),
         right_latex: integral_tex.clone(),
     }];
@@ -3745,7 +3991,7 @@ pub fn generate_indefinite_integral_steps(
         AntiderivPlan::Direct => {
             steps.push(LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
-                description: format!("Cari antiturunan F({var}) lalu tambahkan konstanta C"),
+                description: format!("Cari antiturunan $F({var})$ lalu tambahkan konstanta $C$"),
                 left_latex: format!("F({var}) + C"),
                 right_latex: summary.clone(),
             });
@@ -3755,7 +4001,7 @@ pub fn generate_indefinite_integral_steps(
             steps.push(LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: format!(
-                    "Kenali bentuk baku invers trigonometri ({kind}), lalu tambahkan C"
+                    "Kenali bentuk baku invers trigonometri ({kind}), lalu tambahkan $C$"
                 ),
                 left_latex: format!("F({var}) + C"),
                 right_latex: summary.clone(),
@@ -3773,7 +4019,7 @@ pub fn generate_indefinite_integral_steps(
             let misal_tex = format!("{sub_var} = {}", u_expr.to_latex());
             steps.push(LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
-                description: format!("Misalkan {sub_var} untuk menyederhanakan bentuk integral"),
+                description: format!("Misalkan ${sub_var}$ untuk menyederhanakan bentuk integral"),
                 left_latex: misal_tex.clone(),
                 right_latex: misal_tex,
             });
@@ -3786,7 +4032,7 @@ pub fn generate_indefinite_integral_steps(
             );
             steps.push(LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
-                description: format!("Turunkan {sub_var} terhadap {var}, lalu cari d{var}"),
+                description: format!("Turunkan ${sub_var}$ terhadap ${var}$, lalu cari $d{var}$"),
                 left_latex: diff_imp_tex.clone(),
                 right_latex: diff_imp_tex,
             });
@@ -3810,7 +4056,7 @@ pub fn generate_indefinite_integral_steps(
             steps.push(LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
                 description: format!(
-                    "Masukkan ke soal dan sederhanakan hingga tersisa variabel {sub_var}"
+                    "Masukkan ke soal dan sederhanakan hingga tersisa variabel ${sub_var}$"
                 ),
                 left_latex: sub_left,
                 right_latex: int_u_tex.clone(),
@@ -3820,21 +4066,40 @@ pub fn generate_indefinite_integral_steps(
             let antideriv_in_u_tex = format!("{} + C", antideriv_in_u.to_latex());
             steps.push(LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
-                description: format!("Integralkan terhadap {sub_var} lalu tambah konstanta C"),
+                description: format!("Integralkan terhadap ${sub_var}$ lalu tambah konstanta $C$"),
                 left_latex: int_u_tex,
                 right_latex: antideriv_in_u_tex.clone(),
             });
 
-            // Step 5 (Conclude): Kembalikan u = ... ke variabel asal.
-            steps.push(LinearStep {
-                kind: LinearStepKind::Conclude,
-                description: format!(
-                    "Kembalikan {sub_var} = {} ke hasil akhir",
-                    u_expr.to_plain_string()
-                ),
-                left_latex: integral_tex.clone(),
-                right_latex: summary.clone(),
-            });
+            // Step 5 (and optional positivity note): Kembalikan u = ... ke variabel asal.
+            let u_tex = u_expr.to_latex();
+            let raw_subbed = simplify_expr(&substitute_expr(&antideriv_in_u, &sub_var, &u_expr));
+            let (_, pos_arg) = strip_positive_ln_abs(&raw_subbed, var);
+            if let Some(pos_expr) = pos_arg {
+                let raw_summary = format!("{} + C", raw_subbed.to_latex());
+                steps.push(LinearStep {
+                    kind: LinearStepKind::CombineLikeTerms,
+                    description: format!("Kembalikan ${sub_var} = {u_tex}$ ke variabel asal"),
+                    left_latex: antideriv_in_u_tex.clone(),
+                    right_latex: raw_summary,
+                });
+                steps.push(LinearStep {
+                    kind: LinearStepKind::Conclude,
+                    description: format!(
+                        "Karena ${} > 0$ untuk semua ${var} \\in \\mathbb{{R}}$, tanda mutlak dapat dihilangkan",
+                        pos_expr.to_latex()
+                    ),
+                    left_latex: integral_tex.clone(),
+                    right_latex: summary.clone(),
+                });
+            } else {
+                steps.push(LinearStep {
+                    kind: LinearStepKind::Conclude,
+                    description: format!("Kembalikan ${sub_var} = {u_tex}$ ke hasil akhir"),
+                    left_latex: integral_tex.clone(),
+                    right_latex: summary.clone(),
+                });
+            }
 
             let visual = IntegralVisualTrace::Substitution {
                 var: var.to_string(),
@@ -3875,7 +4140,7 @@ pub fn generate_indefinite_integral_steps(
                 steps.push(LinearStep {
                     kind: LinearStepKind::CombineLikeTerms,
                     description:
-                        "Pakai integral parsial tabular: turunkan u sampai 0 dan integralkan dv berulang"
+                        "Pakai integral parsial tabular: turunkan $u$ sampai $0$ dan integralkan $dv$ berulang"
                             .into(),
                     left_latex: pick_tex.clone(),
                     right_latex: pick_tex,
@@ -3925,7 +4190,7 @@ pub fn generate_indefinite_integral_steps(
 
                 steps.push(LinearStep {
                     kind: LinearStepKind::CombineLikeTerms,
-                    description: "Sederhanakan, gabungkan suku sejenis, lalu tambah C".into(),
+                    description: "Sederhanakan, gabungkan suku sejenis, lalu tambah $C$".into(),
                     left_latex: format!("F({var}) + C"),
                     right_latex: summary.clone(),
                 });
@@ -3960,7 +4225,7 @@ pub fn generate_indefinite_integral_steps(
             // Single-step integration by parts: u*v - integral(v du).
             steps.push(LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
-                description: "Pilih u untuk diturunkan dan dv untuk diintegralkan".into(),
+                description: "Pilih $u$ untuk diturunkan dan $dv$ untuk diintegralkan".into(),
                 left_latex: pick_tex.clone(),
                 right_latex: pick_tex,
             });
@@ -3972,7 +4237,7 @@ pub fn generate_indefinite_integral_steps(
             );
             steps.push(LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
-                description: "Cari turunan du dan antiturunan v".into(),
+                description: "Cari turunan $du$ dan antiturunan $v$".into(),
                 left_latex: du_v_tex.clone(),
                 right_latex: du_v_tex,
             });
@@ -3987,7 +4252,7 @@ pub fn generate_indefinite_integral_steps(
             let formula_applied = format!(r"{uv_tex} - \int {v_du_tex}\, d{var}");
             steps.push(LinearStep {
                 kind: LinearStepKind::CombineLikeTerms,
-                description: "Terapkan rumus ∫ u dv = u·v − ∫ v du".into(),
+                description: r"Terapkan rumus $\int u\, dv = u \cdot v - \int v\, du$".into(),
                 left_latex: r"u \cdot v - \int v\, du".into(),
                 right_latex: formula_applied,
             });
@@ -4100,17 +4365,13 @@ fn generate_definite_integral_steps_rad(
             let steps = vec![
                 LinearStep {
                     kind: LinearStepKind::Initial,
-                    description: "Cari antiturunan F(x)".into(),
+                    description: format!("Cari antiturunan $F({var})$"),
                     left_latex: format!("F({var})"),
                     right_latex: anti.to_latex(),
                 },
                 LinearStep {
                     kind: LinearStepKind::CombineLikeTerms,
-                    description: format!(
-                        "Hitung batas atas F({}) dan batas bawah F({})",
-                        b_ast.to_plain_string(),
-                        a_ast.to_plain_string()
-                    ),
+                    description: format!("Hitung batas atas $F({b_tex})$ dan batas bawah $F({a_tex})$"),
                     left_latex: format!("F({b_tex}) - F({a_tex})"),
                     right_latex: format!("{} - {fa_fmt}", fb.to_latex()),
                 },
@@ -4623,7 +4884,7 @@ fn eval_limit_with_steps(
 
     let mut steps = vec![LinearStep {
         kind: LinearStepKind::Initial,
-        description: format!("Substitusi langsung {var} = {target_val}"),
+        description: format!("Substitusi langsung ${var} = {}$", target_val.to_latex()),
         left_latex: format!(r"\lim_{{{var} \to {}}} {}", target_val.to_latex(), ast.to_latex()),
         right_latex: format!(r"\lim_{{{var} \to {}}} {}", target_val.to_latex(), ast.to_latex()),
     }];
@@ -4701,7 +4962,10 @@ fn eval_limit_with_steps(
             {
                 steps.push(LinearStep {
                     kind: LinearStepKind::Conclude,
-                    description: format!("Substitusi {var} = {target_val} setelah L'Hôpital"),
+                    description: format!(
+                        "Substitusi ${var} = {}$ setelah Aturan L'Hôpital",
+                        target_val.to_latex()
+                    ),
                     left_latex: next_lim_tex,
                     right_latex: q.to_latex(),
                 });
@@ -5422,5 +5686,100 @@ mod tests {
                 ..
             } if x_min > 0.0
         ));
+    }
+
+    #[test]
+    fn positivity_guard_checks_strictly_positive_expressions_and_simplifies_ln_abs() {
+        for pos in [
+            "5",
+            "3*x^2 + 2",
+            "x^2 + x + 1",
+            "x^4 + 1",
+            "exp(x)",
+            "e^(2*x) + 1",
+            "(x - 1)^2 + 1",
+            "(3*x^2 + 2) * (x^2 + 1)",
+        ] {
+            let ast = parse_expr(pos).unwrap();
+            assert!(
+                is_strictly_positive_real(&ast, "x"),
+                "expected `{pos}` to be strictly positive"
+            );
+        }
+
+        for non_pos in [
+            "0",
+            "-3",
+            "x",
+            "2*x + 1",
+            "x^2",
+            "x^2 - 1",
+            "x^2 + 2*x + 1",
+            "x^2 + a",
+        ] {
+            let ast = parse_expr(non_pos).unwrap();
+            assert!(
+                !is_strictly_positive_real(&ast, "x"),
+                "expected `{non_pos}` NOT to be strictly positive"
+            );
+        }
+
+        // Positive denominator `3x^2 + 2`: drops `|...|` and emits positivity note.
+        let pos_int = generate_indefinite_integral_steps("6*x / (3*x^2 + 2)", "x").unwrap();
+        let MethodStepsOutput::IntegralVisual {
+            summary_latex,
+            steps,
+            visual: IntegralVisualTrace::Substitution { final_latex, .. },
+            ..
+        } = pos_int
+        else {
+            panic!("expected Substitution visual for 6x/(3x^2+2)");
+        };
+        assert!(!summary_latex.contains(r"\left|"), "should strip abs: {summary_latex}");
+        assert!(!final_latex.contains(r"\left|"), "visual final should strip abs: {final_latex}");
+        assert!(
+            steps.iter().any(|s| s.description.contains("tanda mutlak dapat dihilangkan")),
+            "expected positivity explanation step: {steps:?}"
+        );
+
+        // Indefinite-sign denominator `x^2 - 1`: MUST keep `|...|`.
+        let mixed_int = generate_indefinite_integral_steps("2*x / (x^2 - 1)", "x").unwrap();
+        let MethodStepsOutput::IntegralVisual { summary_latex: mixed_sum, .. } = mixed_int else {
+            panic!("expected Substitution visual for 2x/(x^2-1)");
+        };
+        assert!(
+            mixed_sum.contains(r"\left|"),
+            "must preserve abs for sign-changing denominator: {mixed_sum}"
+        );
+    }
+
+    #[test]
+    fn routes_ln_linear_to_integration_by_parts_and_passes_ftc() {
+        for expr_src in ["ln(2*x)", "ln(2*x + 3)", "4 * ln(2*x + 3)"] {
+            let ast = parse_expr(expr_src).unwrap();
+            let (anti, plan) = antiderivative_with_plan(&ast, "x")
+                .unwrap_or_else(|| panic!("expected antiderivative for `{expr_src}`"));
+            assert!(
+                matches!(plan, AntiderivPlan::ByParts { .. }),
+                "expected ByParts plan for `{expr_src}`, got {plan:?}"
+            );
+            assert!(
+                verify_antiderivative_ftc(&ast, &anti, "x"),
+                "FTC verification failed for `{expr_src}` -> `{}`",
+                anti.to_latex()
+            );
+
+            let out = generate_indefinite_integral_steps(expr_src, "x").unwrap();
+            assert!(
+                matches!(
+                    out,
+                    MethodStepsOutput::IntegralVisual {
+                        visual: IntegralVisualTrace::SingleByParts { .. },
+                        ..
+                    }
+                ),
+                "expected SingleByParts visual for `{expr_src}`, got {out:?}"
+            );
+        }
     }
 }

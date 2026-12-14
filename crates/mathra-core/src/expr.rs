@@ -271,7 +271,16 @@ impl Expr {
                     let (prec, sym) = match op {
                         BinaryOp::Add => (1, " + "),
                         BinaryOp::Sub => (1, " - "),
-                        BinaryOp::Mul => (2, r" \cdot "),
+                        BinaryOp::Mul => (
+                            2,
+                            if !(parent_prec == 2 && is_right_child)
+                                && should_omit_mul_dot(left, right)
+                            {
+                                ""
+                            } else {
+                                r" \cdot "
+                            },
+                        ),
                         _ => unreachable!(),
                     };
                     let l_str = left.fmt_interactive_latex_prec(prec, false, &format!("{path}L"));
@@ -395,7 +404,16 @@ impl Expr {
                     let (prec, sym) = match op {
                         BinaryOp::Add => (1, " + "),
                         BinaryOp::Sub => (1, " - "),
-                        BinaryOp::Mul => (2, r" \cdot "),
+                        BinaryOp::Mul => (
+                            2,
+                            if !(parent_prec == 2 && is_right_child)
+                                && should_omit_mul_dot(left, right)
+                            {
+                                ""
+                            } else {
+                                r" \cdot "
+                            },
+                        ),
                         _ => unreachable!(),
                     };
                     let l_str = left.fmt_latex_prec_hl(prec, false, &format!("{path}L"), child_target);
@@ -3944,6 +3962,103 @@ fn infix_binding_power(tok: &Token) -> Option<(BinaryOp, u8, u8)> {
     }
 }
 
+fn is_nonneg_numeric_or_frac_lhs(expr: &Expr) -> bool {
+    match expr {
+        Expr::Literal(ExactValue::Rational(r)) => *r >= RBig::ZERO,
+        Expr::Literal(ExactValue::Decimal(d)) => !d.to_string().starts_with('-'),
+        Expr::Binary {
+            op: BinaryOp::Div,
+            left,
+            right,
+        } => {
+            matches!(left.as_ref(), Expr::Literal(ExactValue::Rational(n)) if *n >= RBig::ZERO)
+                && matches!(right.as_ref(), Expr::Literal(ExactValue::Rational(d)) if *d > RBig::ZERO)
+        }
+        _ => false,
+    }
+}
+
+fn is_implicit_mul_safe_rhs(expr: &Expr) -> bool {
+    match expr {
+        Expr::Var(_) => true,
+        Expr::Call { name, args } => {
+            if name == "fact" {
+                !matches!(args.first(), Some(Expr::Literal(_)))
+            } else {
+                true
+            }
+        }
+        Expr::Binary {
+            op: BinaryOp::Add | BinaryOp::Sub,
+            ..
+        } => true,
+        Expr::Binary {
+            op: BinaryOp::Pow,
+            left: base,
+            ..
+        } => match base.as_ref() {
+            Expr::Literal(_) | Expr::Matrix(_) | Expr::Series { .. } => false,
+            Expr::Var(_) | Expr::Unary { .. } | Expr::Binary { .. } => true,
+            Expr::Call { name, args } => {
+                if name == "fact" {
+                    !matches!(args.first(), Some(Expr::Literal(_)))
+                } else {
+                    true
+                }
+            }
+        },
+        Expr::Binary {
+            op: BinaryOp::Mul,
+            left: rl,
+            ..
+        } => is_implicit_mul_safe_rhs(rl),
+        _ => false,
+    }
+}
+
+fn is_paren_group_rhs(expr: &Expr) -> bool {
+    match expr {
+        Expr::Binary {
+            op: BinaryOp::Add | BinaryOp::Sub,
+            ..
+        } => true,
+        Expr::Binary {
+            op: BinaryOp::Pow,
+            left: base,
+            ..
+        } => matches!(
+            base.as_ref(),
+            Expr::Binary {
+                op: BinaryOp::Add | BinaryOp::Sub,
+                ..
+            }
+        ),
+        _ => false,
+    }
+}
+
+fn is_var_term_lhs_safe_before_paren(expr: &Expr) -> bool {
+    match expr {
+        Expr::Var(name) => canonical_function_name(name, true).is_none(),
+        Expr::Binary {
+            op: BinaryOp::Pow,
+            left: base,
+            ..
+        } => matches!(base.as_ref(), Expr::Var(_)),
+        Expr::Binary {
+            op: BinaryOp::Mul,
+            left,
+            right,
+        } => is_nonneg_numeric_or_frac_lhs(left) && is_var_term_lhs_safe_before_paren(right),
+        _ => false,
+    }
+}
+
+fn should_omit_mul_dot(left: &Expr, right: &Expr) -> bool {
+    (is_nonneg_numeric_or_frac_lhs(left) && is_implicit_mul_safe_rhs(right))
+        || (is_var_term_lhs_safe_before_paren(left) && is_paren_group_rhs(right))
+}
+
 fn starts_implicit_mul(tok: &Token) -> bool {
     matches!(
         tok.kind,
@@ -4056,7 +4171,7 @@ mod tests {
         assert!(split_top_level_equation(r"\sum_{i=1}^{5} i = 15").is_some());
         // Greek variable & function wrap transforms.
         let g = parse_expr(r"2\theta + \alpha").unwrap();
-        assert_eq!(g.to_latex(), r"2 \cdot \theta + \alpha");
+        assert_eq!(g.to_latex(), r"2\theta + \alpha");
         assert_eq!(
             apply_transform_at_path("x + 1", "L", CardTransform::Sin).unwrap(),
             "sin(x) + 1"
@@ -4150,5 +4265,57 @@ mod tests {
             eval_str(r"\frac{\frac12}3").unwrap(),
             ExactValue::from_ratio(1, 6).unwrap()
         );
+    }
+
+    #[test]
+    fn formats_textbook_implicit_mul_and_roundtrips() {
+        let omit_cases = [
+            ("6 * x", "6x"),
+            ("3 * x^2", "3x^{2}"),
+            (r"2 * \theta", r"2\theta"),
+            ("2 * sin(x)", r"2\operatorname{sin}\left(x\right)"),
+            ("2 * (x + 1)", r"2\left(x + 1\right)"),
+            ("2 * sqrt(x)", r"2\sqrt{x}"),
+            ("(1 / 2) * x", r"\frac{1}{2}x"),
+            ("2 * x * (x - 2)", r"2x\left(x - 2\right)"),
+            ("x * (x - 2)", r"x\left(x - 2\right)"),
+            ("3 * x^2 * (x + 1)", r"3x^{2}\left(x + 1\right)"),
+            ("2 * x * (x - 2)^2", r"2x\left(x - 2\right)^{2}"),
+        ];
+        for (src, expected_latex) in omit_cases {
+            let ast = parse_expr(src).unwrap();
+            let latex = ast.to_latex();
+            assert_eq!(latex, expected_latex, "implicit mul mismatch for `{src}`");
+            let reparsed = parse_expr(&latex).unwrap_or_else(|e| {
+                panic!("roundtrip parse failed for `{src}` -> `{latex}`: {e}")
+            });
+            assert_eq!(
+                reparsed.to_latex(),
+                latex,
+                "roundtrip LaTeX mismatch for `{src}`"
+            );
+        }
+
+        let keep_dot_cases = [
+            ("3 * 4", r"3 \cdot 4"),
+            ("(1 / 2) * 4", r"\frac{1}{2} \cdot 4"),
+            ("x * 4", r"x \cdot 4"),
+            ("2 * (-x)", r"2 \cdot -x"),
+            ("2 * 3^2", r"2 \cdot 3^{2}"),
+            ("2 * 5!", r"2 \cdot 5!"),
+        ];
+        for (src, expected_latex) in keep_dot_cases {
+            let ast = parse_expr(src).unwrap();
+            let latex = ast.to_latex();
+            assert_eq!(latex, expected_latex, "explicit cdot mismatch for `{src}`");
+            let reparsed = parse_expr(&latex).unwrap_or_else(|e| {
+                panic!("roundtrip parse failed for `{src}` -> `{latex}`: {e}")
+            });
+            assert_eq!(
+                reparsed.to_latex(),
+                latex,
+                "roundtrip LaTeX mismatch for `{src}`"
+            );
+        }
     }
 }

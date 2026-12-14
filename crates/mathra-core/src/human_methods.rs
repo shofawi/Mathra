@@ -473,22 +473,44 @@ pub fn eval_horner_str(input: &str) -> Result<HumanMethodEval, MathError> {
         format!("Hasil bagi: {quotient_latex}, sisa {rem_str}")
     };
 
+    let k_latex = fmt_rbig_latex(&k);
+    let rem_latex = fmt_rbig_latex(&remainder);
+    let coeffs_joined = coeffs_desc
+        .iter()
+        .map(fmt_rbig_latex)
+        .collect::<Vec<_>>()
+        .join(r",\; ");
+    let init_tex = format!(r"k = {k_latex},\;\; \text{{koefisien: }}\; {coeffs_joined}");
+    let results_joined = results
+        .iter()
+        .map(fmt_rbig_latex)
+        .collect::<Vec<_>>()
+        .join(r",\; ");
+    let results_tex = format!(r"\text{{Baris hasil: }}\; {results_joined}");
+
     let mut steps = vec![
         LinearStep {
             kind: LinearStepKind::Initial,
-            description: format!("Ambil akar pembagi {divisor_latex} = 0 → {var} = {k_str}, dan tulis semua koefisien berurutan"),
-            left_latex: format!(r"k = {}", fmt_rbig_latex(&k)),
-            right_latex: coeffs_desc.iter().map(fmt_rbig_latex).collect::<Vec<_>>().join(r",\;\;"),
+            description: format!(
+                "Ambil akar pembagi ${divisor_latex} = 0 \\implies {var} = {k_latex}$, lalu tulis semua koefisien berurutan"
+            ),
+            left_latex: init_tex.clone(),
+            right_latex: init_tex,
         },
         LinearStep {
             kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Turunkan koefisien pertama {}, lalu ulangi: kalikan dengan {k_str} dan jumlahkan ke kolom berikutnya", fmt_rbig(&coeffs_desc[0])),
-            left_latex: r"\text{Baris Hasil}".to_string(),
-            right_latex: results.iter().map(fmt_rbig_latex).collect::<Vec<_>>().join(r",\;\;"),
+            description: format!(
+                "Turunkan koefisien pertama ${}$, lalu ulangi: kalikan dengan ${k_latex}$ dan jumlahkan ke kolom berikutnya",
+                fmt_rbig_latex(&coeffs_desc[0])
+            ),
+            left_latex: results_tex.clone(),
+            right_latex: results_tex,
         },
         LinearStep {
             kind: LinearStepKind::Conclude,
-            description: format!("Angka paling kanan adalah Sisa = {rem_str} (sama dengan P({k_str})), sisanya koefisien Hasil Bagi"),
+            description: format!(
+                "Angka paling kanan adalah $\\text{{Sisa}} = {rem_latex}$ (sama dengan $P({k_latex})$), sisanya koefisien hasil bagi"
+            ),
             left_latex: format!(r"Q({var})"),
             right_latex: summary_latex.clone(),
         },
@@ -639,7 +661,10 @@ pub fn eval_pascal_binomial_str(input: &str) -> Result<HumanMethodEval, MathErro
         } else {
             format!("{c}")
         };
-        let sep = if !c_part.is_empty() && (!up.is_empty() || !vp.is_empty()) {
+        let first_factor = if !up.is_empty() { &up } else { &vp };
+        let first_is_implicit_safe = first_factor.starts_with(|ch: char| ch.is_ascii_alphabetic())
+            || first_factor.starts_with(r"\left(");
+        let sep = if !c_part.is_empty() && !first_factor.is_empty() && !first_is_implicit_safe {
             r"\cdot "
         } else {
             ""
@@ -1796,6 +1821,12 @@ mod tests {
         let HumanVisualTrace::Horner(hv) = h.visual else { panic!("expected Horner") };
         assert_eq!(hv.remainder_str, "0");
         assert_eq!(hv.results, vec!["1", "-2", "-3", "0"]);
+        // Step 0 must NEVER form a false equality like `k = 2 = 1, -4, 1, 6`
+        assert_eq!(h.steps[0].left_latex, h.steps[0].right_latex);
+        assert!(h.steps[0].left_latex.contains("k = 2"));
+        assert!(h.steps[0].left_latex.contains("koefisien"));
+        assert!(!h.steps[0].left_latex.contains("k = 2 ="));
+        assert!(h.steps[0].description.contains('$') && h.steps[2].description.contains('$'));
 
         // 2. Pascal: (x + 2)^4 = x^4 + 8x^3 + 24x^2 + 32x + 16
         let p = eval_pascal_binomial_str("(x + 2)^4").unwrap();
