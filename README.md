@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.2.10%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
+  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.3.0%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-GPL--3.0-10b981?style=flat-square" alt="Lisensi GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Offline-100%25%20Lokal-f59e0b?style=flat-square" alt="Offline" />
@@ -43,9 +43,16 @@ Mathra dirancang sebagai ruang belajar matematika visual tempat pengguna bisa be
 | :---: | :---: | :---: | :---: |
 | <img src="preview/photo_51545.png" alt="Widget Vektor dan Geometri 2D" width="185" /> | <img src="preview/photo_51546.png" alt="Perkalian Pecahan Grid Luas" width="185" /> | <img src="preview/photo_51544.png" alt="Perkalian Bersusun Spotlight" width="185" /> | <img src="preview/photo_51541.png" alt="Katalog Rumus Mathra" width="185" /> |
 
-## Pembaruan v0.2.10 · Mathra-Cosmos-v0.2.10
+## Pembaruan v0.3.0 · Mathra-Cosmos-v0.3.0
 
 Lihat catatan lengkap seluruh versi di [CHANGELOG.md](CHANGELOG.md).
+
+- Studio Grafik implisit dan arsiran pertidaksamaan 2D: kini bisa memplot persamaan implisit seperti lingkaran (`x^2 + y^2 = 25`), elips, hiperbola, parabola horizontal, garis vertikal, maupun arsiran pertidaksamaan 2D (`y <= 2x + 1`, `x^2 + y^2 < 9`) lengkap dengan preset cepat dan tombol `Plot di Grafik` langsung dari kartu Papan.
+- Solver eksak Irisan Kerucut 2D: mengubah bentuk umum $Ax^2 + Cy^2 + Dx + Ey + F = 0$ ke bentuk baku lewat melengkapkan kuadrat secara eksak untuk Lingkaran, Elips, Hiperbola, dan Parabola, lengkap dengan pusat/puncak, jari-jari, fokus, eksentrisitas, asimtot, direktriks, dan rincian `Dari mana?`.
+- Kalkulus kuliah lebih lengkap: mendukung turunan parsial (`∂/∂x`, `∂/∂y`, `partial(...)`), vektor gradien (`∇f`, `grad(...)`), integrasi pecahan parsial (linear berbeda, linear berulang, dan pecahan tak sejati pada integral tak tentu maupun tentu), serta limit sepihak ($a^+$ dan $a^-$) untuk nilai mutlak, asimtot vertikal $\pm\infty$, dan batas domain real (`sqrt`, `ln`).
+- Sektor Latihan kini 18 topik dan Keypad diperluas: bertambah **Invers Matriks & Nilai Eigen** serta **Komposisi & Invers Fungsi** (termasuk Mode Isian matriks `[[...]]` dan `Buka di Papan ↗`), ditambah tombol `∂/∂x`, `∂/∂y`, `∇f` dan total 34 templat siap klik di tab `Templat` Keypad.
+
+## Pembaruan v0.2.10 · Mathra-Cosmos-v0.2.10
 
 - Logaritma basis sebarang dan trigonometri kebalikan: mendukung `\log_{a}(b)` / `log_2(8)` dengan evaluasi rasional eksak dan aturan turunan, serta `\sec`, `\csc`, `\cot` sudut istimewa (mode Derajat & Radian) dengan guard domain asimtot.
 - Solver eksak persamaan eksponen, logaritma, irasional, dan trigonometri periodik: menyamakan basis eksponen dan substitusi kuadrat $u = a^x > 0$, menyaring akar palsu logaritma dan akar semu kuadrat lewat uji domain serta uji balik di `Dari mana?`, dan membentuk himpunan solusi periodik $\sin/\cos/\tan$ untuk mode Derajat maupun Radian.

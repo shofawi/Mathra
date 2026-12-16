@@ -2,6 +2,29 @@
 
 Seluruh perubahan penting pada Mathra dicatat di berkas ini.
 
+## [0.3.0] - 2026-12-16 (Mathra-Cosmos-v0.3.0)
+
+### Studio Grafik implisit dan arsiran pertidaksamaan 2D
+- Studio Grafik kini bisa menggambar persamaan implisit $F(x, y) = 0$ seperti lingkaran (`x^2 + y^2 = 25`), elips (`x^2/9 + y^2/4 = 1`), hiperbola (`x^2 - y^2 = 4`), parabola horizontal (`y^2 = 4x`), garis vertikal (`x = 3`), hingga kurva campuran (`sin(x) + cos(y) = 1`) menggunakan *marching squares* adaptif tanpa mengganggu kurva eksplisit $y = f(x)$.
+- Menambahkan arsiran daerah solusi untuk pertidaksamaan 2D (`y <= 2x + 1`, `x^2 + y^2 < 9`, `y > x^2 - 2`) dengan perbedaan batas garis solid untuk $\le / \ge$ dan putus-putus untuk $< / >$, ditambah preset siap klik di bilah Studio Grafik serta aksi `Plot di Grafik` langsung dari kartu Papan Utama untuk persamaan dua variabel.
+
+### Solver eksak Irisan Kerucut 2D
+- Menambahkan solver langkah demi langkah untuk persamaan irisan kerucut $Ax^2 + Cy^2 + Dx + Ey + F = 0$ yang mencakup Lingkaran (termasuk kasus titik tunggal dan himpunan kosong real), Elips, Hiperbola, dan Parabola horizontal maupun vertikal.
+- Setiap penyelesaian mengubah bentuk umum ke bentuk baku lewat melengkapkan kuadrat secara eksak (tetap mempertahankan bentuk pecahan dan akar sederhana), menampilkan pusat atau puncak, jari-jari, sumbu mayor/minor, fokus, eksentrisitas, garis asimtot, dan direktriks, lengkap dengan rincian hitung di `Dari mana?`. Parabola eksplisit seperti `y = x^2 - 4x + 3` tetap menjaga rute fungsi kuadrat utamanya sambil menawarkan analisis irisan kerucut di menu `Cara hitung`.
+
+### Kalkulus kuliah: turunan parsial, gradien, pecahan parsial, dan limit sepihak
+- Menambahkan dukungan **Turunan Parsial** (`\frac{\partial}{\partial x}`, `\frac{\partial}{\partial y}`, `partial(f, x)`) dan **Vektor Gradien** (`\nabla f`, `grad(f)`) untuk fungsi 2D maupun 3D dengan urutan variabel rapi (`x, y, z, ...`) dan penjelasan variabel mana yang ditahan konstan di `Dari mana?`.
+- Menambahkan **Integrasi Pecahan Parsial** untuk integral tak tentu maupun integral tentu (FTC) pada penyebut berfaktor linear berbeda (2 hingga 3 faktor), faktor linear berulang $(ax + b)^2$, serta pecahan tak sejati yang dibagi polinomial lebih dulu. Penentuan koefisien $A, B, C$ dapat dibuka di `Dari mana?`, dan setiap antiturunan melewati uji turunan balik otomatis.
+- Memperluas **Limit** ke **Limit Sepihak** ($\lim_{x \to a^+}$ dan $\lim_{x \to a^-}$, termasuk teks polos `lim_{x -> 2+}` dan `limit(..., x, 3-)`) dengan penanganan lonjakan nilai mutlak ($\frac{|x - 3|}{x - 3}$), analisis tanda asimtot vertikal menuju $+\infty$ atau $-\infty$, batas domain real untuk $\sqrt{x}$ dan $\ln(x)$, serta uji titik dekat di `Dari mana?` tanpa memengaruhi limit bilangan negatif seperti $x \to -2$.
+
+### Sektor Latihan kini 18 topik dan pembaruan Keypad
+- Sektor Latihan bertambah dua topik baru menjadi **18 topik**: **Invers Matriks & Nilai Eigen** (invers $2 \times 2$ unimodular, invers dengan $\det \neq \pm 1$, dan nilai eigen $2 \times 2$ bulat) serta **Komposisi & Invers Fungsi** (evaluasi dan rumus $(f \circ g)$, invers linear, serta invers pecahan linear), lengkap dengan distraktor miskonsepsi, Mode Isian eksak (termasuk format matriks `[[...]]`), dan `Buka di Papan ↗`.
+- Tab Kalkulus di Keypad kini dilengkapi tombol `∂/∂x`, `∂/∂y`, dan `∇f`. Tab `Templat` bertambah menjadi 34 pola siap klik (termasuk 4 bentuk irisan kerucut, turunan parsial, gradien, pecahan parsial, serta limit kanan dan kiri), dan tempel cepat (`Ctrl+V`) otomatis menormalisasi notasi `∂/∂x`, `∇`, serta limit sepihak.
+
+### Modularisasi kode dan penguatan pengujian
+- Memecah monolit frontend `main.ts` ke 10 controller di `app/src/controllers/`, `styles.css` ke 11 berkas di `app/src/styles/`, serta merapikan `plotter/`, `conic/`, `calculus/partial.rs`, dan `calculus/partial_fractions.rs` agar seluruh modul inti berada di bawah 1.500 baris.
+- Memperluas verifikasi otomatis menjadi 197 tes Rust (termasuk stres 18 topik × 1.000 seed, oracle geometri irisan kerucut, beda-tengah parsial/gradien, pecahan parsial + GK15, dan probe limit sepihak), 53 unit test frontend, dan 5.347 cek KaTeX ketat.
+
 ## [0.2.10] - 2026-12-16 (Mathra-Cosmos-v0.2.10)
 
 ### Persamaan eksponen, logaritma, irasional, dan trigonometri periodik
