@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.2.9%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
+  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.2.10%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-GPL--3.0-10b981?style=flat-square" alt="Lisensi GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Offline-100%25%20Lokal-f59e0b?style=flat-square" alt="Offline" />
@@ -43,9 +43,16 @@ Mathra dirancang sebagai ruang belajar matematika visual tempat pengguna bisa be
 | :---: | :---: | :---: | :---: |
 | <img src="preview/photo_51545.png" alt="Widget Vektor dan Geometri 2D" width="185" /> | <img src="preview/photo_51546.png" alt="Perkalian Pecahan Grid Luas" width="185" /> | <img src="preview/photo_51544.png" alt="Perkalian Bersusun Spotlight" width="185" /> | <img src="preview/photo_51541.png" alt="Katalog Rumus Mathra" width="185" /> |
 
-## Pembaruan v0.2.9 · Mathra-Cosmos-v0.2.9
+## Pembaruan v0.2.10 · Mathra-Cosmos-v0.2.10
 
 Lihat catatan lengkap seluruh versi di [CHANGELOG.md](CHANGELOG.md).
+
+- Logaritma basis sebarang dan trigonometri kebalikan: mendukung `\log_{a}(b)` / `log_2(8)` dengan evaluasi rasional eksak dan aturan turunan, serta `\sec`, `\csc`, `\cot` sudut istimewa (mode Derajat & Radian) dengan guard domain asimtot.
+- Solver eksak persamaan eksponen, logaritma, irasional, dan trigonometri periodik: menyamakan basis eksponen dan substitusi kuadrat $u = a^x > 0$, menyaring akar palsu logaritma dan akar semu kuadrat lewat uji domain serta uji balik di `Dari mana?`, dan membentuk himpunan solusi periodik $\sin/\cos/\tan$ untuk mode Derajat maupun Radian.
+- Deret geometri tak hingga ($S_\infty$): perintah `geometri(12, 1/2, inf)` kini mengecek syarat konvergensi $|r| < 1$, menghitung $S_\infty = \frac{a}{1 - r}$ secara eksak, dan tersedia langsung di tab `Templat` Keypad.
+- Sektor Latihan kini 16 topik: bertambah **Barisan & Deret** dan **Trigonometri Dasar**, lengkap dengan distraktor miskonsepsi, Mode Isian eksak, dan tombol `Buka di Papan ↗`.
+
+## Pembaruan v0.2.9 · Mathra-Cosmos-v0.2.9
 
 - Pertidaksamaan berantai dan rasional: kini mendukung dua operator berantai sekaligus ($a < bx + c \le d$) beserta pembalikan tanda otomatis saat dibagi bilangan negatif, serta pertidaksamaan pecahan dengan syarat penyebut $\neq 0$, garis bilangan hingga 3+ titik kritis, dan rincian uji titik di `Dari mana?`.
 - Pemfaktoran polinomial derajat 3 dan 4 eksak: persamaan kubik dan kuartik yang punya akar rasional difaktorkan otomatis lewat Teorema Akar Rasional dan deflasi Horner, lengkap dengan uji $P(r) = 0$ serta baris hitung Horner di `Dari mana?`.

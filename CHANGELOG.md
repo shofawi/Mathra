@@ -2,6 +2,23 @@
 
 Seluruh perubahan penting pada Mathra dicatat di berkas ini.
 
+## [0.2.10] - 2026-12-16 (Mathra-Cosmos-v0.2.10)
+
+### Persamaan eksponen, logaritma, irasional, dan trigonometri periodik
+- Menambahkan dukungan logaritma basis sebarang (`\log_{a}(b)`, `\log_a(b)`, `log_2(8)`) dengan evaluasi rasional eksak (seperti $\log_2(8) = 3$, $\log_4(8) = \frac{3}{2}$, $\log_2(\frac{1}{8}) = -3$), fallback numerik ganti basis, aturan turunan, serta normalisasi tempel otomatis tanpa bentrok dengan detektor bilangan biner.
+- Menambahkan fungsi trigonometri kebalikan `\sec`, `\csc`, dan `\cot` lengkap dengan nilai eksak sudut istimewa (mode Derajat dan Radian), guard domain bersih di titik asimtot, serta turunan simboliknya.
+- Persamaan eksponen ($2^{2x-1} = 32$, $4^{x+1} = 8^{x-1}$, $2^x = 5$, dan bentuk kuadrat $2^{2x} - 5 \cdot 2^x + 4 = 0$) kini diselesaikan secara eksak dengan penyamaan basis, logaritma eksak, guard $a^u > 0$, dan saringan substitusi $u > 0$ di `Dari mana?`.
+- Persamaan logaritma (tunggal, kesamaan basis, penjumlahan, dan pengurangan basis sama) serta persamaan irasional akar kuadrat ($\sqrt{2x+3} = x$, $\sqrt{2x+1} = \sqrt{x+4}$) kini memakai `DomainConstraint` dan uji balik otomatis untuk membuang akar palsu maupun akar semu hasil pengkuadratan, lengkap dengan rincian uji setiap kandidat di `Dari mana?`.
+- Persamaan trigonometri dasar ($\sin$, $\cos$, $\tan$ untuk sudut istimewa seperti $2\sin(x) - 1 = 0$ atau $\sqrt{2}\cos(2x) - 1 = 0$) kini mengembalikan himpunan solusi periodik (`EquationOutcome::Periodic`) dalam mode Derajat ($+ k \cdot 360^\circ / 180^\circ$) maupun Radian ($+ k \cdot 2\pi / \pi$), beserta guard rentang $[-1, 1]$.
+
+### Deret geometri tak hingga ($S_\infty$) dan 16 topik Sektor Latihan
+- Memperluas perintah `geometri(...)` untuk menghitung deret geometri tak hingga (`geometri(12, 1/2, inf)` atau `geometri(a=12, r=1/2, n=inf)`) lengkap dengan uji konvergensi $|r| < 1$, perhitungan eksak $S_\infty = \frac{a}{1 - r}$ di `Dari mana?`, laporan deret divergen saat $|r| \ge 1$, serta templat cepat baru di tab `Templat` Keypad.
+- Sektor Latihan berkembang menjadi **16 topik** dengan tambahan **Barisan & Deret** ($U_n$, $S_n$ aritmetika/geometri, dan $S_\infty$ konvergen) serta **Trigonometri Dasar** (sudut istimewa Kuadran I, sudut berelasi Kuadran II–IV, $\sec/\csc/\cot$, dan sudut utama persamaan trigonometri linear), lengkap dengan umpan balik miskonsepsi dan tombol `Buka di Papan ↗`.
+
+### Modularisasi mesin inti dan jaring verifikasi
+- Memecah monolit `calculus.rs` (6.887 baris) dan `equation.rs` (2.021 baris) menjadi submodul yang lebih ringkas di bawah `crates/mathra-core/src/calculus/` dan `crates/mathra-core/src/equation/` (seluruh berkas di bawah 1.500 baris).
+- Memperluas uji anti-collision, oracle plug-back akar sah dan penolakan akar palsu, uji solusi periodik $x_0 + kT$, stres 16 topik × 1.000 seed, serta validasi KaTeX ketat hingga 4.589 pengecekan.
+
 ## [0.2.9] - 2026-12-14 (Mathra-Cosmos-v0.2.9)
 
 ### Pertidaksamaan berantai, rasional, dan polinomial derajat tinggi
