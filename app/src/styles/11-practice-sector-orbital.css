@@ -1,0 +1,740 @@
+/* ============================================================================
+   VIEWPORT CULLING AMAN PAPAN UTAMA & POLES VISUAL SEKTOR LATIHAN
+   ============================================================================ */
+
+/* Culling aman: jangan pernah memakai display: none agar koordinat garis cabang dan kursor MathLive tetap utuh */
+.board-card.is-offscreen,
+.step-float-card.is-offscreen,
+.board-widget-card.is-offscreen {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.board-card.is-offscreen *,
+.step-float-card.is-offscreen *,
+.board-widget-card.is-offscreen * {
+  animation-play-state: paused !important;
+}
+
+/* Lapis 3 & 4 SVG Kosmik Sektor Latihan (bintang vektor berkedip + rasi reaktif) */
+.practice-cosmic-svg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  overflow: hidden;
+}
+
+.cosmic-overlay-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@keyframes cosmicStarTwinkle {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.96; }
+}
+
+@keyframes cosmicStarGlint {
+  0%, 100% { opacity: 0.42; }
+  45% { opacity: 1; }
+  70% { opacity: 0.56; }
+}
+
+.cosmic-vstar.is-diamond {
+  animation: cosmicStarTwinkle 3.8s ease-in-out infinite;
+}
+
+.cosmic-vstar.is-nova {
+  animation: cosmicStarGlint 4.4s ease-in-out infinite;
+}
+
+.cosmic-constellation-line {
+  stroke: rgba(148, 178, 228, 0.16);
+  stroke-width: 1.1;
+  stroke-dasharray: 3 5;
+  transition: stroke 420ms ease, stroke-width 420ms ease, filter 420ms ease;
+}
+
+:root:not([data-theme="dark"]) .cosmic-constellation-line {
+  stroke: rgba(30, 58, 138, 0.18);
+}
+
+.cosmic-constellation-line.is-lit {
+  stroke: rgba(52, 211, 153, 0.62);
+  stroke-width: 1.75;
+  stroke-dasharray: 4 3;
+  filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.58));
+}
+
+:root:not([data-theme="dark"]) .cosmic-constellation-line.is-lit {
+  stroke: rgba(15, 139, 109, 0.68);
+}
+
+/* Jejak pendorong pesawat probe saat meluncur */
+.practice-probe-trail {
+  position: absolute;
+  height: 4px;
+  border-radius: 999px;
+  transform-origin: left center;
+  background: linear-gradient(
+    90deg,
+    rgba(56, 189, 248, 0) 0%,
+    rgba(125, 211, 252, 0.55) 68%,
+    rgba(224, 242, 254, 0.92) 100%
+  );
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.52);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 17;
+}
+
+@keyframes probeTrailFade {
+  0% { opacity: 0.92; filter: blur(0px); }
+  100% { opacity: 0; filter: blur(2px); }
+}
+
+.practice-probe-trail.is-firing {
+  animation: probeTrailFade 440ms ease-out forwards;
+}
+
+/* Feedback kerusakan perisai (shake + gelombang kejut) */
+@keyframes shieldImpactShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  45% { transform: translateX(4px); }
+  70% { transform: translateX(-2px); }
+}
+
+@keyframes shieldWaveRing {
+  0% {
+    transform: translate(-50%, -50%) scale(0.45);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.35);
+    opacity: 0;
+  }
+}
+
+.practice-planet-shield.is-hit {
+  animation: shieldImpactShake 300ms ease;
+  border-color: rgba(251, 113, 133, 0.62);
+}
+
+.practice-shield-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.practice-shield-wave {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #fb7185;
+  box-shadow: 0 0 8px rgba(251, 113, 133, 0.72);
+  pointer-events: none;
+  animation: shieldWaveRing 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Animasi Retakan Dimensi merambat (stroke-dashoffset) */
+@keyframes practiceCrackDraw {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
+
+.practice-crack-svg.is-animating .practice-crack-main {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: practiceCrackDraw 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.practice-crack-svg.is-animating .practice-crack-branch {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: practiceCrackDraw 240ms cubic-bezier(0.22, 1, 0.36, 1) 90ms forwards;
+}
+
+/* Keamanan layout KaTeX pada tombol opsi 2x2 (pecahan bertingkat, pangkat, akar tidak terpotong) */
+.practice-opt-btn {
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: 11px 13px;
+  line-height: 1.4;
+}
+
+.practice-opt-math {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 0;
+  line-height: 1.45;
+  overflow-x: auto;
+  overflow-y: visible;
+}
+
+.practice-opt-math .katex {
+  font-size: 1.04em;
+}
+
+/* Tipografi Banner Sektor Selesai */
+.practice-victory-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.practice-victory-title {
+  font: 700 13px/1.2 var(--font-sans);
+  color: #6ee7b7;
+}
+
+:root:not([data-theme="dark"]) .practice-victory-title {
+  color: #047857;
+}
+
+.practice-victory-sub {
+  font: 500 11.5px/1.2 var(--font-sans);
+  opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cosmic-vstar.is-diamond,
+  .cosmic-vstar.is-nova,
+  .practice-probe-trail.is-firing,
+  .practice-planet-shield.is-hit,
+  .practice-shield-wave,
+  .practice-crack-svg.is-animating .practice-crack-main,
+  .practice-crack-svg.is-animating .practice-crack-branch {
+    animation: none !important;
+  }
+  .practice-crack-svg.is-animating .practice-crack-main,
+  .practice-crack-svg.is-animating .practice-crack-branch {
+    stroke-dashoffset: 0 !important;
+  }
+}
+
+
+/* ============================================================================
+   FASE A: DUNIA ORBITAL 2-LAYER, BULAN MENGORBIT, PIP KESULITAN & FOCUS ZOOM
+   ============================================================================ */
+
+.practice-stage.is-panning {
+  cursor: grabbing;
+}
+
+.sector-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  z-index: 10;
+}
+
+/* Transisi kamera otomatis & will-change hanya hidup saat glide; dilepas via transitionend + fallback 400ms */
+.sector-world.is-camera-gliding {
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.practice-orbit-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.practice-orbit-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Focus Zoom: planet sekitar diredupkan, animasi dijeda, dan pointer-events dikunci agar klik kosong aman kembali ke Peta Orbit */
+.cosmic-node.is-dimmed {
+  opacity: 0.28;
+  pointer-events: none;
+}
+
+.cosmic-node.is-dimmed .cosmic-node-body,
+.cosmic-node.is-dimmed .cosmic-moon-rotor,
+.cosmic-node.is-dimmed .cosmic-moon-dot {
+  animation-play-state: paused !important;
+}
+
+/* Sembunyikan kapsul label HTML di dalam .sector-world saat planet sedang fokus agar tidak buram/ganda dengan panel Screen-Space */
+.cosmic-node.is-focused .cosmic-node-caption {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cosmic-node-caption.is-compact {
+  padding: 3px 7px;
+  max-width: 122px;
+}
+
+.cosmic-node-caption.is-compact .cosmic-node-title {
+  font-size: 10px;
+  max-width: 104px;
+}
+
+.cosmic-node-meta-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cosmic-diff-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+}
+
+.cosmic-diff-pip {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.34);
+}
+
+.cosmic-diff-pips.diff-easy .cosmic-diff-pip.is-on { background: #2dd4bf; }
+.cosmic-diff-pips.diff-medium .cosmic-diff-pip.is-on { background: #fbbf24; }
+.cosmic-diff-pips.diff-hard .cosmic-diff-pip.is-on { background: #fb7185; }
+
+:root:not([data-theme="dark"]) .cosmic-diff-pips.diff-easy .cosmic-diff-pip.is-on { background: #0f766e; }
+:root:not([data-theme="dark"]) .cosmic-diff-pips.diff-medium .cosmic-diff-pip.is-on { background: #d97706; }
+:root:not([data-theme="dark"]) .cosmic-diff-pips.diff-hard .cosmic-diff-pip.is-on { background: #e11d48; }
+
+/* Bulan mini mengorbit tetap bulat sempurna (counter-rotate + counter-scale CSS GPU, pointer-events: none) */
+@keyframes cosmicMoonOrbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes cosmicMoonCounter {
+  from { transform: translate(-50%, -50%) scaleY(2.38) rotate(0deg); }
+  to { transform: translate(-50%, -50%) scaleY(2.38) rotate(-360deg); }
+}
+
+.cosmic-moon-plane {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--moon-rx, 54px) * 2);
+  height: calc(var(--moon-rx, 54px) * 2);
+  margin-left: calc(var(--moon-rx, 54px) * -1);
+  margin-top: calc(var(--moon-rx, 54px) * -1);
+  transform: rotate(var(--moon-tilt, -12deg)) scaleY(0.42);
+  pointer-events: none;
+}
+
+.cosmic-moon-rotor {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: cosmicMoonOrbit var(--moon-dur, 16s) linear infinite;
+  animation-delay: var(--moon-delay, 0s);
+  pointer-events: none;
+}
+
+.cosmic-moon-dot {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  border-radius: 50%;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.55);
+  animation: cosmicMoonCounter var(--moon-dur, 16s) linear infinite;
+  animation-delay: var(--moon-delay, 0s);
+  pointer-events: none;
+}
+
+/* Layer 2 Screen-Space (selalu scale(1)): Panel Sisi Kanan Desktop & Bottom Sheet Android Portrait */
+@keyframes practicePanelSlideIn {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes practiceSheetSlideUp {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.practice-callout-overlay {
+  position: absolute;
+  z-index: 32;
+}
+
+.practice-callout-overlay[hidden] {
+  display: none;
+}
+
+.practice-callout-overlay.is-side-panel {
+  top: calc(66px + env(safe-area-inset-top, 0px));
+  right: 20px;
+  bottom: 20px;
+  width: min(460px, 44vw);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.practice-callout-overlay.is-side-panel .practice-bubble {
+  width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  pointer-events: auto;
+  animation: practicePanelSlideIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Bottom sheet Android Portrait: hormati safe-area-inset-bottom & batasi tinggi agar planet di 24% atas tetap bebas */
+.practice-callout-overlay.is-sheet {
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  top: auto;
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  max-width: 540px;
+  margin: 0 auto;
+}
+
+.practice-callout-overlay.is-sheet .practice-bubble {
+  max-height: min(56dvh, 490px);
+  overflow: hidden;
+  animation: practiceSheetSlideUp 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Pin header & footer tombol aksi (flex-shrink: 0); hanya isi soal/riwayat evaluasi di tengah yang scroll */
+.practice-bubble-head,
+.practice-bubble-actions {
+  flex-shrink: 0;
+}
+
+.practice-bubble-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 2px;
+}
+
+.practice-bubble-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.practice-progress-pill.is-finished-mixed {
+  border-color: rgba(251, 191, 36, 0.68);
+}
+
+.practice-progress-pill.is-finished-mixed .practice-progress-dot {
+  background: #fbbf24;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.85);
+}
+
+.practice-victory-title.is-mixed {
+  color: #fde68a;
+}
+
+:root:not([data-theme="dark"]) .practice-victory-title.is-mixed {
+  color: #b45309;
+}
+
+.practice-overview-btn {
+  border-color: rgba(56, 189, 248, 0.56);
+}
+
+.practice-next-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.practice-next-planet-btn {
+  width: 100%;
+  justify-content: center;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sector-world.is-camera-gliding {
+    transition: none !important;
+  }
+  .cosmic-moon-rotor,
+  .cosmic-moon-dot,
+  .practice-callout-overlay.is-side-panel .practice-bubble,
+  .practice-callout-overlay.is-sheet .practice-bubble {
+    animation: none !important;
+  }
+}
+
+
+/* ============================================================================
+   FASE B: SLEEK RECON PROBE, REMNANT & LEDAKAN 500MS, ORBIT PUTUS & MODE RINGAN
+   ============================================================================ */
+
+/* Sleek Sci-Fi Recon Ship Probe (berpusat tepat di (wx, wy) agar rotasi simetris) */
+.practice-probe {
+  width: 64px;
+  height: 40px;
+  margin-left: -32px;
+  margin-top: -20px;
+  transform-origin: center center;
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  filter: none;
+}
+
+.practice-probe.is-docked {
+  filter: none;
+}
+
+.practice-probe.is-recoiling {
+  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.practice-probe.is-evading {
+  transition: transform 380ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.practice-probe-svg {
+  display: block;
+  overflow: visible;
+}
+
+.probe-ion-plume {
+  transform-box: fill-box;
+  transform-origin: right center;
+  transform: scaleX(0.55);
+  opacity: 0.72;
+  transition: transform 180ms ease, opacity 180ms ease;
+}
+
+.practice-probe.is-flying .probe-ion-plume {
+  transform: scaleX(1.38);
+  opacity: 1;
+}
+
+.probe-scanner-cone {
+  opacity: 0;
+  transition: opacity 240ms ease;
+  pointer-events: none;
+}
+
+.practice-probe.is-scanning .probe-scanner-cone {
+  opacity: 0.14;
+}
+
+/* Efek hancur sekali pakai (~500ms, dilepas otomatis dari DOM sesudah selesai) */
+.practice-burst-fx {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 22;
+}
+
+@keyframes practiceBurstFlash {
+  0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0.95; }
+  100% { transform: translate(-50%, -50%) scale(2.4); opacity: 0; }
+}
+
+@keyframes practiceBurstRing {
+  0% { transform: translate(-50%, -50%) scale(0.35); opacity: 0.88; }
+  100% { transform: translate(-50%, -50%) scale(2.8); opacity: 0; }
+}
+
+@keyframes practiceBurstShard {
+  0% { transform: translate(-50%, -50%) translate(0, 0) scale(1); opacity: 0.95; }
+  100% { transform: translate(-50%, -50%) translate(var(--sx, 36px), var(--sy, -24px)) scale(0.25); opacity: 0; }
+}
+
+@keyframes practiceBurstRay {
+  0% { transform: translate(-50%, -50%) rotate(var(--ray-rot, 0deg)) scaleX(0.2); opacity: 0.96; }
+  100% { transform: translate(-50%, -50%) rotate(var(--ray-rot, 0deg)) scaleX(2.4); opacity: 0; }
+}
+
+.practice-burst-flash {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, var(--burst-col, #fb923c) 52%, transparent 100%);
+  animation: practiceBurstFlash 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.practice-burst-flash.is-supernova {
+  width: 62px;
+  height: 62px;
+  background: radial-gradient(circle, #ffffff 0%, #fef9c3 28%, var(--burst-col, #60a5fa) 62%, transparent 100%);
+  animation-duration: 500ms;
+}
+
+.practice-burst-flash.is-rift {
+  border-radius: 24%;
+}
+
+.practice-burst-ray {
+  position: absolute;
+  width: 78px;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, var(--burst-col, #60a5fa) 32%, #ffffff 50%, var(--burst-col, #60a5fa) 68%, transparent 100%);
+  animation: practiceBurstRay 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.practice-burst-ring {
+  position: absolute;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2.4px solid var(--burst-col, #fb923c);
+  animation: practiceBurstRing 490ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.practice-burst-ring.is-outer {
+  width: 66px;
+  height: 66px;
+  border-width: 1.5px;
+  animation-delay: 50ms;
+}
+
+.practice-burst-shard {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--burst-col, #fb923c);
+  animation: practiceBurstShard 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.practice-burst-shard.is-spark {
+  width: 10px;
+  height: 2.5px;
+  border-radius: 999px;
+}
+
+.practice-burst-shard.is-scatter {
+  width: 8px;
+  height: 6px;
+  border-radius: 2px 4px 2px 3px;
+  animation-duration: 500ms;
+}
+
+/* Status garis orbit putus-putus redup saat hub pusat gagal */
+.practice-orbit-ring.is-orbit-broken,
+.practice-orbit-coupler.is-orbit-broken {
+  stroke-dasharray: 3 10 !important;
+  opacity: 0.32;
+  transition: opacity 320ms ease;
+}
+
+/* Kotak Hitam Evaluasi (riwayat salah saat klik Remnant) */
+.practice-eval-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 178, 228, 0.24);
+  background: rgba(9, 14, 34, 0.48);
+  font: 500 12px/1.38 var(--font-sans);
+}
+
+:root:not([data-theme="dark"]) .practice-eval-history {
+  background: rgba(235, 241, 250, 0.8);
+  border-color: rgba(25, 25, 68, 0.14);
+}
+
+.practice-eval-history-title {
+  font: 700 11.5px/1.2 var(--font-sans);
+  color: var(--ink-muted);
+}
+
+.practice-eval-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(148, 178, 228, 0.14);
+}
+
+.practice-eval-ans {
+  font-weight: 600;
+  font-size: calc(12.5px * var(--practice-math-scale, 1));
+  line-height: 1.5;
+  padding-block: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  max-width: 100%;
+}
+
+.practice-eval-hint {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+/* Culling aman node luar layar saat Focus Zoom */
+.cosmic-node.is-offscreen {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.cosmic-node.is-offscreen *,
+.cosmic-node.is-offscreen .cosmic-node-body {
+  animation-play-state: paused !important;
+}
+
+/* Saklar Mode Ringan (.is-lite-mode) */
+body.is-lite-mode .cosmic-node-body,
+body.is-lite-mode .cosmic-moon-rotor,
+body.is-lite-mode .cosmic-moon-dot,
+body.is-lite-mode .cosmic-vstar,
+body.is-lite-mode .practice-planet-shield.is-hit,
+body.is-lite-mode .practice-shield-wave,
+body.is-lite-mode .practice-crack-svg.is-animating .practice-crack-main,
+body.is-lite-mode .practice-crack-svg.is-animating .practice-crack-branch,
+body.is-lite-mode .practice-callout-overlay.is-side-panel .practice-bubble,
+body.is-lite-mode .practice-callout-overlay.is-sheet .practice-bubble,
+body.is-lite-mode .practice-burst-flash,
+body.is-lite-mode .practice-burst-ring,
+body.is-lite-mode .practice-burst-shard,
+body.is-lite-mode .practice-burst-ray,
+body.is-lite-mode .practice-inspect-overlay {
+  animation: none !important;
+}
+
+body.is-lite-mode .practice-inspect-overlay {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+body.is-lite-mode .practice-crack-svg.is-animating .practice-crack-main,
+body.is-lite-mode .practice-crack-svg.is-animating .practice-crack-branch {
+  stroke-dashoffset: 0 !important;
+}
+
+body.is-lite-mode .sector-world,
+body.is-lite-mode .sector-world.is-camera-gliding,
+body.is-lite-mode .practice-probe {
+  transition: none !important;
+  will-change: auto !important;
+}
+
+body.is-lite-mode .probe-scanner-cone,
+body.is-lite-mode .practice-probe-trail {
+  display: none !important;
+}
+
+body.is-lite-mode .probe-ion-plume {
+  transform: scaleX(0.45) !important;
+  opacity: 0.45 !important;
+}

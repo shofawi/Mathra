@@ -1,6 +1,6 @@
-# Mathra v0.2.9: Peta Kurikulum, Audit Arsitektur, & Utang Teknis
+# Mathra v0.2.10 (Persiapan v0.3.0): Peta Kurikulum, Audit Arsitektur, & Utang Teknis
 
-Dokumen ini merupakan hasil audit faktual berbasis kode terhadap repositori Mathra pada rilis `v0.2.9` (`Mathra-Cosmos-v0.2.9`). Seluruh status di bawah diverifikasi langsung terhadap `crates/mathra-core/src/` dan `app/src/`.
+Dokumen ini merupakan hasil audit faktual berbasis kode terhadap repositori Mathra pada rilis `v0.2.10` (`Mathra-Cosmos-v0.2.10`) beserta penuntasan Tahap 1 modularisasi frontend menuju `v0.3.0`. Seluruh status di bawah diverifikasi langsung terhadap `crates/mathra-core/src/` dan `app/src/`.
 
 ---
 
@@ -11,97 +11,92 @@ Dokumen ini merupakan hasil audit faktual berbasis kode terhadap repositori Math
 | Modul | Domain / Solver Aktif | Output & Visual | `Dari mana?` (`sub_steps`) |
 | :--- | :--- | :--- | :--- |
 | `methods/` (9 submodul, semua < 1.500 LOC) | Router utama (`router.rs`), KABATAKU & FPB (`arithmetic.rs`), Kuadrat & Linear (`algebra.rs`), Polinomial Horner (`polynomial.rs`), Determinan 2×2 & Sarrus 3×3 & Invers Adjoin 2×2 (`matrix.rs`), Operasi dasar/akar/pangkat/log/persen (`spotlight.rs`), Faktorial/Sengkedan/Deret/Lingkaran Satuan (`discrete_trig.rs`), tipe bersama (`mod.rs`), dan unit test (`tests.rs`) | `StepsList`, `MatrixVisual`, Spotlight SVG | Kuadrat (Faktor, Melengkapkan), Polinomial Derajat 3–4 (Horner), KABATAKU Pecahan, Sarrus 3×3, Invers Adjoin 2×2, `sqrt_simplify`, `exp_laws`, `log_laws` |
-| `calculus.rs` | Turunan ke-1 & ke-2 (`diff_raw` + `poly_gcd`), Titik Stasioner, Integral Tak Tentu (Direct, Invers Trig, Substitusi, Parsial LIATE), Integral Tentu (FTC + *Plan Propagation* + Gauss-Kronrod 15 + Riemann), Limit (substitusi, L'Hôpital `0/0`, limit $\pm\infty$) | `IntegralVisual` (kurva singgung, stasioner, Riemann, limit), `StepsList` | Turunan (bagi, kali, rantai), Integral Tentu & Parsial, Limit L'Hôpital, Titik Stasioner |
-| `equation.rs` | Persamaan Linear 1 variabel, Kuadrat eksak (`ExactValue` radikal + Rumus ABC), Polinomial Derajat 3–4 eksak (Teorema Akar Rasional + Deflasi Horner), Relasi Linear multi-variabel, fallback numerik Brent `[-100, 100]` | `EquationOutcome`, `StepsList` | Kuadrat Rumus ABC (diskriminan, akar, pemisahan $x_1, x_2$), Polinomial Derajat 3–4 (uji $P(r) = 0$ dan baris Horner) |
+| `calculus/` (9 submodul, semua < 1.500 LOC) | Kueri (`query.rs`), simplifier & `poly_gcd` (`simplify.rs`), turunan ke-1/ke-2 & stasioner (`diff.rs`), integral tak tentu Direct/Invers Trig/Substitusi/Parsial LIATE (`integrate_symbolic.rs`), integral tentu FTC + *Plan Propagation* + Gauss-Kronrod 15 + Riemann (`integrate_definite.rs`), limit substitusi/L'Hôpital/$\pm\infty$ (`limit.rs`), visual SVG trace (`visual.rs`), `mod.rs`, dan `tests.rs` | `IntegralVisual` (kurva singgung, stasioner, Riemann, limit), `StepsList` | Turunan (bagi, kali, rantai, `sec`/`csc`/`cot`, `log_a`), Integral Tentu & Parsial, Limit L'Hôpital, Titik Stasioner |
+| `equation/` (6 submodul, semua < 1.500 LOC) | Linear 1 variabel, Kuadrat eksak (`ExactValue` radikal + Rumus ABC), Polinomial Derajat 3–4 eksak (`poly.rs`: Teorema Akar Rasional + Deflasi Horner), Persamaan Eksponen & Logaritma basis sebarang (`exp_log.rs`), Persamaan Irasional & Trigonometri periodik (`radical_trig.rs`), pelacakan syarat domain & penyaring akar palsu (`domain.rs`), `mod.rs`, dan `tests.rs` | `EquationOutcome` (termasuk `Periodic` & `DomainConstraint`), `StepsList` | Kuadrat ABC, Polinomial Derajat 3–4 Horner, Eksponen, Logaritma (uji numerus $> 0$), Irasional (uji akar palsu), Trigonometri kuadran & solusi periodik |
 | `system.rs` | SPLDV (Eliminasi, Substitusi, Campuran, Cramer, Gauss-Jordan), SPLTV 3×3 (Cramer, Gauss-Jordan), RREF Matriks, Isolasi variabel | `AlgebraVisual` (SPLDV/SPLTV/OBE) | Eliminasi, Substitusi, Campuran, Cramer 2×2 & 3×3, OBE Gauss-Jordan/RREF |
 | `inequality.rs` | Pertidaksamaan Linear, Berantai ($a < bx + c \le d$), Kuadrat, dan Rasional ($\frac{P(x)}{Q(x)} \;\text{op}\; c$ dengan syarat domain $Q(x) \neq 0$), garis bilangan 1 hingga 4 titik kritis | `InequalityVisual` | Berantai (pembagian pecahan/pembalikan tanda), Kuadrat & Rasional (pembuat nol, kutub penyebut terbuka, uji tanda titik sampel per selang) |
 | `linalg.rs` | Nilai Eigen 2×2 (eksak + kompleks) & $n \times n$ (numerik), Dekomposisi LU (`PA = LU`), SVD + Rank + Bilangan Kondisi $\kappa(A)$, Modified Gram-Schmidt | `StepsList` | Nilai Eigen 2×2, Gram-Schmidt (dot, proyeksi, norma), SVD $\kappa(A)$ |
 | `ode_num.rs` | ODE Orde 1 (Runge-Kutta RK4 + medan arah), Akar Non-Linear (Newton-Raphson + grafik pantulan), Uji-t 1 Sampel | `IntegralVisual` (`OdeRk4Field`, `NewtonBounce`) | RK4 (5 baris $k_1 \dots k_4$ + rata-rata), Newton-Raphson (3 baris/iterasi) |
 | `number_theory.rs` | Faktorisasi Prima (Pohon Faktor), Algoritma Euclid Diperluas (`egcd` / Bézout), Invers Modulo (`modinv`), Faktorial, `ncr`, `npr` | `AlgebraVisual` (`FactorTree`, `EuclidLadder`) | Substitusi balik identitas Bézout pada `egcd` |
 | `senior_high.rs` | Program Linear 2D (`proglin`), Fungsi Komposisi & Invers (`komposisi`, `invers`), Bilangan Kompleks & Bidang Argand (`kompleks`), Binomial & Teorema Bayes (`binomial`, `bayes`) | `HumanVisual` / SMA SVG | Uji titik pojok Proglin, substitusi Komposisi & Invers, perkalian sekawan & modulus Kompleks, faktor Binomial & cabang Bayes |
-| `human_methods.rs` | Horner (`horner` / bagi polinomial), Segitiga Pascal `(u+v)^n`, Nilai Mutlak linear `\|ax+b\| op c`, Barisan/Deret (`aritmetika`, `geometri`, `deret`), Tabel Kebenaran Logika | `HumanVisual` (tabel/busur/pohon) | Visual mandiri (belum perlu `sub_steps` kecuali ekspansi lanjutan) |
+| `human_methods.rs` | Horner (`horner` / bagi polinomial), Segitiga Pascal `(u+v)^n`, Nilai Mutlak linear `\|ax+b\| op c`, Barisan/Deret (`aritmetika`, `geometri`, `deret`, termasuk deret geometri tak hingga $S_\infty = \frac{a}{1-r}$ saat $\|r\| < 1$), Tabel Kebenaran Logika | `HumanVisual` (tabel/busur/pohon) | Deret geometri tak hingga ($S_\infty$, syarat $\|r\| < 1$) + visual mandiri |
 | `junior_high.rs` & `elementary.rs` | Himpunan/Venn, Transformasi Geometri 2D, Sudut Lingkaran & Kesebangunan; Perbandingan & Skala, Sudut Jam, Diagram Lingkaran SD, Perkalian Kisi (*Lattice*) | Visual SVG mandiri | Visual mandiri |
 | `stats.rs`, `geometry.rs`, `units.rs`, `radix.rs`, `plotter.rs` | Statistik Welford, Box Plot, Histogram, Distribusi Normal, Regresi Polinomial; Vektor & Segmen 2D; Konversi & Hitung Satuan SI; Biner/Oktal/Heksa & Bitwise; Plotter adaptif `f(x)` + akar/perpotongan | Widget interaktif & Tab Grafik | Widget interaktif |
-| `generator/` (14 topik) | `kabataku`, `pecahan`, `linear`, `kuadrat`, `spldv`, `eksponen_log`, `turunan_dasar`, `biner_bitwise`, `integral_dasar`, `matriks_det`, `kombinatorika`, `statistika_dasar`, `pertidaksamaan`, `limit_dasar` | Sektor Latihan (Orbital/Dual-Hub) + `Buka di Papan ↗` | Terhubung ke solver Papan Utama |
+| `generator/` (16 topik) | `kabataku`, `pecahan`, `linear`, `kuadrat`, `spldv`, `eksponen_log`, `turunan_dasar`, `biner_bitwise`, `integral_dasar`, `matriks_det`, `kombinatorika`, `statistika_dasar`, `pertidaksamaan`, `limit_dasar`, `barisan_deret`, `trigonometri_dasar` | Sektor Latihan (Orbital/Dual-Hub) + `Buka di Papan ↗` | Terhubung ke solver Papan Utama |
 
 ---
 
 ### 1.2 Audit Kesiapan AST, `ExactValue`, & Simplifier Inti (Bottleneck Ekspansi)
 
-1. **Multi-Variabel & Turunan Parsial (`expr.rs`, `calculus.rs`):**
-   - **Kesiapan:** `enum Expr` (`expr.rs:82`) dan `diff_raw` (`calculus.rs:1212`) **sudah** mendukung ekspresi multi-variabel secara internal (setiap `Expr::Var(name)` selain `var` diturunkan menjadi `0`).
-   - **Bottleneck:** `parse_calculus_query` (`calculus.rs:322`) hanya mem-parse `\frac{d}{dx}` dan `d/dx`, belum mengenali `\frac{\partial}{\partial x}` atau `\partial/\partial x`. Selain itu, `build_derivative_tangent_visual` mengasumsikan fungsi 1 variabel sehingga turunan parsial perlu fallback bersih ke `StepsList` saat variabel bebas lain hadir.
-2. **Nilai Mutlak & Fungsi Bersyarat / Piecewise (`expr.rs`, `human_methods.rs`, `calculus.rs`):**
+1. **Multi-Variabel & Turunan Parsial (`expr.rs`, `calculus/`):**
+   - **Kesiapan:** `enum Expr` (`expr.rs`) dan `diff_raw` (`calculus/diff.rs`) **sudah** mendukung ekspresi multi-variabel secara internal (setiap `Expr::Var(name)` selain `var` diturunkan menjadi `0`).
+   - **Bottleneck:** `parse_calculus_query` (`calculus/query.rs`) hanya mem-parse `\frac{d}{dx}` dan `d/dx`, belum mengenali `\frac{\partial}{\partial x}` atau `\partial/\partial x`. Selain itu, `build_derivative_tangent_visual` (`calculus/visual.rs`) mengasumsikan fungsi 1 variabel sehingga turunan parsial perlu fallback bersih ke `StepsList` saat variabel bebas lain hadir.
+2. **Nilai Mutlak & Fungsi Bersyarat / Piecewise (`expr.rs`, `human_methods.rs`, `calculus/`):**
    - **Kesiapan:** Parser `expr.rs` mendukung `|x|` dan `abs(x)` sebagai `Expr::Call { name: "abs", .. }`.
-   - **Bottleneck:** `Expr` **belum memiliki varian `Piecewise` / ekspresi bersyarat**. Solver nilai mutlak di `human_methods.rs` (`split_abs_relation`, baris 781) menggunakan pemecahan string khusus yang hanya menerima bentuk tunggal `|ax + b| op c` (gagal pada `2|x - 3| + 1 = 7`, `|x - 1| + |x + 2| = 5`, atau `|x^2 - 4| <= 3`). Turunan/integral dari `abs(...)` juga belum memiliki cabang piecewise.
-3. **Persamaan Transendental & Solusi Periodik Trigonometri (`equation.rs`, `expr.rs`, `exact.rs`):**
-   - **Kemajuan `v0.2.9`:** `solve_equation_str` kini mendukung polinomial derajat 3–4 berakar rasional secara eksak lewat Teorema Akar Rasional + Deflasi Horner (`EquationOutcome::Polynomial`).
-   - **Bottleneck tersisa:** Persamaan eksponen ($2^{x+1} = 16$), persamaan logaritma ($\log(x - 1) = 2$), persamaan rasional ($\frac{1}{x} + \frac{1}{x+2} = 1$), persamaan irasional ($\sqrt{2x + 3} = x$), dan persamaan trigonometri ($\sin(x) = \frac{1}{2}$) masih jatuh ke `EquationOutcome::NumericRoots` (pencarian akar Brent pada $[-100, 100]$, tanpa langkah eksak).
-   - **Tipe Solusi Periodik:** `EquationOutcome` (`equation.rs`) **belum memiliki varian** untuk himpunan solusi periodik seperti $x = \frac{\pi}{6} + 2k\pi$ atau $x = 30^\circ + k \cdot 360^\circ$.
-   - **Fungsi Parser Terbatas (`expr.rs:736-910`):** Hanya mendukung `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `ln`, `log`/`log10`, `exp`, `sqrt`, `abs`, `floor`, `ceil`. Belum ada `log_a(b)` (basis sebarang), fungsi sekunder trigonometri (`sec`, `csc`, `cot`), maupun fungsi hiperbolik (`sinh`, `cosh`, `tanh`).
-   - **Bilangan Kompleks Terpisah dari `ExactValue`:** `ExactValue` (`exact.rs:41`) hanya punya `Rational`, `Radical`, `Decimal`, `Matrix` (belum ada varian `Complex`), sehingga bilangan kompleks hanya hidup terisolasi di `ExactComplex` (`senior_high.rs:875`) dan tidak bisa berinteraksi bebas di DAG kartu Papan Utama atau akar kuadrat kompleks.
+   - **Bottleneck:** `Expr` **belum memiliki varian `Piecewise` / ekspresi bersyarat**. Solver nilai mutlak di `human_methods.rs` (`split_abs_relation`) menggunakan pemecahan string khusus yang hanya menerima bentuk tunggal `|ax + b| op c` (gagal pada `2|x - 3| + 1 = 7`, `|x - 1| + |x + 2| = 5`, atau `|x^2 - 4| <= 3`). Turunan/integral dari `abs(...)` juga belum memiliki cabang piecewise.
+3. **Persamaan Transendental & Solusi Periodik Trigonometri (`equation/`, `expr.rs`, `exact.rs`):**
+   - **Kemajuan `v0.2.10`:**
+     * Parser, evaluator eksak, turunan, dan pretty-printer kini mendukung **`log_a(b)`** (`\log_{a}(b)`, basis sebarang rasional eksak) dan fungsi sekunder trigonometri **`sec`, `csc`, `cot`**.
+     * `equation/` kini memiliki **`DomainConstraint`** (`equation/domain.rs`), **`EquationOutcome::Periodic`**, serta solver eksak untuk **persamaan eksponen, persamaan logaritma (termasuk saringan numerus $> 0$), persamaan irasional (saringan akar palsu), dan persamaan trigonometri dasar** (solusi periodik RAD/DEG + `sub_steps`).
+   - **Bottleneck tersisa:** Persamaan rasional umum ($\frac{1}{x} + \frac{1}{x+2} = 1$), persamaan transendental campuran ($e^x = x + 2$), fungsi hiperbolik (`sinh`, `cosh`, `tanh`), serta penyatuan bilangan kompleks ke dalam `ExactValue` (`exact.rs` masih terpisah dari `ExactComplex` di `senior_high.rs`).
 4. **Pelacakan Syarat Domain (*Domain Constraint Tracking*):**
-   - **Kemajuan `v0.2.9`:** Pertidaksamaan rasional di `inequality.rs` sudah menerapkan syarat penyebut $Q(x) \neq 0$ secara ketat (kutub selalu terbuka).
-   - **Bottleneck tersisa:** Belum ada tipe `DomainConstraint` terpadu (misal $x > 0$ untuk numerus $\log/\ln$, $h(x) \ge 0$ untuk akar genap) pada `EquationOutcome` dan `MethodStepsOutput` untuk menyaring akar palsu (*extraneous roots*) pada persamaan logaritma dan irasional.
+   - **Kemajuan `v0.2.10`:** `DomainConstraint` terpadu kini aktif di `equation/` (menyaring numerus $\log/\ln > 0$, basis $> 0 \land \neq 1$, dan radikan akar genap $\ge 0$ beserta catatan penolakan akar palsu di `sub_steps`) melengkapi syarat penyebut $Q(x) \neq 0$ di `inequality.rs`.
+   - **Bottleneck tersisa:** Belum menyentuh pertidaksamaan logaritma/irasional maupun penyederhanaan domain global lintas langkah kalkulus.
 5. **Pertidaksamaan Irasional & Derajat Tinggi (`inequality.rs`):**
-   - **Kemajuan `v0.2.9`:** `inequality.rs` kini menangani pertidaksamaan linear, berantai ($a < bx + c \le d$), kuadrat, dan rasional ($\frac{P(x)}{Q(x)} \;\text{op}\; c$ berderajat $\le 2$).
-   - **Bottleneck tersisa:** Pertidaksamaan irasional ($\sqrt{x + 2} < x$) dan polinomial derajat $\ge 3$ belum ditangani.
-6. **Integral Lanjutan (`calculus.rs`):**
-   - `AntiderivPlan` (`calculus.rs:1596`) mendukung `Direct`, `InverseTrig`, `Substitution`, dan `ByParts`, tetapi belum mendukung **pecahan parsial** (*partial fractions*, misal $\int \frac{1}{x^2 - 1}\,dx$), substitusi trigonometri ($\sqrt{a^2 - x^2}$), limit sepihak ($x \to 0^+$, $x \to 0^-$), maupun integral tak wajar ($\int_1^{\infty} \frac{1}{x^2}\,dx$).
+   - **Kemajuan `v0.2.9`:** `inequality.rs` menangani pertidaksamaan linear, berantai ($a < bx + c \le d$), kuadrat, dan rasional ($\frac{P(x)}{Q(x)} \;\text{op}\; c$ berderajat $\le 2$).
+   - **Bottleneck tersisa:** Pertidaksamaan irasional ($\sqrt{x + 2} < x$), logaritma, dan polinomial derajat $\ge 3$ belum ditangani.
+6. **Integral Lanjutan (`calculus/`):**
+   - `AntiderivPlan` (`calculus/integrate_symbolic.rs`) mendukung `Direct`, `InverseTrig`, `Substitution`, dan `ByParts`, tetapi belum mendukung **pecahan parsial** (*partial fractions*, misal $\int \frac{1}{x^2 - 1}\,dx$), substitusi trigonometri ($\sqrt{a^2 - x^2}$), limit sepihak ($x \to 0^+$, $x \to 0^-$), maupun integral tak wajar ($\int_1^{\infty} \frac{1}{x^2}\,dx$).
 
 ---
 
 ### 1.3 Audit Ukuran File (LOC), Monolit, & Risiko *Router Collision*
 
-Total kode sumber: **`crates/mathra-core/src/` = 44.353 LOC**, **`app/src/` = 51.684 LOC**.
+Total kode sumber: **`crates/mathra-core/src/` = 52.790 LOC**, **`app/src/` = 52.916 LOC**.
 
 #### File Monolit (> 1.500 LOC)
 
-*(Catatan `v0.2.9`: `methods.rs` 5.995 LOC sudah tuntas dipecah menjadi 9 submodul di bawah `crates/mathra-core/src/methods/`, masing-masing < 1.500 LOC.)*
+*(Catatan modularisasi: seluruh 4 monolit utama plus `equation.rs` kini sudah tuntas dipecah dan semua submodulnya berada di bawah 1.500 LOC: `methods/` 9 file maks 1.357 LOC, `calculus/` 9 file maks 1.302 LOC, `equation/` 6 file maks 1.475 LOC, `app/src/main.ts` 64 LOC + `app/src/controllers/` 10 file maks 1.357 LOC, serta `app/src/styles.css` 12 LOC + `app/src/styles/` 11 file maks 1.482 LOC.)*
 
 | Lokasi | File | LOC | Masalah Modularitas |
 | :--- | :--- | ---: | :--- |
-| Rust | `crates/mathra-core/src/calculus.rs` | 6.889 | Menggabungkan parser kueri kalkulus, simplifier aljabar, `poly_gcd`, turunan, integral simbolik, kuadratur numerik, limit, dan pembuat visual SVG trace dalam 1 file. |
-| Rust | `crates/mathra-core/src/expr.rs` | 4.402 | Menggabungkan AST, tokenizer, parser LaTeX/MathLive, pretty-printer, evaluator eksak & `f64`, serta ekstraktor pola (`extract_log_law`, `extract_exponent_law`, dll.). |
+| Rust | `crates/mathra-core/src/expr.rs` | 4.849 | Menggabungkan AST, tokenizer, parser LaTeX/MathLive (termasuk `log_a(b)` & `sec`/`csc`/`cot`), pretty-printer, evaluator eksak & `f64`, serta ekstraktor pola (`extract_log_law`, `extract_exponent_law`, dll.). |
 | Rust | `crates/mathra-core/src/system.rs` | 2.518 | Parser SPLDV/SPLTV, solver RREF, 5 generator metode, dan builder visual. |
-| Rust | `crates/mathra-core/src/inequality.rs` | 2.371 | Kini mencakup linear, berantai, kuadrat, dan rasional beserta `Poly2`/`RatPoly2`; kandidat split ringan saat perluasan irasional/derajat tinggi. |
-| Rust | `crates/mathra-core/src/human_methods.rs` | 1.881 | 5 metode independen (Horner, Pascal, Nilai Mutlak, Barisan Gauss, Tabel Kebenaran) plus dispatcher sekolah. |
-| Rust | `crates/mathra-core/src/senior_high.rs` | 1.770 | 4 domain SMA independen (Proglin, Fungsi, Kompleks, Binomial/Bayes). |
-| Frontend | `app/src/styles.css` | 12.413 | Seluruh tema, papan, grafik, widget, skin, modal, dan Sektor Latihan berada dalam 1 berkas CSS. |
-| Frontend | `app/src/main.ts` | 7.450 | Orkestrasi papan, event listener, rendering kartu, Studio Grafik, drawer, dan seluruh state aplikasi menumpuk di 1 file. |
+| Rust | `crates/mathra-core/src/inequality.rs` | 2.371 | Mencakup linear, berantai, kuadrat, dan rasional beserta `Poly2`/`RatPoly2`; kandidat split ringan saat perluasan irasional/derajat tinggi. |
+| Rust | `crates/mathra-core/src/human_methods.rs` | 2.043 | 5 metode independen (Horner, Pascal, Nilai Mutlak, Barisan/Deret + $S_\infty$, Tabel Kebenaran) plus dispatcher sekolah. |
+| Rust | `crates/mathra-core/src/senior_high.rs` | 1.776 | 4 domain SMA independen (Proglin, Fungsi, Kompleks, Binomial/Bayes). |
 | Frontend | `app/src/explainer.ts` | 4.657 | Menggabungkan 10+ engine visual Spotlight SD–SMP (Porogapit, Bersusun, Pecahan, Akar, Pangkat, Log, Faktorial, Deret). |
-| Frontend | `app/src/ui/practiceSector.ts` | 3.534 | Tata letak orbital, fisika probe, kamera 2-layer, callout bubble, keypad latihan, dan evaluasi dalam 1 file. |
+| Frontend | `app/src/ui/practiceSector.ts` | 3.556 | Tata letak orbital, fisika probe, kamera 2-layer, callout bubble, keypad latihan, dan evaluasi dalam 1 file. |
 | Frontend | `app/src/svg/algebraMatrix.ts` | 1.903 | Renderer SVG aljabar, matriks, pertidaksamaan, SPLDV/SPLTV, dan Euclid. |
 | Frontend | `app/src/bridge.ts` | 1.581 | Tipe kontrak IPC penuh dan wrapper Tauri/web fallback. |
 
-#### Status Pengamanan *Router Collision* & Jaring Verifikasi (`v0.2.9`)
-- Suite `crates/mathra-core/tests/anti_collision_benchmark.rs` kini menutup **seluruh 16+ detektor prefix sekolah/human** beserta kasus batas (`invers(...)` vs `inv(...)`, variabel `p, q, r` vs logika, indeks `i` di sigma vs `kompleks(...)`, `|x - 3| < 5`, pertidaksamaan berantai/rasional, dan polinomial derajat 3–4).
-- Ditambah jaring verifikasi berlapis di `.github/workflows/ci.yml`: Oracle Plug-Back (`math_oracle_invariants.rs`), Parser Fuzz Guard (`parser_fuzz_guard.rs`), KaTeX Strict Render & IPC Contract Gate (`verify_katex_strict.mjs` > 4.000 cek ketat), dan Golden User Journeys + Multi-Viewport Layout Guard `1280x800` & `360x800` (`verify_ui_journeys.mjs`).
+#### Status Pengamanan *Router Collision* & Jaring Verifikasi (`v0.2.10` / Tahap 1 `v0.3.0`)
+- Suite `crates/mathra-core/tests/anti_collision_benchmark.rs` menutup **seluruh 16+ detektor prefix sekolah/human** beserta kasus batas (`invers(...)` vs `inv(...)`, variabel `p, q, r` vs logika, indeks `i` di sigma vs `kompleks(...)`, `|x - 3| < 5`, pertidaksamaan berantai/rasional, polinomial derajat 3–4, `log_a(b)`, `sec`/`csc`/`cot`, dan persamaan eksponen/log/irasional/trigonometri).
+- Jaring verifikasi berlapis di `.github/workflows/ci.yml`: Oracle Plug-Back (`math_oracle_invariants.rs`), Parser Fuzz Guard (`parser_fuzz_guard.rs`), KaTeX Strict Render & IPC Contract Gate (`verify_katex_strict.mjs` > 4.500 cek ketat), dan Golden User Journeys + Multi-Viewport Layout Guard `1280x800` & `360x800` (`verify_ui_journeys.mjs`, termasuk resolver `@import` CSS penuh untuk gate kontras WCAG).
 - Catatan tersisa: bentuk nilai mutlak berskala/ganda seperti `2|x - 3| < 5` atau `|x - 1| + |x + 2| = 5` masih menunggu dukungan `Piecewise` penuh.
 
 ---
 
 ## 2. Audit UX Input, Studio Grafik, & Sektor Latihan (`app/src/`)
 
-### 2.1 Kesenjangan Papan Utama vs. Sektor Latihan (14 Topik)
-Sektor Latihan kini memiliki **14 topik** berbasis *backward generation* di `crates/mathra-core/src/generator/topics/`:
-`kabataku`, `pecahan`, `linear`, `kuadrat`, `spldv`, `eksponen_log`, `turunan_dasar`, `biner_bitwise`, `integral_dasar`, `matriks_det`, `kombinatorika`, `statistika_dasar`, **`pertidaksamaan`**, dan **`limit_dasar`**.
+### 2.1 Kesenjangan Papan Utama vs. Sektor Latihan (16 Topik)
+Sektor Latihan kini memiliki **16 topik** berbasis *backward generation* di `crates/mathra-core/src/generator/topics/`:
+`kabataku`, `pecahan`, `linear`, `kuadrat`, `spldv`, `eksponen_log`, `turunan_dasar`, `biner_bitwise`, `integral_dasar`, `matriks_det`, `kombinatorika`, `statistika_dasar`, `pertidaksamaan`, `limit_dasar`, **`barisan_deret`**, dan **`trigonometri_dasar`**.
 
 **Topik prioritas berikutnya yang solver Papan Utama-nya sudah matang & siap dibuatkan generator konstruktif mundur:**
-1. **Barisan & Deret Aritmetika/Geometri (`human_methods.rs`):** Konstruksi mundur dari $(a, b, n)$ atau $(a, r, n)$ sangat bersih dengan miskonsepsi pedagogis klasik (lupa $n - 1$, salah rumus $S_n$).
-2. **Trigonometri Sudut Istimewa (`expr.rs` & `methods/discrete_trig.rs`):** Sudah punya evaluasi radikal eksak untuk kelipatan $15^\circ / 30^\circ / 45^\circ$ dan visual Lingkaran Satuan.
-3. **Invers Matriks 2×2 & Nilai Eigen 2×2 (`methods/matrix.rs`, `linalg.rs`):** Konstruksi mundur matriks unimodular ($\det = \pm 1, \pm 2$) atau matriks segitiga/simetris untuk eigen bulat eksak.
-4. **Fungsi Komposisi & Invers Linear/Rasional (`senior_high.rs`):** Mudah dibentuk mundur dengan miskonsepsi urutan $(f \circ g)$ vs $(g \circ f)$ dan lupa membalik tanda pada invers.
-5. **Bilangan Kompleks & Peluang Binomial/Bayes (`senior_high.rs`):** Siap langsung dibuatkan *backward generator* eksak berbasis `RBig`.
+1. **Invers Matriks 2×2 & Nilai Eigen 2×2 (`methods/matrix.rs`, `linalg.rs`):** Konstruksi mundur matriks unimodular ($\det = \pm 1, \pm 2$) atau matriks segitiga/simetris untuk eigen bulat eksak.
+2. **Fungsi Komposisi & Invers Linear/Rasional (`senior_high.rs`):** Mudah dibentuk mundur dengan miskonsepsi urutan $(f \circ g)$ vs $(g \circ f)$ dan lupa membalik tanda pada invers.
+3. **Bilangan Kompleks & Peluang Binomial/Bayes (`senior_high.rs`):** Siap langsung dibuatkan *backward generator* eksak berbasis `RBig`.
+4. **Polinomial & Teorema Sisa / Horner (`equation/poly.rs`, `human_methods.rs`):** Konstruksi mundur dari faktor akar rasional bulat $(x - r_1)(x - r_2)(x - r_3)$.
 
-### 2.2 Status *Discoverability* & Normalisasi Input (`v0.2.9`)
+### 2.2 Status *Discoverability* & Normalisasi Input (`v0.2.10`)
 1. **Keypad 6 Tab & Panel `Templat` (`appTemplate.ts`, `keypadTemplates.ts`):**
    - Sudah dilengkapi tombol inti yang sebelumnya hilang: integral tak tentu (`\int #0\,dx`), simbol tak hingga (`\infty`), pola ODE (`y' = #0`), faktorial (`!`), kombinasi (`ncr`), permutasi (`npr`), dan `egcd`.
-   - Tab ke-6 **`Templat`** menyediakan pencarian cepat + filter jenjang (`SD`, `SMP`, `SMA`, `Kuliah`) untuk 23 perintah fungsi kustom (`proglin`, `komposisi`, `invers`, `kompleks`, `binomial`, `bayes`, `aritmetika`, `geometri`, `deret`, `horner`, `himpunan`, `translasi`, `refleksi`, `rotasi`, `dilatasi`, `sudutlingkaran`, `sebangun`, `senilai`, `skala`, `jam`, `diagram`, `kisi`, dan tabel kebenaran `(p AND q) -> r`).
+   - Tab ke-6 **`Templat`** menyediakan pencarian cepat + filter jenjang (`SD`, `SMP`, `SMA`, `Kuliah`) untuk **25** perintah/templat cepat termasuk fungsi kustom (`proglin`, `komposisi`, `invers`, `kompleks`, `binomial`, `bayes`, `aritmetika`, `geometri`, `deret`, deret geometri tak hingga, `horner`, `himpunan`, transformasi 2D, `sudutlingkaran`, `sebangun`, `senilai`, `skala`, `jam`, `diagram`, `kisi`, tabel kebenaran, serta `log_a(b)`).
    - Celah tersisa: belum ada *inline autocomplete* saat mengetik langsung di `math-input`.
 2. **Normalisasi `clipboardAndExport.ts`:**
-   - Kini mendukung pembatas `$...$`/`$$...$$`, array matriks `[[...]]`, simbol Unicode (`×`, `÷`, `−`, `²`), sistem persamaan multi-baris `\begin{cases}...\end{cases}` $\to$ `;`, dan limit teks polos `lim_{x -> a}`, `lim_{x -> inf}`, `lim_{x -> -inf}`, `lim(x->inf)` $\to$ `\lim_{x \to ...}` dengan guard ketat untuk JSON dan panah non-limit.
-   - **Yang belum dinormalisasi:** logaritma berbasis `\log_{2}(8)` (menunggu dukungan parser di Rust) dan notasi turunan aksen `f'(x)` dari salin-tempel web.
+   - Kini mendukung pembatas `$...$`/`$$...$$`, array matriks `[[...]]`, simbol Unicode (`×`, `÷`, `−`, `²`), sistem persamaan multi-baris `\begin{cases}...\end{cases}` $\to$ `;`, limit teks polos `lim_{x -> a}`/`lim_{x -> inf}` $\to$ `\lim_{x \to ...}`, serta **logaritma basis sebarang** (`\log_{a}(b)`, `log_2(8)`) dan **`sec`/`csc`/`cot`** dengan guard ketat untuk JSON dan panah non-limit.
+   - **Yang belum dinormalisasi:** notasi turunan aksen `f'(x)` dari salin-tempel web dan operator turunan parsial `\frac{\partial}{\partial x}` (antrean `v0.3.0`).
 3. **Kesenjangan Studio Grafik (`panel-graph` & `plotter.rs`):**
    - Saat ini hanya mendukung grafik eksplisit $y = f(x)$ dengan slider parameter, deteksi akar/perpotongan, trace, titik `A·B`, dan vektor 2D.
    - **Belum didukung:** kurva implisit $F(x, y) = 0$ (lingkaran, elips, hiperbola), arsiran pertidaksamaan 2D ($y \le 2x + 1$), kurva parametrik $(x(t), y(t))$, koordinat polar $r(\theta)$, dan plot permukaan 3D $z = f(x, y)$.
@@ -138,10 +133,11 @@ Sektor Latihan kini memiliki **14 topik** berbasis *backward generation* di `cra
 | **SMA** | Pertidaksamaan Kuadrat & Rasional/Irasional | `[x]` | `[~]` | `[x]` | `[~]` | `[x]` | Kuadrat dan rasional ($\frac{P(x)}{Q(x)} \;\text{op}\; c$ dengan syarat $Q(x) \neq 0$, kutub terbuka, garis bilangan 3+ titik, dan `sub_steps`) sudah lengkap beserta topik latihan `pertidaksamaan`; pertidaksamaan irasional & derajat $\ge 3$ belum ada. |
 | **SMA** | SPLTV 3 Variabel | `[x]` | `[x]` | `[x]` | `[-]` | `[ ]` | Cramer 3×3 & Gauss-Jordan + `sub_steps` lengkap serta tempel `\begin{cases}` 3 baris otomatis terkonversi ke `;`; belum ada di Latihan. |
 | **SMA** | Program Linear 2 Variabel (DHP & Titik Pojok) | `[x]` | `[x]` | `[x]` | `[~]` | `[ ]` | Solver eksak + visual DHP + `sub_steps` titik pojok + templat `proglin(...)` di tab `Templat` Keypad; belum terintegrasi arsiran di Studio Grafik. |
-| **SMA** | Eksponen & Logaritma (Sifat vs. Persamaan) | `[~]` | `[~]` | `[~]` | `[x]` | `[x]` | **Baru sifat logaritma basis 10 & `ln`** (`log_laws`) serta evaluasi numerik; **belum ada `log_a(b)` basis sebarang, belum ada solver eksak persamaan/pertidaksamaan eksponen ($2^x = 8$) & logaritma ($\log(x-1)=2$) beserta syarat numerus $> 0$**. |
+| **SMA** | Eksponen & Logaritma (Sifat & Persamaan) | `[x]` | `[x]` | `[x]` | `[x]` | `[x]` | Lengkap: `log_a(b)` basis sebarang eksak, `exp_laws`/`log_laws`, solver eksak persamaan eksponen & logaritma beserta `DomainConstraint` numerus $> 0$ & penyaringan akar palsu di `sub_steps`, serta topik latihan `eksponen_log`. |
+| **SMA** | Persamaan Irasional (Bentuk Akar) | `[x]` | `[x]` | `[x]` | `[x]` | `[ ]` | Solver eksak bentuk akar ($\sqrt{ax+b} = c$, $\sqrt{ax+b} = px+q$, $\sqrt{u} = \sqrt{v}$) dengan syarat radikan $\ge 0$ & uji akar palsu di `sub_steps`; belum ada topik latihan khusus irasional. |
 | **SMA** | Fungsi Komposisi & Fungsi Invers | `[x]` | `[~]` | `[x]` | `[~]` | `[ ]` | Templat `komposisi(...)`/`invers(...)` tersedia di tab `Templat` Keypad; invers baru mendukung bentuk linear & pecahan linear (belum kuadrat/akar/eksponen); belum ada di Latihan. |
-| **SMA** | Barisan & Deret (Aritmetika, Geometri, Sigma) | `[x]` | `[x]` | `[x]` | `[-]` | `[ ]` | Templat `aritmetika`/`geometri`/`deret` tersedia di tab `Templat` Keypad & `\sum` di Kalkulus; belum ada deret geometri tak hingga $S_\infty = \frac{a}{1-r}$ otomatis dan belum ada di Latihan. |
-| **SMA** | Trigonometri (Sudut Istimewa, Identitas, Persamaan) | `[~]` | `[~]` | `[~]` | `[x]` | `[ ]` | Sudut istimewa & Lingkaran Satuan eksak, grafik gelombang lengkap; **belum ada `sec`/`csc`/`cot`, belum ada penyederhanaan identitas trigonometri, dan persamaan trigonometri ($\sin x = \frac{1}{2}$) jatuh ke akar numerik tanpa solusi periodik $+ 2k\pi$**; belum ada di Latihan. |
+| **SMA** | Barisan & Deret (Aritmetika, Geometri, $S_\infty$, Sigma) | `[x]` | `[x]` | `[x]` | `[-]` | `[x]` | Lengkap: templat `aritmetika`/`geometri`/`deret` + deret geometri tak hingga $S_\infty = \frac{a}{1-r}$ (syarat $\|r\| < 1$ + `sub_steps`), `\sum` di Kalkulus, dan topik latihan `barisan_deret`. |
+| **SMA** | Trigonometri (Sudut Istimewa, Sekunder, Persamaan) | `[x]` | `[x]` | `[x]` | `[x]` | `[x]` | Lengkap untuk sudut istimewa, `sec`/`csc`/`cot`, Lingkaran Satuan, persamaan trigonometri dasar dengan solusi periodik (`EquationOutcome::Periodic`, RAD/DEG + `sub_steps` kuadran), dan topik latihan `trigonometri_dasar` (penyederhanaan identitas trig umum belum ada). |
 | **SMA** | Polinomial (Horner, Teorema Sisa, Pemfaktoran) | `[x]` | `[x]` | `[x]` | `[x]` | `[ ]` | Horner, Segitiga Pascal, dan pemfaktoran persamaan derajat 3–4 berakar rasional (Teorema Akar Rasional + Deflasi Horner + `sub_steps`) sudah lengkap; pembagi kuadrat dan topik latihan polinomial belum ada. |
 | **SMA** | Irisan Kerucut (Lingkaran, Elips, Parabola, Hiperbola) | `[ ]` | `[ ]` | `[ ]` | `[ ]` | `[ ]` | **Belum ada** (butuh dukungan grafik implisit $F(x,y)=0$ dan solver bentuk baku pusat/fokus/asymptot). |
 | **SMA** | Matriks (Operasi, Determinan 2×2/3×3, Invers 2×2/3×3) | `[x]` | `[x]` | `[x]` | `[-]` | `[~]` | Determinan 2×2/3×3, Invers Adjoin 2×2, dan OBE RREF lengkap dengan `sub_steps`; **invers 3×3 langkah adjoin/kofaktor belum terpisah** (baru lewat RREF/evaluasi langsung); Sektor Latihan (`matriks_det`) baru menguji determinan. |
@@ -165,18 +161,18 @@ Sektor Latihan kini memiliki **14 topik** berbasis *backward generation* di `cra
 
 ## 4. Temuan Paling Krusial & Rencana 3 Rilis Berikutnya
 
-### 4.1 Top 5 Blind Spots (Prioritas Paling Berisiko / Paling Menghambat)
+### 4.1 Status Top 5 Blind Spots (Audit Awal vs. Kondisi Terkini)
 
-1. **Celah *Discoverability* & Sintaks Tersembunyi di UI (`appTemplate.ts`, `clipboardAndExport.ts`):**
-   Mathra sudah punya 15+ solver kuat di Rust (`proglin`, `komposisi`, `invers`, `kompleks`, `binomial`, `bayes`, `himpunan`, `aritmetika`, `horner`, `egcd`, `y' = ...`), tetapi pengguna baru tidak bisa menemukannya dari Keypad karena semuanya memakai sintaks fungsi teks kustom tanpa tombol templat, tanpa *slash-command*/*autocomplete*, dan bahkan tombol `\int` tak tentu serta `\infty` belum ada di tab Kalkulus. Tempel `\begin{cases}...\end{cases}` dari buku/chat juga belum otomatis dikonversi ke `;`.
-2. **Bottleneck Solver Persamaan & Pertidaksamaan Non-Kuadrat + Absennya *Domain Constraint* (`equation.rs`, `inequality.rs`, `expr.rs`):**
-   Begitu siswa SMA memasukkan persamaan logaritma ($\log_2(x - 1) = 3$), eksponen ($2^{x+1} = 16$), rasional ($\frac{1}{x} + \frac{1}{x+2} = 1$), irasional ($\sqrt{x + 2} = x$), polinomial kubik ($x^3 - 6x^2 + 11x - 6 = 0$), trigonometri ($\sin x = \frac{1}{2}$), atau pertidaksamaan rasional ($\frac{x-1}{x+2} \ge 0$), mesin langsung jatuh ke `NumericRoots` tanpa langkah eksak atau menolak input, karena `equation.rs` berhenti di `QuadPoly`, `expr.rs` belum punya `log_a(b)`, dan belum ada sistem pelacakan syarat domain (numerus $> 0$, penyebut $\neq 0$, akar $\ge 0$) untuk membuang akar palsu.
-3. **Utang Monolit Kritis di 4 File Inti (`calculus.rs` 6.886 LOC, `methods.rs` 5.995 LOC, `main.ts` 7.388 LOC, `styles.css` 12.276 LOC):**
-   Keempat file ini sudah jauh melewati batas aman keterpeliharaan. Menambah materi SMA–Kuliah baru (misal persamaan log/trigo, pecahan parsial, atau turunan parsial) langsung ke `methods.rs` dan `calculus.rs` akan mempercepat regresi dan memperberat waktu kompilasi inkremental.
-4. **Cakupan Uji *Anti-Collision* Belum Menutup 15+ Detektor Prefix (`methods.rs`, `anti_collision_benchmark.rs`):**
-   `available_methods` mengandalkan urutan 15+ `if ... return` prefix string sebelum router inti, sementara `anti_collision_benchmark.rs` baru menguji 6 rute inti. Setiap penambahan sintaks baru (seperti `\partial`, `log_a`, atau pertidaksamaan rasional/mutlak umum) berisiko mencuri rute lama secara diam-diam tanpa tertangkap CI.
-5. **Studio Grafik Masih Terbatas pada $y = f(x)$ Eksplisit (`plotter.rs`, `panel-graph`):**
-   Topik penting SMA–Kuliah seperti Irisan Kerucut ($x^2 + y^2 = 25$, elips, hiperbola), arsiran pertidaksamaan 2D ($y \le 2x + 1$), kurva parametrik/polar, dan grafik fungsi implisit belum bisa digambar di tab Grafik, sehingga membatasi kekuatan visual Mathra dibanding alat grafik modern.
+1. **[Tuntas di `v0.2.9`–`v0.2.10`] Celah *Discoverability* & Sintaks Tersembunyi di UI (`appTemplate.ts`, `keypadTemplates.ts`, `clipboardAndExport.ts`):**
+   Tombol inti (`\int dx`, `\infty`, `y' =`, `!`, `nCr`/`nPr`, `egcd`), tab **`Templat`** untuk 25 fungsi kustom, serta normalisasi `\begin{cases}`, `lim_{x -> inf}`, `log_a(b)`, dan `sec`/`csc`/`cot` kini tersedia. Sisa kecil: *inline autocomplete* di `math-input` dan notasi `\partial`.
+2. **[Tuntas di `v0.2.9`–`v0.2.10`] Bottleneck Solver Persamaan & Pertidaksamaan Non-Kuadrat + *Domain Constraint* (`equation/`, `inequality.rs`, `expr.rs`):**
+   Polinomial derajat 3–4, pertidaksamaan berantai/rasional, `log_a(b)`, `sec`/`csc`/`cot`, `DomainConstraint` + penyaringan akar palsu, `EquationOutcome::Periodic`, dan solver eksak eksponen/logaritma/irasional/trigonometri dasar kini aktif. Sisa kecil: persamaan rasional umum, pertidaksamaan irasional/logaritma, dan `ExactValue::Complex`.
+3. **[Tuntas di `v0.2.9`–`v0.3.0` Tahap 1] Utang Monolit Kritis di 4 File Inti:**
+   Seluruh 4 monolit utama plus `equation.rs` sudah tuntas dipecah ke submodul < 1.500 LOC (`methods/`, `calculus/`, `equation/`, `app/src/controllers/`, dan `app/src/styles/`). Sisa monolit sekunder yang layak dipantau: `expr.rs` (4.849 LOC), `explainer.ts` (4.657 LOC), dan `practiceSector.ts` (3.556 LOC).
+4. **[Tuntas di `v0.2.9`] Cakupan Uji *Anti-Collision* & Jaring Verifikasi CI:**
+   `anti_collision_benchmark.rs` kini menutup seluruh 16+ detektor prefix bersama Oracle Plug-Back, Fuzz Guard, KaTeX Strict Gate (> 4.500 cek), dan Layout Guard Multi-Viewport (`ci.yml`).
+5. **[Aktif -> Fokus `v0.3.0` Tahap 2] Studio Grafik Masih Terbatas pada $y = f(x)$ Eksplisit (`plotter.rs`, `graphController.ts`, `panel-graph`):**
+   Topik penting SMA–Kuliah seperti Irisan Kerucut ($x^2 + y^2 = 25$, elips, hiperbola), arsiran pertidaksamaan 2D ($y \le 2x + 1$), kurva parametrik/polar, dan grafik fungsi implisit belum bisa digambar di tab Grafik, sehingga menjadi prioritas utama berikutnya di `v0.3.0`.
 
 ---
 
@@ -195,22 +191,22 @@ Urutan rilis dirancang dari **risiko terendah + pengungkit UX terbesar** terlebi
 
 ---
 
-#### Rilis 2: `v0.2.10` — *Domain Tracking*, Logaritma Basis Sebarang, & Klaster Eksponen/Log/Trigo SMA
-- **Alasan urutan:** Setelah `methods.rs` modular dan anti-collision terkunci, kita memasang fondasi *Domain Constraint* dan parser `log_a(b)` / solusi periodik agar seluruh klaster Eksponen–Logaritma–Trigonometri SMA menjadi 100% eksak tanpa akar palsu.
-- **Estimasi risiko teknis:** **Sedang**
+#### Rilis 2: `v0.2.10` — *Domain Tracking*, Logaritma Basis Sebarang, & Klaster Eksponen/Log/Trigo SMA (**Selesai**)
+- **Status:** **Selesai di `v0.2.10` (`Mathra-Cosmos-v0.2.10`)**
+- **Ringkasan realisasi:**
 
 | Jenis | Lingkup Utama | File Utama yang Disentuh |
 | :--- | :--- | :--- |
-| **Architectural Enabler** | 1) Tambahkan dukungan parser & evaluator eksak untuk `log_a(b)` (`\log_{a}(b)`) dan fungsi sekunder `sec`, `csc`, `cot` di `expr.rs`.<br>2) Tambahkan tipe `DomainConstraint` ringan di `equation.rs` / `inequality.rs` untuk memverifikasi numerus $> 0$, penyebut $\neq 0$, dan radikan $\ge 0$ (memfilter akar palsu otomatis + menampilkannya di `sub_steps`).<br>3) Tambahkan varian `EquationOutcome::Periodic` untuk himpunan solusi trigonometri ($x = \alpha + 2k\pi$ / $+ k \cdot 360^\circ$).<br>4) Pecah `calculus.rs` (6.886 LOC) menjadi `calculus/{mod.rs, simplify.rs, diff.rs, integrate.rs, limit.rs, visual.rs}`. | `crates/mathra-core/src/expr.rs`, `crates/mathra-core/src/equation.rs`, `crates/mathra-core/src/calculus.rs` -> `calculus/` |
-| **Curriculum Cluster** | 1) **Persamaan Eksponen, Logaritma, & Irasional Eksak** (misal $2^{2x-1} = 32$, $\log_2(x - 1) + \log_2(x + 1) = 3$, $\sqrt{2x + 3} = x$) lengkap dengan `sub_steps` *Show-Before-Eval* dan uji syarat domain.<br>2) **Persamaan Trigonometri Dasar** ($\sin(ax + b) = c$, $\cos(ax + b) = c$, $\tan(ax + b) = c$ pada sudut istimewa) lengkap dengan `sub_steps` kuadran dan solusi periodik.<br>3) **Sektor Latihan (+2 topik baru):** `barisan_deret` (Aritmetika & Geometri) dan `trigonometri_dasar` (Sudut Istimewa & Persamaan Dasar). | `crates/mathra-core/src/equation.rs`, `crates/mathra-core/src/methods/`, `crates/mathra-core/src/generator/topics/{barisan_deret.rs, trigonometri_dasar.rs}` |
+| **Architectural Enabler** | 1) Parser, evaluator eksak, turunan, dan normalisasi input untuk **`log_a(b)`** (`\log_{a}(b)`) dan fungsi sekunder **`sec`, `csc`, `cot`** di `expr.rs`, `calculus/diff.rs`, dan `clipboardAndExport.ts`.<br>2) Tipe **`DomainConstraint`** (`equation/domain.rs`) dan **`EquationOutcome::Periodic`** untuk validasi numerus $> 0$, basis logaritma, radikan $\ge 0$, penyaringan akar palsu otomatis, dan himpunan solusi periodik RAD/DEG.<br>3) `calculus.rs` (6.889 LOC) dipecah menjadi 9 submodul di bawah `crates/mathra-core/src/calculus/` dan `equation.rs` dipecah menjadi 6 submodul di bawah `crates/mathra-core/src/equation/` (semua < 1.500 LOC). | `crates/mathra-core/src/expr.rs`, `crates/mathra-core/src/calculus/`, `crates/mathra-core/src/equation/`, `app/src/io/clipboardAndExport.ts` |
+| **Curriculum Cluster** | 1) **Persamaan Eksponen, Logaritma, & Irasional Eksak** ($2^{2x-1} = 32$, $\log_2(x - 1) + \log_2(x + 1) = 3$, $\sqrt{2x + 3} = x$) lengkap dengan `sub_steps` *Show-Before-Eval* dan uji syarat domain.<br>2) **Persamaan Trigonometri Dasar** ($\sin(ax + b) = c$, $\cos(ax + b) = c$, $\tan(ax + b) = c$ pada sudut istimewa) lengkap dengan `sub_steps` kuadran dan solusi periodik.<br>3) **Deret Geometri Tak Hingga $S_\infty$** dengan cek syarat konvergensi $\|r\| < 1$.<br>4) **Sektor Latihan (+2 topik baru, total 16 topik):** `barisan_deret` dan `trigonometri_dasar`. | `crates/mathra-core/src/equation/{exp_log.rs, radical_trig.rs, domain.rs}`, `crates/mathra-core/src/human_methods.rs`, `crates/mathra-core/src/generator/topics/{barisan_deret.rs, trigonometri_dasar.rs}`, `app/src/ui/{practiceSector.ts, keypadTemplates.ts}` |
 
 ---
 
-#### Rilis 3: `v0.3.0` — Studio Grafik Implisit/Irisan Kerucut & Klaster Kalkulus Kuliah
+#### Rilis 3: `v0.3.0` — Studio Grafik Implisit/Irisan Kerucut & Klaster Kalkulus Kuliah (*Tahap 1 Modularisasi Frontend Selesai*)
 - **Alasan urutan:** Lompatan arsitektur terbesar (grafik implisit + modularisasi frontend `main.ts` & `styles.css` + teknik kalkulus kuliah) ditempatkan pada minor version `v0.3.0` setelah seluruh fondasi kurikulum SMA tuntas.
-- **Estimasi risiko teknis:** **Tinggi** (melibatkan renderer plotter implisit *marching squares*, modularisasi `main.ts`/`styles.css`, dan algoritma integrasi pecahan parsial + turunan parsial)
+- **Estimasi risiko teknis:** **Tinggi** (Tahap 1 modularisasi murni `main.ts` -> `app/src/controllers/` & `styles.css` -> `app/src/styles/` sudah tuntas; Tahap 2–3 meliputi renderer plotter implisit *marching squares* dan algoritma integrasi pecahan parsial + turunan parsial)
 
 | Jenis | Lingkup Utama | File Utama yang Disentuh |
 | :--- | :--- | :--- |
-| **Architectural Enabler** | 1) **Plotter Implisit & Arsiran Pertidaksamaan 2D** di `plotter.rs` (*marching squares* adaptif ringan untuk $F(x, y) = 0$ dan $F(x, y) \le 0$) + dukungan di Studio Grafik (`panel-graph`).<br>2) **Parser `\frac{\partial}{\partial x}`** di `calculus/mod.rs` yang memanfaatkan `diff_raw` multi-variabel yang sudah ada.<br>3) Pecah monolit frontend `main.ts` (7.388 LOC) ke modul terpisah (`boardController.ts`, `graphController.ts`, `cardActions.ts`) dan pecah `styles.css` (12.276 LOC) per domain via Vite CSS imports. | `crates/mathra-core/src/plotter.rs`, `crates/mathra-core/src/calculus/`, `app/src/main.ts`, `app/src/canvas3Layer.ts`, `app/src/styles/` |
-| **Curriculum Cluster** | 1) **Irisan Kerucut 2D** (Lingkaran, Elips, Parabola, Hiperbola: ubah bentuk umum ke bentuk baku lewat melengkapkan kuadrat + `sub_steps`, pusat, jari-jari/fokus, dan plot langsung di Studio Grafik implisit).<br>2) **Teknik Integrasi Pecahan Parsial & Limit Sepihak** ($\int \frac{px + q}{(x - a)(x - b)}\,dx$ dengan `sub_steps` penentuan koefisien $A, B$, serta $\lim_{x \to a^+ / a^-}$).<br>3) **Turunan Parsial & Gradien $\nabla f(x, y)$** lengkap dengan `sub_steps` aturan menahan variabel lain konstan.<br>4) **Sektor Latihan (+2 topik baru):** `matriks_invers_eigen` (Invers & Eigen 2×2) dan `fungsi_komposisi_invers`. | `crates/mathra-core/src/calculus/`, `crates/mathra-core/src/geometry.rs`, `crates/mathra-core/src/generator/topics/{matriks_invers_eigen.rs, fungsi_komposisi_invers.rs}` |
+| **Architectural Enabler** | 1) **[Selesai di Tahap 1]** Pecah monolit frontend `main.ts` (7.450 LOC) menjadi composition root `main.ts` (64 LOC) + 10 modul di `app/src/controllers/` (semua < 1.500 LOC) dan pecah `styles.css` (12.413 LOC) menjadi 11 berkas berurutan di `app/src/styles/` (semua < 1.500 LOC) dengan cascade & bundle CSS identik.<br>2) **Plotter Implisit & Arsiran Pertidaksamaan 2D** di `plotter.rs` (*marching squares* adaptif ringan untuk $F(x, y) = 0$ dan $F(x, y) \le 0$) + dukungan di Studio Grafik (`graphController.ts` & `panel-graph`).<br>3) **Parser `\frac{\partial}{\partial x}`** di `calculus/query.rs` yang memanfaatkan `diff_raw` multi-variabel yang sudah ada. | `app/src/main.ts`, `app/src/controllers/`, `app/src/styles/`, `crates/mathra-core/src/plotter.rs`, `crates/mathra-core/src/calculus/`, `app/src/canvas3Layer.ts` |
+| **Curriculum Cluster** | 1) **Irisan Kerucut 2D** (Lingkaran, Elips, Parabola, Hiperbola: ubah bentuk umum ke bentuk baku lewat melengkapkan kuadrat + `sub_steps`, pusat, jari-jari/fokus, dan plot langsung di Studio Grafik implisit).<br>2) **Teknik Integrasi Pecahan Parsial & Limit Sepihak** ($\int \frac{px + q}{(x - a)(x - b)}\,dx$ dengan `sub_steps` penentuan koefisien $A, B$, serta $\lim_{x \to a^+ / a^-}$).<br>3) **Turunan Parsial & Gradien $\nabla f(x, y)$** lengkap dengan `sub_steps` aturan menahan variabel lain konstan.<br>4) **Sektor Latihan (+2 topik baru, total 18 topik):** `matriks_invers_eigen` (Invers & Eigen 2×2) dan `fungsi_komposisi_invers`. | `crates/mathra-core/src/calculus/`, `crates/mathra-core/src/geometry.rs`, `crates/mathra-core/src/generator/topics/{matriks_invers_eigen.rs, fungsi_komposisi_invers.rs}` |

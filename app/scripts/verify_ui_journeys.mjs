@@ -831,8 +831,19 @@ assert.equal(consoleErrors.length, 0, `Console errors during Golden Journeys: ${
 // ---------------------------------------------------------------------------
 // 4. Multi-Viewport Layout Guard (1280x800 Desktop & 360x800 Mobile Android)
 // ---------------------------------------------------------------------------
+function readCssWithImports(entryPath, seen = new Set()) {
+  const abs = path.resolve(entryPath);
+  if (seen.has(abs)) return "";
+  seen.add(abs);
+  const raw = fs.readFileSync(abs, "utf8");
+  const dir = path.dirname(abs);
+  return raw.replace(/@import\s+["']([^"']+)["']\s*;/g, (_m, rel) =>
+    readCssWithImports(path.resolve(dir, rel), seen),
+  );
+}
+
 // 4A. Offline Responsive CSS & Geometry Guard (always runs)
-const cssText = fs.readFileSync(path.join(appDir, "src/styles.css"), "utf8");
+const cssText = readCssWithImports(path.join(appDir, "src/styles.css"));
 assert.ok(/@media\s*\(\s*max-width:\s*(?:768|640|600|520|480)px\s*\)/.test(cssText), "Mobile responsive media queries must exist in styles.css");
 assert.ok(/env\(safe-area-inset-bottom/.test(cssText), "Mobile safe-area-inset-bottom padding must exist in styles.css");
 assert.ok(/\.step-float-card\.is-fullscreen/.test(cssText), "Fullscreen Penuh modal layout rules must exist in styles.css");

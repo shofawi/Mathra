@@ -1644,8 +1644,19 @@ test("svgRenderers: 4 senior-high SMA/college visualizers produce strict XML-saf
   assertCleanSvg(bayHtml.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "", "bayes");
 });
 
+function readCssWithImports(entryPath, seen = new Set()) {
+  const abs = path.resolve(entryPath);
+  if (seen.has(abs)) return "";
+  seen.add(abs);
+  const raw = fs.readFileSync(abs, "utf8");
+  const dir = path.dirname(abs);
+  return raw.replace(/@import\s+["']([^"']+)["']\s*;/g, (_m, rel) =>
+    readCssWithImports(path.resolve(dir, rel), seen),
+  );
+}
+
 test("theme-contrast-gate: every CSS var in SVG renderers is defined in BOTH Light & Dark modes and passes WCAG >= 4.5:1", () => {
-  const css = fs.readFileSync(path.join(appDir, "src/styles.css"), "utf8");
+  const css = readCssWithImports(path.join(appDir, "src/styles.css"));
   const extractVars = (block) => {
     const map = new Map();
     for (const m of block.matchAll(/(--[a-zA-Z0-9_-]+)\s*:\s*([^;]+);/g)) {
