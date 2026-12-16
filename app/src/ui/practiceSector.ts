@@ -291,6 +291,8 @@ export const DEFAULT_GENERATOR_TOPICS: GeneratorTopicInfo[] = [
   { topic_id: "kombinatorika", title: "Kombinatorika & Faktorial", level: "sma" },
   { topic_id: "pertidaksamaan", title: "Pertidaksamaan & Selang", level: "sma" },
   { topic_id: "limit_dasar", title: "Limit Fungsi Dasar", level: "sma" },
+  { topic_id: "barisan_deret", title: "Barisan & Deret", level: "sma" },
+  { topic_id: "trigonometri_dasar", title: "Trigonometri Dasar", level: "sma" },
   { topic_id: "biner_bitwise", title: "Konversi Biner & Bitwise", level: "kuliah" },
 ];
 
@@ -310,6 +312,8 @@ const SHORT_TITLES: Record<string, string> = {
   kombinatorika: "Kombinatorika",
   pertidaksamaan: "Pertidaksamaan",
   limit_dasar: "Limit Dasar",
+  barisan_deret: "Barisan & Deret",
+  trigonometri_dasar: "Trigonometri",
   biner_bitwise: "Biner & Bitwise",
 };
 
@@ -439,6 +443,24 @@ const ARCHETYPE_BY_TOPIC: Record<string, CosmicArchetypeStyle> = {
     secondary: "#0284c7",
     glow: "rgba(56, 189, 248, 0.5)",
     ringColor: "#bae6fd",
+  },
+  barisan_deret: {
+    visualType: "asteroid_cluster",
+    variantLabel: "Gugus Asteroid",
+    massRank: 10,
+    primary: "#f59e0b",
+    secondary: "#92400e",
+    glow: "rgba(245, 158, 11, 0.36)",
+    ringColor: "#fde68a",
+  },
+  trigonometri_dasar: {
+    visualType: "red_dwarf",
+    variantLabel: "Bintang Kerdil Merah",
+    massRank: 50,
+    primary: "#fb7185",
+    secondary: "#be123c",
+    glow: "rgba(251, 113, 133, 0.46)",
+    ringColor: "#fecdd3",
   },
 };
 

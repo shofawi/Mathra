@@ -1083,13 +1083,33 @@ pub fn eval_sequence_gauss_str(input: &str) -> Result<HumanMethodEval, MathError
         "geometri" => {
             if args.len() != 3 {
                 return Err(MathError::InvalidStepInput(
-                    "Format: geometri(suku_awal, rasio, n), contoh: geometri(2, 3, 6)".into(),
+                    "Format: geometri(suku_awal, rasio, n), contoh: geometri(2, 3, 6) atau geometri(12, 1/2, inf)".into(),
                 ));
             }
-            let a = parse_rbig_token(args[0])?;
-            let r = parse_rbig_token(args[1])?;
-            let n: u32 = args[2].parse().map_err(|_| {
-                MathError::InvalidStepInput("Jumlah suku n harus bilangan bulat positif 2..=20.".into())
+            let strip_key = |raw_arg: &str, key: &str| -> String {
+                let t = raw_arg.trim();
+                let lower_t = t.to_ascii_lowercase();
+                if let Some(rest) = lower_t.strip_prefix(key)
+                    && let Some(eq_rest) = rest.trim_start().strip_prefix('=')
+                {
+                    let offset = t.len() - eq_rest.len();
+                    return t[offset..].trim().to_string();
+                }
+                t.to_string()
+            };
+            let a_raw = strip_key(args[0], "a");
+            let r_raw = strip_key(args[1], "r");
+            let n_raw = strip_key(args[2], "n");
+            let a = parse_rbig_token(&a_raw)?;
+            let r = parse_rbig_token(&r_raw)?;
+            let n_lower = n_raw.trim().to_ascii_lowercase();
+            if matches!(n_lower.as_str(), "inf" | "infinity" | r"\infty" | "∞") {
+                return eval_infinite_geometric_series(a, r);
+            }
+            let n: u32 = n_raw.parse().map_err(|_| {
+                MathError::InvalidStepInput(
+                    "Jumlah suku n harus bilangan bulat 2..=20 atau inf untuk deret tak hingga.".into(),
+                )
             })?;
             if !(2..=20).contains(&n) {
                 return Err(MathError::InvalidStepInput("n geometri harus di antara 2 sampai 20.".into()));
@@ -1303,6 +1323,128 @@ pub fn eval_sequence_gauss_str(input: &str) -> Result<HumanMethodEval, MathError
         }),
         steps,
     })
+}
+
+fn eval_infinite_geometric_series(a: RBig, r: RBig) -> Result<HumanMethodEval, MathError> {
+    let mut shown_terms = Vec::with_capacity(6);
+    let mut cur = a.clone();
+    for _ in 0..5 {
+        shown_terms.push(fmt_rbig(&cur));
+        cur *= &r;
+    }
+    shown_terms.push("...".into());
+
+    let a_s = fmt_rbig(&a);
+    let r_s = fmt_rbig(&r);
+    let a_tex = fmt_rbig_latex(&a);
+    let r_tex = fmt_rbig_latex(&r);
+    let r_sub_tex = if r < RBig::ZERO {
+        format!(r"\left({r_tex}\right)")
+    } else {
+        r_tex.clone()
+    };
+
+    if r.clone().abs() < RBig::ONE {
+        let one_minus_r = RBig::ONE - &r;
+        let s_inf = &a / &one_minus_r;
+        let s_inf_s = fmt_rbig(&s_inf);
+        let one_minus_r_tex = fmt_rbig_latex(&one_minus_r);
+        let s_inf_tex = fmt_rbig_latex(&s_inf);
+
+        let sub_steps = vec![
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Hitung penyebut $1 - r = 1 - {r_sub_tex}$"),
+                format!("1 - {r_sub_tex}"),
+                one_minus_r_tex.clone(),
+            ),
+            LinearStep::new(
+                LinearStepKind::DivideByCoefficient,
+                format!("Bagi suku awal $a = {a_tex}$ dengan penyebut ${one_minus_r_tex}$"),
+                format!(r"\frac{{{a_tex}}}{{{one_minus_r_tex}}}"),
+                s_inf_tex.clone(),
+            ),
+        ];
+
+        let steps = vec![
+            LinearStep::new(
+                LinearStepKind::Initial,
+                format!("Periksa syarat konvergensi deret geometri tak hingga: $|r| = |{r_tex}| < 1$ terpenuhi"),
+                format!(r"|r| = \left|{r_tex}\right| < 1"),
+                r"\text{Konvergen}".to_string(),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Substitusi $a = {a_tex}$ dan $r = {r_tex}$ ke rumus $S_{{\\infty}} = \\frac{{a}}{{1 - r}}$"),
+                format!(r"S_{{\infty}} = \frac{{{a_tex}}}{{1 - {r_sub_tex}}}"),
+                s_inf_tex.clone(),
+            )
+            .with_sub_steps(sub_steps),
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                format!("Jumlah deret geometri tak hingga bernilai eksak $S_{{\\infty}} = {s_inf_tex}$"),
+                r"S_{\infty}".to_string(),
+                s_inf_tex.clone(),
+            ),
+        ];
+
+        Ok(HumanMethodEval {
+            method_id: "human_gauss".into(),
+            method_title: "Deret Geometri Tak Hingga".into(),
+            expr_latex: format!(r"\text{{Geometri}}(a={a_tex},\; r={r_tex},\; n=\infty)"),
+            display: format!("S∞ = {s_inf_s}"),
+            summary_latex: format!(r"S_{{\infty}} = {s_inf_tex}"),
+            visual: HumanVisualTrace::SequenceGauss(SequenceVisualTrace {
+                seq_kind: "geometric".into(),
+                first_str: a_s,
+                step_str: r_s,
+                n: 5,
+                terms: shown_terms,
+                un_str: "0".into(),
+                sn_str: s_inf_s.clone(),
+                pair_sum_str: None,
+                gauss_pairs: Vec::new(),
+                inf_sum_str: Some(s_inf_s),
+            }),
+            steps,
+        })
+    } else {
+        let steps = vec![
+            LinearStep::new(
+                LinearStepKind::Initial,
+                format!("Periksa syarat konvergensi: $|r| = |{r_tex}| \\ge 1$, sehingga syarat $|r| < 1$ tidak terpenuhi"),
+                format!(r"|r| = \left|{r_tex}\right| \ge 1"),
+                r"\text{Divergen}".to_string(),
+            ),
+            LinearStep::new(
+                LinearStepKind::Conclude,
+                "Karena $|r| \\ge 1$, suku barisan tidak mengecil menuju $0$ sehingga jumlah tak hingganya divergen",
+                r"S_{\infty}".to_string(),
+                r"\text{Divergen}".to_string(),
+            ),
+        ];
+
+        Ok(HumanMethodEval {
+            method_id: "human_gauss".into(),
+            method_title: "Deret Geometri Tak Hingga (Divergen)".into(),
+            expr_latex: format!(r"\text{{Geometri}}(a={a_tex},\; r={r_tex},\; n=\infty)"),
+            display: "Divergen (|r| >= 1)".into(),
+            summary_latex: r"\text{Deret divergen }\left(|r| \ge 1\right)".to_string(),
+            visual: HumanVisualTrace::SequenceGauss(SequenceVisualTrace {
+                seq_kind: "geometric".into(),
+                first_str: a_s,
+                step_str: r_s,
+                n: 5,
+                terms: shown_terms,
+                un_str: "Divergen".into(),
+                sn_str: "Divergen".into(),
+                pair_sum_str: None,
+                gauss_pairs: Vec::new(),
+                inf_sum_str: Some("Divergen".into()),
+            }),
+            steps,
+        })
+    }
 }
 
 // ============================================================================
@@ -1877,6 +2019,19 @@ mod tests {
         assert_eq!(sv.un_str, "39");
         assert_eq!(sv.sn_str, "210");
         assert_eq!(sv.pair_sum_str.as_deref(), Some("42"));
+
+        // 4b. Infinite geometric series S_inf = a / (1 - r) + divergence guard
+        let s_inf = eval_sequence_gauss_str("geometri(12, 1/2, inf)").unwrap();
+        assert_eq!(s_inf.display, "S∞ = 24");
+        assert!(s_inf.summary_latex.contains("24"));
+        assert!(!s_inf.steps[1].sub_steps.is_empty());
+
+        let s_inf_named = eval_sequence_gauss_str("geometri(a=9, r=-1/3, n=inf)").unwrap();
+        assert!(s_inf_named.display.contains("27/4"));
+
+        let s_div = eval_sequence_gauss_str("geometri(2, 3, inf)").unwrap();
+        assert!(s_div.display.contains("Divergen"));
+        assert!(s_div.summary_latex.to_ascii_lowercase().contains("divergen"));
 
         // 5. Truth Table: De Morgan's Law is a Tautology (4/4 True)
         let tt = eval_truth_table_str("NOT(p AND q) <-> (NOT p OR NOT q)").unwrap();

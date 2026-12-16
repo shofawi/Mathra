@@ -368,7 +368,48 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
                         subtitle: "Pendekatan akar numerik cepat memakai turunan f'(x)".into(),
                     });
                 }
-                EquationOutcome::TruthCheck { .. } | EquationOutcome::Periodic { .. } => {}
+                EquationOutcome::ExactRoots { ref family, .. } => {
+                    let (id, title, subtitle) = match family.as_str() {
+                        "exp" => (
+                            "eq_exp_exact",
+                            "Persamaan Eksponen",
+                            "Samakan basis, substitusi, atau ubah ke logaritma eksak",
+                        ),
+                        "log" => (
+                            "eq_log_exact",
+                            "Persamaan Logaritma & Cek Domain",
+                            "Gabungkan logaritma lalu saring akar yang melanggar syarat numerus",
+                        ),
+                        "radical" => (
+                            "eq_radical_exact",
+                            "Persamaan Irasional & Uji Balik",
+                            "Kuadratkan kedua ruas lalu uji balik untuk membuang akar semu",
+                        ),
+                        "trig" => (
+                            "eq_trig_periodic",
+                            "Persamaan Trigonometri",
+                            "Cek rentang nilai dan tentukan solusi periodik",
+                        ),
+                        _ => (
+                            "eq_exp_exact",
+                            "Penyelesaian Persamaan Eksak",
+                            "Selesaikan persamaan langkah demi langkah",
+                        ),
+                    };
+                    methods.push(MethodInfo {
+                        id: id.into(),
+                        title: title.into(),
+                        subtitle: subtitle.into(),
+                    });
+                }
+                EquationOutcome::Periodic { .. } => {
+                    methods.push(MethodInfo {
+                        id: "eq_trig_periodic".into(),
+                        title: "Persamaan Trigonometri (Periodik)".into(),
+                        subtitle: "Tentukan sudut istimewa tiap kuadran dan periode umum".into(),
+                    });
+                }
+                EquationOutcome::TruthCheck { .. } => {}
             }
         }
         return methods;
@@ -1102,6 +1143,47 @@ pub fn generate_steps_by_method(
         "quad_factor" => generate_quadratic_factor_steps(&cleaned, env),
         "quad_complete" => generate_quadratic_complete_square_steps(&cleaned, env),
         "poly_rational_horner" => generate_polynomial_factor_steps(&cleaned, env),
+        "eq_exp_exact" | "eq_log_exact" | "eq_radical_exact" => {
+            let outcome = solve_equation_str(&cleaned, env)?;
+            let summary_latex = outcome.to_latex();
+            let EquationOutcome::ExactRoots { family, steps, .. } = outcome else {
+                return Err(MathError::InvalidStepInput(
+                    "Bukan persamaan eksponen, logaritma, atau irasional yang didukung".into(),
+                ));
+            };
+            let method_title = match family.as_str() {
+                "exp" => "Persamaan Eksponen",
+                "log" => "Persamaan Logaritma & Cek Domain",
+                "radical" => "Persamaan Irasional & Uji Balik",
+                _ => "Penyelesaian Persamaan Eksak",
+            };
+            Ok(MethodStepsOutput::StepsList {
+                method_title: method_title.into(),
+                summary_latex,
+                steps,
+            })
+        }
+        "eq_trig_periodic" => {
+            let outcome = solve_equation_str(&cleaned, env)?;
+            let summary_latex = outcome.to_latex();
+            match outcome {
+                EquationOutcome::Periodic { steps, .. } => Ok(MethodStepsOutput::StepsList {
+                    method_title: "Persamaan Trigonometri (Periodik)".into(),
+                    summary_latex,
+                    steps,
+                }),
+                EquationOutcome::ExactRoots { family, steps, .. } if family == "trig" => {
+                    Ok(MethodStepsOutput::StepsList {
+                        method_title: "Persamaan Trigonometri".into(),
+                        summary_latex,
+                        steps,
+                    })
+                }
+                _ => Err(MathError::InvalidStepInput(
+                    "Bukan persamaan trigonometri sudut istimewa".into(),
+                )),
+            }
+        }
         "div_porogapit_int" => {
             let Some((a_s, BinaryOp::Div, b_s)) = extract_integer_binary_pair(&cleaned) else {
                 return Err(MathError::InvalidStepInput(

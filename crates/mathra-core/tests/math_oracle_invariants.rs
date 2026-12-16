@@ -155,7 +155,8 @@ fn oracle_plug_back_equations() {
                 other => panic!("expected unique linear root for `{eq}`, got {other:?}"),
             },
             EquationOutcome::Quadratic { roots, .. }
-            | EquationOutcome::Polynomial { roots, .. } => {
+            | EquationOutcome::Polynomial { roots, .. }
+            | EquationOutcome::ExactRoots { roots, .. } => {
                 roots.iter().map(ExactValue::to_f64).collect()
             }
             EquationOutcome::NumericRoots { roots, .. } => roots.clone(),
@@ -172,6 +173,117 @@ fn oracle_plug_back_equations() {
             );
         }
     }
+}
+
+#[test]
+fn oracle_plug_back_transcendental_radical_and_periodic_trig_equations() {
+    use mathra_core::{AngleUnit, with_angle_unit};
+
+    let env = BTreeMap::new();
+    let empty_f64 = BTreeMap::new();
+
+    // 1. Exponential, logarithmic & irrational equations + explicit extraneous-root rejection
+    let exact_cases: &[(&str, &str, &str, &[f64])] = &[
+        ("2^(2*x - 1) = 32", "2^(2*x - 1)", "32", &[]),
+        ("4^(x + 1) = 8^(x - 1)", "4^(x + 1)", "8^(x - 1)", &[]),
+        ("3^(x^2 - 4) = 1", "3^(x^2 - 4)", "1", &[]),
+        ("2^x = 5", "2^x", "5", &[]),
+        ("2^(2*x) - 5*2^x + 4 = 0", "2^(2*x) - 5*2^x + 4", "0", &[]),
+        (r"\log_{2}(x - 1) = 3", r"\log_{2}(x - 1)", "3", &[]),
+        (r"\log_{2}(x + 3) = \log_{2}(2*x - 1)", r"\log_{2}(x + 3)", r"\log_{2}(2*x - 1)", &[]),
+        // Extraneous root -3 MUST NOT pass!
+        (r"\log_{2}(x - 1) + \log_{2}(x + 1) = 3", r"\log_{2}(x - 1) + \log_{2}(x + 1)", "3", &[-3.0]),
+        (r"\log_{3}(x + 2) - \log_{3}(x - 2) = 1", r"\log_{3}(x + 2) - \log_{3}(x - 2)", "1", &[]),
+        // Extraneous root -1 MUST NOT pass!
+        ("sqrt(2*x + 3) = x", "sqrt(2*x + 3)", "x", &[-1.0]),
+        ("sqrt(2*x + 1) = sqrt(x + 4)", "sqrt(2*x + 1)", "sqrt(x + 4)", &[]),
+    ];
+
+    for &(eq, lhs_s, rhs_s, forbidden_extraneous) in exact_cases {
+        let out = solve_equation_str(eq, &env)
+            .unwrap_or_else(|e| panic!("equation `{eq}` failed: {e}"));
+        let EquationOutcome::ExactRoots { roots, .. } = out else {
+            panic!("expected ExactRoots for `{eq}`, got {out:?}");
+        };
+        assert!(!roots.is_empty(), "expected >= 1 valid root for `{eq}`");
+        let lhs = parse_expr(lhs_s).unwrap();
+        let rhs = parse_expr(rhs_s).unwrap();
+        for r in &roots {
+            let rf = r.to_f64();
+            let lv = lhs.eval_f64("x", rf, &empty_f64);
+            let rv = rhs.eval_f64("x", rf, &empty_f64);
+            assert!(
+                lv.is_finite() && rv.is_finite() && (lv - rv).abs() < 1e-6,
+                "plug-back failed on `{eq}` at x={rf}: lhs={lv}, rhs={rv}"
+            );
+            for &bad in forbidden_extraneous {
+                assert!(
+                    (rf - bad).abs() > 1e-6,
+                    "extraneous root {bad} leaked into solution of `{eq}`!"
+                );
+            }
+        }
+    }
+
+    // 2. Periodic trigonometric equations: plug back `x0 + k*T` for k in {-1, 0, 1} in Deg & Rad
+    let deg_cases: &[(&str, &str, &str, f64)] = &[
+        ("2*sin(x) - 1 = 0", "2*sin(x) - 1", "0", 360.0),
+        ("sqrt(2)*cos(2*x) - 1 = 0", "sqrt(2)*cos(2*x) - 1", "0", 180.0),
+        ("tan(x) = 1", "tan(x)", "1", 180.0),
+        ("2*sin(x) = sqrt(3)", "2*sin(x)", "sqrt(3)", 360.0),
+    ];
+    with_angle_unit(AngleUnit::Deg, || {
+        for &(eq, lhs_s, rhs_s, period) in deg_cases {
+            let out = solve_equation_str(eq, &env).unwrap();
+            let EquationOutcome::Periodic { principal_roots, .. } = out else {
+                panic!("expected Periodic for `{eq}` in Deg mode, got {out:?}");
+            };
+            assert!(!principal_roots.is_empty());
+            let lhs = parse_expr(lhs_s).unwrap();
+            let rhs = parse_expr(rhs_s).unwrap();
+            for r in &principal_roots {
+                let x0 = r.to_f64();
+                for k in [-1, 0, 1] {
+                    let x = x0 + (k as f64) * period;
+                    let lv = lhs.eval_f64("x", x, &empty_f64);
+                    let rv = rhs.eval_f64("x", x, &empty_f64);
+                    assert!(
+                        (lv - rv).abs() < 1e-6,
+                        "Deg periodic plug-back failed on `{eq}` at x={x} (k={k}): lhs={lv}, rhs={rv}"
+                    );
+                }
+            }
+        }
+    });
+
+    let rad_cases: &[(&str, &str, &str, f64)] = &[
+        ("2*sin(x) - 1 = 0", "2*sin(x) - 1", "0", 2.0 * std::f64::consts::PI),
+        ("sqrt(2)*cos(2*x) - 1 = 0", "sqrt(2)*cos(2*x) - 1", "0", std::f64::consts::PI),
+        ("tan(x) = 1", "tan(x)", "1", std::f64::consts::PI),
+    ];
+    with_angle_unit(AngleUnit::Rad, || {
+        for &(eq, lhs_s, rhs_s, period) in rad_cases {
+            let out = solve_equation_str(eq, &env).unwrap();
+            let EquationOutcome::Periodic { principal_roots, .. } = out else {
+                panic!("expected Periodic for `{eq}` in Rad mode, got {out:?}");
+            };
+            assert!(!principal_roots.is_empty());
+            let lhs = parse_expr(lhs_s).unwrap();
+            let rhs = parse_expr(rhs_s).unwrap();
+            for r in &principal_roots {
+                let x0 = r.to_f64();
+                for k in [-1, 0, 1] {
+                    let x = x0 + (k as f64) * period;
+                    let lv = lhs.eval_f64("x", x, &empty_f64);
+                    let rv = rhs.eval_f64("x", x, &empty_f64);
+                    assert!(
+                        (lv - rv).abs() < 1e-6,
+                        "Rad periodic plug-back failed on `{eq}` at x={x} (k={k}): lhs={lv}, rhs={rv}"
+                    );
+                }
+            }
+        }
+    });
 }
 
 #[test]
@@ -375,7 +487,7 @@ fn oracle_plug_back_inequalities() {
 }
 
 #[test]
-fn global_linear_step_invariants_across_all_domains_and_14_practice_topics() {
+fn global_linear_step_invariants_across_all_domains_and_16_practice_topics() {
     let env = BTreeMap::new();
 
     // 1. Wide solver corpus covering Waves 1-5 & all core domains
@@ -386,6 +498,19 @@ fn global_linear_step_invariants_across_all_domains_and_14_practice_topics() {
         "2*x + 5 = 5*x - 4",
         "2*x^2 + 5*x + 2 = 0",
         "x^2 - 6*x + 2 = 0",
+        "2^(2*x - 1) = 32",
+        "4^(x + 1) = 8^(x - 1)",
+        "2^(2*x) - 5*2^x + 4 = 0",
+        "2^x = -4",
+        r"\log_{2}(x - 1) + \log_{2}(x + 1) = 3",
+        r"\log_{3}(x + 2) - \log_{3}(x - 2) = 1",
+        "sqrt(2*x + 3) = x",
+        "sqrt(x + 2) = -3",
+        "2*sin(x) - 1 = 0",
+        "sqrt(2)*cos(2*x) - 1 = 0",
+        "sin(x) = 2",
+        "geometri(12, 1/2, inf)",
+        "geometri(2, 3, inf)",
         "2*x + 3*y = 12 ; x - y = 1",
         "x + y + z = 6 ; 2*x - y + z = 3 ; x + 2*y - z = 2",
         r"\begin{bmatrix} 4 & 7 \\ 2 & 6 \end{bmatrix}",
@@ -438,9 +563,9 @@ fn global_linear_step_invariants_across_all_domains_and_14_practice_topics() {
     }
     assert!(checked_methods >= 50, "expected >= 50 solver invocations, got {checked_methods}");
 
-    // 2. All 14 Sektor Latihan topics x 3 difficulties x 3 deterministic seeds -> board_expression steps
+    // 2. All 16 Sektor Latihan topics x 3 difficulties x 3 deterministic seeds -> board_expression steps
     let topics = list_generator_topics();
-    assert_eq!(topics.len(), 14);
+    assert_eq!(topics.len(), 16);
     for topic in &topics {
         for diff in [Difficulty::Easy, Difficulty::Medium, Difficulty::Hard] {
             for seed in [101u64, 2026u64, 99991u64] {

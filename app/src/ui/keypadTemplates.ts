@@ -87,6 +87,15 @@ export const KEYPAD_CUSTOM_TEMPLATES: readonly KeypadTemplateItem[] = [
     keywords: ["geometri", "barisan", "rasio", "suku"],
   },
   {
+    id: "tpl_geometri_inf",
+    key: "geometri_inf",
+    title: "Deret geometri tak hingga",
+    level: "SMA",
+    hint: "Hitung jumlah tak hingga S = a / (1 - r) untuk |r| < 1",
+    pattern: "geometri(12, 1/2, inf)",
+    keywords: ["geometri", "tak hingga", "konvergen", "divergen", "inf", "deret"],
+  },
+  {
     id: "tpl_deret",
     key: "deret",
     title: "Jumlah deret",

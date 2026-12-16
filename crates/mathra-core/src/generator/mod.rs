@@ -16,6 +16,7 @@ use std::collections::HashSet;
 
 use crate::expr::parse_expr;
 use crate::generator::seed::{MAX_RETRIES, SeededRng, derive_attempt_seed};
+use crate::generator::topics::barisan_deret::BarisanDeretGenerator;
 use crate::generator::topics::biner_bitwise::BinerBitwiseGenerator;
 use crate::generator::topics::eksponen_log::EksponenLogGenerator;
 use crate::generator::topics::integral_dasar::IntegralDasarGenerator;
@@ -29,6 +30,7 @@ use crate::generator::topics::pecahan::PecahanGenerator;
 use crate::generator::topics::pertidaksamaan::PertidaksamaanGenerator;
 use crate::generator::topics::spldv::SpldvGenerator;
 use crate::generator::topics::statistika_dasar::StatistikaDasarGenerator;
+use crate::generator::topics::trigonometri_dasar::TrigonometriDasarGenerator;
 use crate::generator::topics::turunan_dasar::TurunanDasarGenerator;
 use crate::generator::types::{
     AnswerEvaluation, CanonicalAnswer, Difficulty, Distractor, GeneratedQuestion, GeneratorError,
@@ -82,6 +84,8 @@ fn resolve_topic(topic_id: &str) -> Option<Box<dyn TopicGenerator>> {
         "statistika_dasar" => Some(Box::new(StatistikaDasarGenerator)),
         "pertidaksamaan" => Some(Box::new(PertidaksamaanGenerator)),
         "limit_dasar" => Some(Box::new(LimitDasarGenerator)),
+        "barisan_deret" => Some(Box::new(BarisanDeretGenerator)),
+        "trigonometri_dasar" => Some(Box::new(TrigonometriDasarGenerator)),
         _ => None,
     }
 }
@@ -104,6 +108,8 @@ pub fn list_generator_topics() -> Vec<GeneratorTopicInfo> {
         Box::new(StatistikaDasarGenerator),
         Box::new(PertidaksamaanGenerator),
         Box::new(LimitDasarGenerator),
+        Box::new(BarisanDeretGenerator),
+        Box::new(TrigonometriDasarGenerator),
     ];
     all.into_iter()
         .map(|g| GeneratorTopicInfo {
@@ -504,9 +510,9 @@ mod tests {
     }
 
     #[test]
-    fn all_14_topics_1000_seed_stress_determinism_and_board_compat() {
+    fn all_16_topics_1000_seed_stress_determinism_and_board_compat() {
         let topics = list_generator_topics();
-        assert_eq!(topics.len(), 14, "expected 14 Wave 1 + Wave 2 + Wave 3 topics");
+        assert_eq!(topics.len(), 16, "expected 16 Wave 1 + Wave 2 + Wave 3 + Wave 4 topics");
 
         let empty_env = std::collections::BTreeMap::new();
         for info in &topics {
@@ -664,6 +670,46 @@ mod tests {
                             "{tid} seed {seed} not recognized by is_calculus_str: {}",
                             q.board_expression
                         );
+                    }
+                    "barisan_deret" => {
+                        assert!(
+                            crate::human_methods::is_sequence_query_str(&q.board_expression),
+                            "{tid} seed {seed} not recognized by is_sequence_query_str: {}",
+                            q.board_expression
+                        );
+                        assert!(
+                            crate::human_methods::eval_sequence_gauss_str(&q.board_expression).is_ok(),
+                            "{tid} seed {seed} eval_sequence_gauss_str failed: {}",
+                            q.board_expression
+                        );
+                    }
+                    "trigonometri_dasar" => {
+                        if crate::equation::is_equation_str(&q.board_expression) {
+                            let out = crate::expr::with_angle_unit(crate::expr::AngleUnit::Deg, || {
+                                crate::equation::solve_equation_str(&q.board_expression, &empty_env)
+                            });
+                            assert!(
+                                matches!(out, Ok(crate::equation::EquationOutcome::Periodic { .. })),
+                                "{tid} seed {seed} trig eq failed Periodic solve ({}): {out:?}",
+                                q.board_expression
+                            );
+                        } else {
+                            let val = crate::expr::with_angle_unit(crate::expr::AngleUnit::Deg, || {
+                                eval_str(&q.board_expression)
+                            })
+                            .unwrap_or_else(|e| {
+                                panic!(
+                                    "{tid} seed {seed} trig eval failed ({}): {e}",
+                                    q.board_expression
+                                )
+                            });
+                            assert_eq!(
+                                CanonicalAnswer::Scalar(val),
+                                q.correct_canonical,
+                                "{tid} seed {seed} trig board_expression mismatch: {}",
+                                q.board_expression
+                            );
+                        }
                     }
                     other => panic!("unexpected topic id in list: {other}"),
                 }

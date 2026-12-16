@@ -2246,8 +2246,8 @@ test("practiceSector Fase B: Remnant SVGs, orbit stability rules, shortest-angle
 // ============================================================================
 
 test("practiceSector Fase C1: Wave 2 topics, Star/Asteroid SVGs, Nebula/Tersebar remnants, 3-ring order & Star-as-center", () => {
-  // 1. All 14 topics registered with proper Wave 2 + Wave 3 massRanks and archetypes
-  assert.equal(practiceMod.DEFAULT_GENERATOR_TOPICS.length, 14);
+  // 1. All 16 topics registered with proper Wave 2 + Wave 3 + Wave 4 massRanks and archetypes
+  assert.equal(practiceMod.DEFAULT_GENERATOR_TOPICS.length, 16);
   assert.equal(practiceMod.getTopicArchetype("integral_dasar").visualType, "blue_giant");
   assert.equal(practiceMod.getTopicMassRank("integral_dasar"), 80);
   assert.equal(practiceMod.getTopicArchetype("matriks_det").visualType, "yellow_pulsar");
@@ -2260,6 +2260,10 @@ test("practiceSector Fase C1: Wave 2 topics, Star/Asteroid SVGs, Nebula/Tersebar
   assert.equal(practiceMod.getTopicMassRank("pertidaksamaan"), 30);
   assert.equal(practiceMod.getTopicArchetype("limit_dasar").visualType, "blue_giant");
   assert.equal(practiceMod.getTopicMassRank("limit_dasar"), 80);
+  assert.equal(practiceMod.getTopicArchetype("barisan_deret").visualType, "asteroid_cluster");
+  assert.equal(practiceMod.getTopicMassRank("barisan_deret"), 10);
+  assert.equal(practiceMod.getTopicArchetype("trigonometri_dasar").visualType, "red_dwarf");
+  assert.equal(practiceMod.getTopicMassRank("trigonometri_dasar"), 50);
   assert.ok(
     practiceMod.getExactInputPlaceholder({ kind: "interval_text", value: "x <= 4" }).includes("<="),
     "interval_text placeholder must show inequality syntax example",
@@ -3531,6 +3535,14 @@ test("v0.2.10 tahap2: normalizeLogBaseSyntax normalizes log_a(b) forms safely wi
   assert.equal(
     clipboardMod.normalizeBoardExpressionInput("senilai(3 -> 12000, 5 -> ?)"),
     "senilai(3 -> 12000, 5 -> ?)",
+  );
+
+  // v0.2.10 tahap3: infinite geometric series template registered cleanly
+  assert.ok(
+    keypadTplMod.KEYPAD_CUSTOM_TEMPLATES.some(
+      (t) => t.id === "tpl_geometri_inf" && t.pattern === "geometri(12, 1/2, inf)",
+    ),
+    "Keypad templates must include infinite geometric series S_inf pattern",
   );
 });
 

@@ -1364,7 +1364,7 @@ fn exact_power_of_10(mut n: i64) -> Option<i64> {
 }
 
 /// Decomposes an integer `n >= 2` into `(r, k)` with maximal `k >= 1` such that `r^k == n`.
-fn integer_base_and_exp(n: u128) -> (u128, u32) {
+pub(crate) fn integer_base_and_exp(n: u128) -> (u128, u32) {
     debug_assert!(n >= 2);
     let max_k = 127 - n.leading_zeros();
     for k in (2..=max_k).rev() {
@@ -1395,7 +1395,7 @@ fn integer_base_and_exp(n: u128) -> (u128, u32) {
 
 /// Evaluates `log_a(b)` as an exact rational `p/q` whenever `a > 0, a != 1, b > 0`
 /// are exact rationals satisfying `a^(p/q) = b`.
-fn try_eval_exact_log_base(base: &ExactValue, arg: &ExactValue) -> Option<ExactValue> {
+pub(crate) fn try_eval_exact_log_base(base: &ExactValue, arg: &ExactValue) -> Option<ExactValue> {
     let (ExactValue::Rational(a_raw), ExactValue::Rational(b_raw)) = (base, arg) else {
         return None;
     };

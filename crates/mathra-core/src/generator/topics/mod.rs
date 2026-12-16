@@ -1,3 +1,4 @@
+pub mod barisan_deret;
 pub mod biner_bitwise;
 pub mod eksponen_log;
 pub mod integral_dasar;
@@ -11,4 +12,5 @@ pub mod pecahan;
 pub mod pertidaksamaan;
 pub mod spldv;
 pub mod statistika_dasar;
+pub mod trigonometri_dasar;
 pub mod turunan_dasar;

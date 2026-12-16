@@ -482,6 +482,7 @@ impl BoardState {
                 },
                 EquationOutcome::Quadratic { roots, .. }
                 | EquationOutcome::Polynomial { roots, .. }
+                | EquationOutcome::ExactRoots { roots, .. }
                     if !roots.is_empty() =>
                 {
                     (roots[0].to_string(), None)
@@ -668,7 +669,8 @@ impl BoardState {
                     },
                     Ok(
                         EquationOutcome::Quadratic { roots, .. }
-                        | EquationOutcome::Polynomial { roots, .. },
+                        | EquationOutcome::Polynomial { roots, .. }
+                        | EquationOutcome::ExactRoots { roots, .. },
                     ) if roots.len() == 1 => Ok(roots[0].clone()),
                     Ok(other) => Err(MathError::InvalidStepInput(other.display_summary())),
                     Err(err) => Err(err),

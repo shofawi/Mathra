@@ -827,6 +827,32 @@ fn test_full_prefix_and_boundary_anti_collision_matrix() {
         );
     }
 
+    // 7) v0.2.10 Tahap 3: Exponential, logarithmic, irrational, trig equations & infinite geometric series
+    //    must route cleanly without colliding with prefix detectors or Radix.
+    for (expr, expected_route, expected_method) in [
+        ("2^(2*x - 1) = 32", ExtendedRoute::Equation, "eq_exp_exact"),
+        ("4^(x + 1) = 8^(x - 1)", ExtendedRoute::Equation, "eq_exp_exact"),
+        ("2^(2*x) - 5*2^x + 4 = 0", ExtendedRoute::Equation, "eq_exp_exact"),
+        (r"\log_{2}(x - 1) = 3", ExtendedRoute::Equation, "eq_log_exact"),
+        (r"\log_{2}(x - 1) + \log_{2}(x + 1) = 3", ExtendedRoute::Equation, "eq_log_exact"),
+        ("sqrt(2*x + 3) = x", ExtendedRoute::Equation, "eq_radical_exact"),
+        ("2*sin(x) - 1 = 0", ExtendedRoute::Equation, "eq_trig_periodic"),
+        ("geometri(12, 1/2, inf)", ExtendedRoute::SequenceGauss, "human_gauss"),
+        ("geometri(2, 3, inf)", ExtendedRoute::SequenceGauss, "human_gauss"),
+    ] {
+        assert_eq!(
+            detect_extended_routes(expr),
+            vec![expected_route],
+            "v0.2.10 route collision on `{expr}`"
+        );
+        let ms = available_methods(expr, &empty);
+        assert!(
+            ms.iter().any(|m| m.id == expected_method),
+            "expected method `{expected_method}` for `{expr}`, got {:?}",
+            ms.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()
+        );
+    }
+
     assert!(
         failures.is_empty(),
         "Extended prefix anti-collision failures ({}):\n{}",
