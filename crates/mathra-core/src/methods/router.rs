@@ -368,7 +368,7 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
                         subtitle: "Pendekatan akar numerik cepat memakai turunan f'(x)".into(),
                     });
                 }
-                EquationOutcome::TruthCheck { .. } => {}
+                EquationOutcome::TruthCheck { .. } | EquationOutcome::Periodic { .. } => {}
             }
         }
         return methods;

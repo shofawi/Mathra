@@ -779,3 +779,30 @@ fn wave4_stationary_points_attach_solve_and_show_before_eval_sub_steps() {
     };
     assert!(!lin_steps[2].sub_steps.is_empty(), "linear f'(x)=0 must expose isolation sub_steps");
 }
+
+#[test]
+fn differentiates_log_base_and_reciprocal_trig_accurately() {
+    let empty_f64 = BTreeMap::new();
+    let cases = [
+        ("log_2(x)", 2.5_f64),
+        ("log_2(3*x + 1)", 1.5_f64),
+        ("sec(x)", 0.7_f64),
+        ("csc(x)", 0.9_f64),
+        ("cot(x)", 0.8_f64),
+        ("sec(2*x)", 0.4_f64),
+    ];
+    let h = 1e-6;
+    for (src, x0) in cases {
+        let f = parse_expr(src).unwrap();
+        let df = differentiate_expr(&f, "x")
+            .unwrap_or_else(|e| panic!("differentiate `{src}` failed: {e}"));
+        let analytic = df.eval_f64("x", x0, &empty_f64);
+        let numeric = (f.eval_f64("x", x0 + h, &empty_f64) - f.eval_f64("x", x0 - h, &empty_f64))
+            / (2.0 * h);
+        assert!(
+            (analytic - numeric).abs() < 1e-5,
+            "derivative mismatch for `{src}` (df = `{}`): analytic={analytic}, numeric={numeric}",
+            df.to_latex()
+        );
+    }
+}

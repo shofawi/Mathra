@@ -3510,6 +3510,30 @@ test("v0.2.9 tahap2: keypad custom templates cover 15+ domains without duplicate
   assert.ok(html.includes('data-tap="egcd(#0, #?)"'), "f(x) tab must include egcd");
 });
 
+test("v0.2.10 tahap2: normalizeLogBaseSyntax normalizes log_a(b) forms safely without breaking guards", () => {
+  assert.equal(clipboardMod.normalizeLogBaseSyntax("\\log_2 8"), "\\log_{2}(8)");
+  assert.equal(clipboardMod.normalizeLogBaseSyntax("\\log_{2} (x - 1)"), "\\log_{2}(x - 1)");
+  assert.equal(clipboardMod.normalizeLogBaseSyntax("log_2(8)"), "\\log_{2}(8)");
+  assert.equal(clipboardMod.normalizeLogBaseSyntax("log_{2}(x + 1)"), "\\log_{2}(x + 1)");
+  assert.equal(clipboardMod.normalizeLogBaseSyntax("log_2 x"), "\\log_{2}(x)");
+
+  assert.equal(
+    clipboardMod.normalizePastedMathLatex("$\\log_2 8 + \\sec(x)$"),
+    "\\log_{2}(8) + \\sec(x)",
+  );
+  const pasted = clipboardMod.classifyBoardPasteText("\\log_{2} (x - 1) = 3");
+  assert.equal(pasted.kind, "formula");
+  assert.equal(pasted.text, "\\log_{2}(x - 1) = 3");
+
+  // Negative guards: log_base(...), JSON payloads, and unrelated arrows must stay untouched
+  assert.equal(clipboardMod.normalizeLogBaseSyntax("log_base(2, 8)"), "log_base(2, 8)");
+  assert.equal(clipboardMod.normalizeLogBaseSyntax('{"log_2": 8}'), '{"log_2": 8}');
+  assert.equal(
+    clipboardMod.normalizeBoardExpressionInput("senilai(3 -> 12000, 5 -> ?)"),
+    "senilai(3 -> 12000, 5 -> ?)",
+  );
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

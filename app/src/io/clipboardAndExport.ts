@@ -244,11 +244,48 @@ export const normalizePlainLimitSyntax = (input: string): string => {
 };
 
 /**
+ * Safely converts plain-text or spaced arbitrary-base logarithm syntax
+ * (`\log_2 8`, `\log_{2} (x - 1)`, `log_2(8)`, `log_2 8`) into canonical LaTeX
+ * `\log_{base}(arg)` without touching JSON, `log_base(...)`, or unrelated expressions.
+ */
+export const normalizeLogBaseSyntax = (input: string): string => {
+  if (!input.includes("log_")) return input;
+  if (/"[^"\n]*"/.test(input) && /^\s*[\[{]/.test(input)) return input;
+
+  let out = input.replace(
+    /(^|[^\\A-Za-z])(\\?)log_\{([^{}]+)\}\s*\(/g,
+    (_m, lead: string, _slash: string, base: string) => `${lead}\\log_{${base.trim()}}(`,
+  );
+
+  out = out.replace(
+    /(^|[^\\A-Za-z])(\\?)log_([A-Za-z0-9]+)\s*\(/g,
+    (fullMatch: string, lead: string, _slash: string, base: string) =>
+      base === "base" ? fullMatch : `${lead}\\log_{${base}}(`,
+  );
+
+  out = out.replace(
+    /(^|[^\\A-Za-z])(\\?)log_\{([^{}]+)\}\s+([A-Za-z0-9]+(?:\.[0-9]+)?)/g,
+    (_m, lead: string, _slash: string, base: string, arg: string) =>
+      `${lead}\\log_{${base.trim()}}(${arg})`,
+  );
+
+  out = out.replace(
+    /(^|[^\\A-Za-z])(\\?)log_([A-Za-z0-9]+)\s+([A-Za-z0-9]+(?:\.[0-9]+)?)/g,
+    (fullMatch: string, lead: string, _slash: string, base: string, arg: string) =>
+      base === "base" ? fullMatch : `${lead}\\log_{${base}}(${arg})`,
+  );
+
+  return out;
+};
+
+/**
  * Applies safe structural normalizations for direct MathLive / board input (`cases` systems,
- * 2D array matrices, and plain-text limit syntax).
+ * 2D array matrices, plain-text limit syntax, and arbitrary-base logarithms).
  */
 export const normalizeBoardExpressionInput = (raw: string): string =>
-  normalizePlainLimitSyntax(convertCasesEnvToSystem(convertArrayMatricesToLatex(raw)));
+  normalizeLogBaseSyntax(
+    normalizePlainLimitSyntax(convertCasesEnvToSystem(convertArrayMatricesToLatex(raw))),
+  );
 
 /**
  * Normalizes pasted LaTeX / math expressions from browsers, PDFs, or AI chats for direct board

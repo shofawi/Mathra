@@ -36,7 +36,10 @@ pub use elementary::{
     is_elementary_direct_expr_str, is_lattice_call_expr_str, is_pie_chart_expr_str,
     is_ratio_scale_expr_str,
 };
-pub use equation::{EquationOutcome, is_equation_str, solve_equation_str};
+pub use equation::{
+    DomainCheckResult, DomainConstraint, EquationOutcome, RejectedRoot, collect_domain_constraints,
+    filter_roots_by_domain, filter_roots_with_equation_check, is_equation_str, solve_equation_str,
+};
 pub use inequality::{
     IneqOp, InequalitySolution, InequalityVisualTrace, NumberLinePoint, NumberLineRegion,
     inequality_str_to_latex, is_inequality_str, solve_inequality_str,

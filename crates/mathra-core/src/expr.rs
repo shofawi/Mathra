@@ -161,6 +161,13 @@ impl Expr {
                 }
             }
             Self::Call { name, args } => {
+                if name == "log_base" && args.len() == 2 {
+                    return format!(
+                        "log_{{{}}}({})",
+                        args[0].to_plain_string(),
+                        args[1].to_plain_string()
+                    );
+                }
                 let rendered: Vec<String> = args.iter().map(Self::to_plain_string).collect();
                 format!("{name}({})", rendered.join(", "))
             }
@@ -309,6 +316,10 @@ impl Expr {
                     }
                     ("transpose", [a]) => format!(r"\left({a}\right)^{{\mathsf{{T}}}}"),
                     ("inv", [a]) => format!(r"\left({a}\right)^{{-1}}"),
+                    ("log_base", [base, arg]) => format!(r"\log_{{{base}}}\left({arg}\right)"),
+                    ("sec", [a]) => format!(r"\sec\left({a}\right)"),
+                    ("csc", [a]) => format!(r"\csc\left({a}\right)"),
+                    ("cot", [a]) => format!(r"\cot\left({a}\right)"),
                     ("fact", [a]) => {
                         if matches!(args[0], Self::Literal(_) | Self::Var(_)) {
                             format!("{a}!")
@@ -442,6 +453,10 @@ impl Expr {
                     }
                     ("transpose", [a]) => format!(r"\left({a}\right)^{{\mathsf{{T}}}}"),
                     ("inv", [a]) => format!(r"\left({a}\right)^{{-1}}"),
+                    ("log_base", [base, arg]) => format!(r"\log_{{{base}}}\left({arg}\right)"),
+                    ("sec", [a]) => format!(r"\sec\left({a}\right)"),
+                    ("csc", [a]) => format!(r"\csc\left({a}\right)"),
+                    ("cot", [a]) => format!(r"\cot\left({a}\right)"),
                     ("fact", [a]) => {
                         if matches!(args[0], Self::Literal(_) | Self::Var(_)) {
                             format!("{a}!")
@@ -727,6 +742,19 @@ impl Expr {
                 }
             }
             Self::Call { name, args } => {
+                if name == "log_base" && args.len() == 2 {
+                    let base = args[0].eval_f64(x_var, x_val, env);
+                    let arg = args[1].eval_f64(x_var, x_val, env);
+                    if !base.is_finite()
+                        || !arg.is_finite()
+                        || base <= 0.0
+                        || (base - 1.0).abs() < 1e-15
+                        || arg <= 0.0
+                    {
+                        return f64::NAN;
+                    }
+                    return arg.ln() / base.ln();
+                }
                 if args.len() != 1 {
                     return f64::NAN;
                 }
@@ -738,6 +766,23 @@ impl Expr {
                     "sin" => (if is_deg { a.to_radians() } else { a }).sin(),
                     "cos" => (if is_deg { a.to_radians() } else { a }).cos(),
                     "tan" => (if is_deg { a.to_radians() } else { a }).tan(),
+                    "sec" => {
+                        let c = (if is_deg { a.to_radians() } else { a }).cos();
+                        if c.abs() < 1e-12 { f64::NAN } else { 1.0 / c }
+                    }
+                    "csc" => {
+                        let s = (if is_deg { a.to_radians() } else { a }).sin();
+                        if s.abs() < 1e-12 { f64::NAN } else { 1.0 / s }
+                    }
+                    "cot" => {
+                        let rad = if is_deg { a.to_radians() } else { a };
+                        let s = rad.sin();
+                        if s.abs() < 1e-12 {
+                            f64::NAN
+                        } else {
+                            rad.cos() / s
+                        }
+                    }
                     "asin" => {
                         let r = a.asin();
                         if is_deg { r.to_degrees() } else { r }
@@ -870,7 +915,53 @@ fn eval_function(
             let inv = mod_inverse_i128(a, m)?;
             Ok(ExactValue::from_int(inv))
         }
-        "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "ln" | "log" | "log10" | "exp" => {
+        "log_base" => {
+            ensure_arity(name, 2, args.len())?;
+            let base_val = args[0].eval(env)?;
+            let arg_val = args[1].eval(env)?;
+            let base_f = base_val.to_f64();
+            let arg_f = arg_val.to_f64();
+            if base_val.is_zero()
+                || base_val.is_negative()
+                || base_val == ExactValue::one()
+                || !base_f.is_finite()
+                || base_f <= 0.0
+                || (base_f - 1.0).abs() < 1e-15
+            {
+                return Err(MathError::InvalidStepInput(
+                    "Basis logaritma harus positif dan tidak sama dengan 1".to_string(),
+                ));
+            }
+            if arg_val.is_zero() || arg_val.is_negative() || !arg_f.is_finite() || arg_f <= 0.0 {
+                return Err(MathError::InvalidStepInput(
+                    "Numerus logaritma harus bernilai positif (> 0)".to_string(),
+                ));
+            }
+            if arg_val == ExactValue::one() {
+                return Ok(ExactValue::zero());
+            }
+            if arg_val == base_val {
+                return Ok(ExactValue::one());
+            }
+            if let Expr::Binary {
+                op: BinaryOp::Pow,
+                left,
+                right,
+            } = &args[1]
+                && let Ok(pow_base) = left.eval(env)
+                && pow_base == base_val
+                && let Ok(exp_val) = right.eval(env)
+                && exp_val.is_exact()
+            {
+                return Ok(exp_val);
+            }
+            if let Some(exact_log) = try_eval_exact_log_base(&base_val, &arg_val) {
+                return Ok(exact_log);
+            }
+            ExactValue::from_f64_decimal(arg_f.ln() / base_f.ln())
+        }
+        "sin" | "cos" | "tan" | "sec" | "csc" | "cot" | "asin" | "acos" | "atan" | "ln"
+        | "log" | "log10" | "exp" => {
             ensure_arity(name, 1, args.len())?;
             if let Some(exact_val) = try_eval_exact_special_call(name, &args[0], env)? {
                 return Ok(exact_val);
@@ -880,7 +971,8 @@ fn eval_function(
             if arg.is_zero() {
                 match name {
                     "sin" | "tan" | "asin" | "atan" => return Ok(ExactValue::zero()),
-                    "cos" | "exp" => return Ok(ExactValue::one()),
+                    "cos" | "sec" | "exp" => return Ok(ExactValue::one()),
+                    "csc" | "cot" => return Err(MathError::DivisionByZero),
                     _ => {}
                 }
             }
@@ -893,6 +985,28 @@ fn eval_function(
                 "sin" => (if is_deg { x.to_radians() } else { x }).sin(),
                 "cos" => (if is_deg { x.to_radians() } else { x }).cos(),
                 "tan" => (if is_deg { x.to_radians() } else { x }).tan(),
+                "sec" => {
+                    let c = (if is_deg { x.to_radians() } else { x }).cos();
+                    if c.abs() < 1e-12 {
+                        return Err(MathError::DivisionByZero);
+                    }
+                    1.0 / c
+                }
+                "csc" => {
+                    let s = (if is_deg { x.to_radians() } else { x }).sin();
+                    if s.abs() < 1e-12 {
+                        return Err(MathError::DivisionByZero);
+                    }
+                    1.0 / s
+                }
+                "cot" => {
+                    let rad = if is_deg { x.to_radians() } else { x };
+                    let s = rad.sin();
+                    if s.abs() < 1e-12 {
+                        return Err(MathError::DivisionByZero);
+                    }
+                    rad.cos() / s
+                }
                 "asin" => {
                     let r = x.asin();
                     if is_deg { r.to_degrees() } else { r }
@@ -1008,7 +1122,7 @@ pub(crate) fn try_eval_exact_special_call(
     use dashu::rational::RBig;
 
     match name {
-        "sin" | "cos" | "tan" => {
+        "sin" | "cos" | "tan" | "sec" | "csc" | "cot" => {
             let pi_mult = match current_angle_unit() {
                 AngleUnit::Rad => extract_pi_multiple(arg_expr, env),
                 AngleUnit::Deg => match arg_expr.eval(env) {
@@ -1063,6 +1177,33 @@ pub(crate) fn try_eval_exact_special_call(
                         return Err(MathError::DivisionByZero);
                     }
                     Ok(Some(s.checked_div(&c)?))
+                }
+                "sec" => {
+                    let Some(c) = exact_sin(k + 6)? else {
+                        return Ok(None);
+                    };
+                    if c.is_zero() {
+                        return Err(MathError::DivisionByZero);
+                    }
+                    Ok(Some(ExactValue::one().checked_div(&c)?))
+                }
+                "csc" => {
+                    let Some(s) = exact_sin(k)? else {
+                        return Ok(None);
+                    };
+                    if s.is_zero() {
+                        return Err(MathError::DivisionByZero);
+                    }
+                    Ok(Some(ExactValue::one().checked_div(&s)?))
+                }
+                "cot" => {
+                    let (Some(s), Some(c)) = (exact_sin(k)?, exact_sin(k + 6)?) else {
+                        return Ok(None);
+                    };
+                    if s.is_zero() {
+                        return Err(MathError::DivisionByZero);
+                    }
+                    Ok(Some(c.checked_div(&s)?))
                 }
                 _ => Ok(None),
             }
@@ -1220,6 +1361,95 @@ fn exact_power_of_10(mut n: i64) -> Option<i64> {
         k += 1;
     }
     Some(k)
+}
+
+/// Decomposes an integer `n >= 2` into `(r, k)` with maximal `k >= 1` such that `r^k == n`.
+fn integer_base_and_exp(n: u128) -> (u128, u32) {
+    debug_assert!(n >= 2);
+    let max_k = 127 - n.leading_zeros();
+    for k in (2..=max_k).rev() {
+        // Binary search `r` in `[2, hi]` such that `r^k == n`.
+        let mut lo = 2u128;
+        let bits = (128 - n.leading_zeros()).div_ceil(k);
+        let mut hi = if bits >= 128 {
+            u128::MAX
+        } else {
+            (1u128 << bits).saturating_add(1)
+        };
+        while lo <= hi {
+            let mid = lo + (hi - lo) / 2;
+            match mid.checked_pow(k) {
+                Some(p) if p == n => return (mid, k),
+                Some(p) if p < n => lo = mid + 1,
+                _ => {
+                    if mid == 0 {
+                        break;
+                    }
+                    hi = mid - 1;
+                }
+            }
+        }
+    }
+    (n, 1)
+}
+
+/// Evaluates `log_a(b)` as an exact rational `p/q` whenever `a > 0, a != 1, b > 0`
+/// are exact rationals satisfying `a^(p/q) = b`.
+fn try_eval_exact_log_base(base: &ExactValue, arg: &ExactValue) -> Option<ExactValue> {
+    let (ExactValue::Rational(a_raw), ExactValue::Rational(b_raw)) = (base, arg) else {
+        return None;
+    };
+    if *a_raw <= RBig::ZERO || *a_raw == RBig::ONE || *b_raw <= RBig::ZERO {
+        return None;
+    }
+    if *b_raw == RBig::ONE {
+        return Some(ExactValue::zero());
+    }
+    let mut sign = 1i64;
+    let a = if *a_raw < RBig::ONE {
+        sign = -sign;
+        RBig::ONE / a_raw.clone()
+    } else {
+        a_raw.clone()
+    };
+    let b = if *b_raw < RBig::ONE {
+        sign = -sign;
+        RBig::ONE / b_raw.clone()
+    } else {
+        b_raw.clone()
+    };
+
+    // Now both `a > 1` and `b > 1` in lowest terms, so `a_n >= 2` and `b_n >= 2`.
+    let a_n = u128::try_from(a.numerator().unsigned_abs()).ok()?;
+    let a_d = u128::try_from(a.denominator().clone()).ok()?;
+    let b_n = u128::try_from(b.numerator().unsigned_abs()).ok()?;
+    let b_d = u128::try_from(b.denominator().clone()).ok()?;
+    if a_n < 2 || b_n < 2 {
+        return None;
+    }
+
+    let (ra_n, ka_n) = integer_base_and_exp(a_n);
+    let (rb_n, kb_n) = integer_base_and_exp(b_n);
+    if ra_n != rb_n {
+        return None;
+    }
+
+    match (a_d == 1, b_d == 1) {
+        (true, true) => {}
+        (false, false) => {
+            let (ra_d, ka_d) = integer_base_and_exp(a_d);
+            let (rb_d, kb_d) = integer_base_and_exp(b_d);
+            if ra_d != rb_d || u64::from(kb_n) * u64::from(ka_d) != u64::from(ka_n) * u64::from(kb_d)
+            {
+                return None;
+            }
+        }
+        _ => return None,
+    }
+
+    let num = RBig::from(sign * i64::from(kb_n));
+    let den = RBig::from(i64::from(ka_n));
+    Some(ExactValue::Rational(num / den))
 }
 
 /// Strips decorative LaTeX styling commands emitted by MathLive (e.g. `\textcolor{#ffffff}{...}`,
@@ -3381,6 +3611,19 @@ fn tokenize(input: &str) -> Result<Vec<Token>, MathError> {
             let start = pos;
             i += 1;
             while i < chars.len() && (chars[i].1.is_ascii_alphanumeric() || chars[i].1 == '_') {
+                // Keep plain-text `log_2(8)` / `log_{2}(x)` split into `log` + `_` + base,
+                // while preserving `log_base(...)` as a single identifier.
+                if chars[i].1 == '_' && &input[start..chars[i].0] == "log" {
+                    let rest = &input[chars[i].0..];
+                    let is_log_base = rest.starts_with("_base")
+                        && !rest
+                            .as_bytes()
+                            .get(5)
+                            .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
+                    if !is_log_base {
+                        break;
+                    }
+                }
                 i += 1;
             }
             let end = if i < chars.len() {
@@ -3669,6 +3912,10 @@ impl Parser {
             TokenKind::LatexSum => self.parse_latex_series(false),
             TokenKind::LatexProd => self.parse_latex_series(true),
             TokenKind::Ident(name) => {
+                // Arbitrary-base logarithm: `\log_{a}(b)`, `\log_a(b)`, `\log_a b`, `log_2(8)`, `log_{2}(x + 1)`.
+                if name == "log" && self.peek().is_some_and(|t| t.kind == TokenKind::Underscore) {
+                    return self.parse_log_base();
+                }
                 let canonical = canonical_function_name(&name, self.peek().is_some_and(|t| t.kind == TokenKind::LParen));
                 if let Some(fn_name) = canonical {
                     if self.peek().is_some_and(|t| t.kind == TokenKind::LParen) {
@@ -3708,6 +3955,82 @@ impl Parser {
                 message: format!("unexpected token `{other:?}`"),
             }),
         }
+    }
+
+    #[inline(never)]
+    fn parse_log_base(&mut self) -> Result<Expr, MathError> {
+        self.next(); // consume `_`
+        let base = match self.peek().map(|t| &t.kind) {
+            Some(TokenKind::LBrace) => {
+                self.next();
+                if self.peek().is_some_and(|t| t.kind == TokenKind::RBrace) {
+                    return Err(MathError::ParseError {
+                        position: self.current_pos(),
+                        message: "basis logaritma tidak boleh kosong".to_string(),
+                    });
+                }
+                let b = self.parse_bp(0)?;
+                self.expect(TokenKind::RBrace, "`}`")?;
+                b
+            }
+            Some(TokenKind::LParen) => {
+                self.next();
+                let b = self.parse_bp(0)?;
+                self.expect(TokenKind::RParen, "`)`")?;
+                b
+            }
+            Some(TokenKind::Number(_)) => {
+                if let Some(Token {
+                    kind: TokenKind::Number(lit),
+                    ..
+                }) = self.next()
+                {
+                    Expr::Literal(ExactValue::from_decimal_str(&lit)?)
+                } else {
+                    unreachable!()
+                }
+            }
+            Some(TokenKind::Ident(_)) => {
+                if let Some(Token {
+                    kind: TokenKind::Ident(var_name),
+                    ..
+                }) = self.next()
+                {
+                    Expr::Var(var_name)
+                } else {
+                    unreachable!()
+                }
+            }
+            _ => {
+                return Err(MathError::ParseError {
+                    position: self.current_pos(),
+                    message: "basis logaritma tidak valid (contoh: \\log_{2}(8))".to_string(),
+                });
+            }
+        };
+        let arg = if self.peek().is_some_and(|t| t.kind == TokenKind::LParen) {
+            self.next();
+            if self.peek().is_some_and(|t| t.kind == TokenKind::RParen) {
+                return Err(MathError::ParseError {
+                    position: self.current_pos(),
+                    message: "numerus logaritma tidak boleh kosong".to_string(),
+                });
+            }
+            let a = self.parse_bp(0)?;
+            self.expect(TokenKind::RParen, "`)`")?;
+            a
+        } else if self.peek().is_some_and(starts_function_arg) {
+            self.parse_primary_or_group()?
+        } else {
+            return Err(MathError::ParseError {
+                position: self.current_pos(),
+                message: "logaritma berbasis memerlukan numerus (contoh: \\log_{2}(8))".to_string(),
+            });
+        };
+        Ok(Expr::Call {
+            name: "log_base".to_string(),
+            args: vec![base, arg],
+        })
     }
 
     fn parse_latex_matrix(&mut self) -> Result<Expr, MathError> {
@@ -3922,12 +4245,16 @@ fn canonical_function_name(name: &str, followed_by_lparen: bool) -> Option<&'sta
         "sin" => Some("sin"),
         "cos" => Some("cos"),
         "tan" => Some("tan"),
+        "sec" => Some("sec"),
+        "csc" => Some("csc"),
+        "cot" => Some("cot"),
         "asin" => Some("asin"),
         "acos" => Some("acos"),
         "atan" => Some("atan"),
         "ln" => Some("ln"),
         "log" => Some("log"),
         "log10" => Some("log10"),
+        "log_base" => Some("log_base"),
         "exp" => Some("exp"),
         "floor" => Some("floor"),
         "ceil" => Some("ceil"),
@@ -4398,5 +4725,125 @@ mod tests {
             reparsed.eval(&BTreeMap::new()).unwrap(),
             ExactValue::from_int(25)
         );
+    }
+
+    #[test]
+    fn parses_roundtrips_and_evaluates_log_base_exact_and_domain_errors() {
+        // Parse variants (LaTeX & plain text, braced & unbraced, parenless & parenthesized)
+        for src in [
+            r"\log_{2}(8)",
+            r"\log_2(8)",
+            r"\log_2 8",
+            r"\log_{2} 8",
+            "log_2(8)",
+            "log_{2}(8)",
+            "log_base(2, 8)",
+        ] {
+            let ast = parse_expr(src).unwrap_or_else(|e| panic!("failed to parse `{src}`: {e}"));
+            assert_eq!(
+                ast.eval(&BTreeMap::new()).unwrap(),
+                ExactValue::from_int(3),
+                "unexpected value for `{src}`"
+            );
+            let latex = ast.to_latex();
+            assert_eq!(latex, r"\log_{2}\left(8\right)");
+            let reparsed = parse_expr(&latex).unwrap();
+            assert_eq!(reparsed, ast, "roundtrip mismatch for `{src}`");
+        }
+
+        // Exact rational logarithms
+        assert_eq!(eval_str(r"\log_4(8)").unwrap(), ExactValue::from_ratio(3, 2).unwrap());
+        assert_eq!(eval_str(r"\log_2(\frac{1}{8})").unwrap(), ExactValue::from_int(-3));
+        assert_eq!(eval_str("log_9(3)").unwrap(), ExactValue::from_ratio(1, 2).unwrap());
+        assert_eq!(eval_str("log_7(1)").unwrap(), ExactValue::zero());
+        assert_eq!(eval_str("log_5(5)").unwrap(), ExactValue::one());
+        assert_eq!(
+            eval_str(r"\log_{\frac{2}{3}}\left(\frac{9}{4}\right)").unwrap(),
+            ExactValue::from_int(-2)
+        );
+
+        // Symbolic arg + plain text + roundtrip
+        let sym = parse_expr("log_{2}(x + 1)").unwrap();
+        assert_eq!(sym.to_latex(), r"\log_{2}\left(x + 1\right)");
+        assert_eq!(parse_expr(&sym.to_latex()).unwrap(), sym);
+        assert_eq!(parse_expr(&sym.to_plain_string()).unwrap(), sym);
+
+        let parenless_sym = parse_expr(r"\log_2 x").unwrap();
+        assert_eq!(parenless_sym.to_latex(), r"\log_{2}\left(x\right)");
+        assert!((parenless_sym.eval_f64("x", 16.0, &BTreeMap::new()) - 4.0).abs() < 1e-12);
+        assert!(parenless_sym.eval_f64("x", -1.0, &BTreeMap::new()).is_nan());
+
+        // Irrational fallback via change of base
+        let irr = eval_str("log_2(3)").unwrap().to_f64();
+        assert!((irr - 3.0_f64.ln() / 2.0_f64.ln()).abs() < 1e-9);
+
+        // Existing log(x) and ln(x) stay intact
+        assert_eq!(eval_str("log(100)").unwrap(), ExactValue::from_int(2));
+        assert_eq!(eval_str("ln(e)").unwrap(), ExactValue::one());
+
+        // Domain errors (0 panic)
+        for bad in [
+            "log_1(8)",
+            "log_0(8)",
+            r"\log_{-2}(8)",
+            "log_2(0)",
+            "log_2(-4)",
+        ] {
+            assert!(eval_str(bad).is_err(), "expected domain error for `{bad}`");
+        }
+
+        // Malformed syntax (0 panic)
+        for malformed in [r"\log_", r"\log_{}(8)", r"\log_2()"] {
+            assert!(
+                parse_expr(malformed).is_err(),
+                "expected parse error for `{malformed}`"
+            );
+        }
+    }
+
+    #[test]
+    fn parses_roundtrips_and_evaluates_sec_csc_cot_exact_and_asymptotes() {
+        // Must NOT split `sec`/`csc`/`cot` into implicit product of letters
+        let s_ast = parse_expr("2sec(x) + csc(x) - cot(x)").unwrap();
+        assert_eq!(
+            s_ast.to_latex(),
+            r"2\sec\left(x\right) + \csc\left(x\right) - \cot\left(x\right)"
+        );
+        assert_eq!(parse_expr(&s_ast.to_latex()).unwrap(), s_ast);
+
+        // Exact special angles in Degree mode
+        with_angle_unit(AngleUnit::Deg, || {
+            assert_eq!(eval_str("sec(60)").unwrap(), ExactValue::from_int(2));
+            assert_eq!(eval_str(r"\csc(30)").unwrap(), ExactValue::from_int(2));
+            assert_eq!(eval_str(r"\cot(45)").unwrap(), ExactValue::one());
+            assert_eq!(eval_str("sec(0)").unwrap(), ExactValue::one());
+
+            let sec30 = eval_str("sec(30)").unwrap();
+            assert_eq!(sec30.to_latex(), r"\frac{2\sqrt{3}}{3}");
+            assert!(sec30.is_exact());
+
+            // Asymptotes return clean domain errors (never panic, never Infinity)
+            assert!(eval_str("sec(90)").is_err());
+            assert!(eval_str("csc(0)").is_err());
+            assert!(eval_str("cot(0)").is_err());
+            assert!(parse_expr("sec(x)").unwrap().eval_f64("x", 90.0, &BTreeMap::new()).is_nan());
+            assert!(parse_expr("csc(x)").unwrap().eval_f64("x", 0.0, &BTreeMap::new()).is_nan());
+            assert!(parse_expr("cot(x)").unwrap().eval_f64("x", 0.0, &BTreeMap::new()).is_nan());
+        });
+
+        // Exact special angles in Radian mode
+        with_angle_unit(AngleUnit::Rad, || {
+            assert_eq!(eval_str(r"\sec(\pi/3)").unwrap(), ExactValue::from_int(2));
+            assert_eq!(eval_str(r"\csc(\pi/6)").unwrap(), ExactValue::from_int(2));
+            assert_eq!(eval_str(r"\cot(\pi/4)").unwrap(), ExactValue::one());
+            assert!(eval_str(r"\sec(\pi/2)").is_err());
+            assert!(eval_str(r"\csc(0)").is_err());
+            assert!(eval_str(r"\cot(\pi)").is_err());
+        });
+
+        // Empty args fail cleanly
+        assert!(eval_str("sec()").is_err());
+        assert!(eval_str("csc()").is_err());
+        assert!(eval_str("cot()").is_err());
     }
 }

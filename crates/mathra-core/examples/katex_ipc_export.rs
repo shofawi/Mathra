@@ -4,8 +4,11 @@
 use std::collections::BTreeMap;
 
 use mathra_core::{
-    Difficulty, QuestionMode, QuestionSource, available_methods, evaluate_generated_answer,
-    generate_question, generate_steps_by_method, list_generator_topics,
+    AngleUnit, Difficulty, EquationOutcome, ExactValue, LinearStep, LinearStepKind,
+    MethodStepsOutput, QuestionMode, QuestionSource, available_methods, collect_domain_constraints,
+    eval_str, evaluate_generated_answer, expr_str_to_latex, filter_roots_by_domain,
+    generate_question, generate_steps_by_method, list_generator_topics, parse_expr,
+    with_angle_unit,
 };
 use serde::Serialize;
 
@@ -83,7 +86,16 @@ fn main() {
         "sqrt(72)",
         "2^2 * 2^3",
         "log(4) + log(25)",
+        "log_2(8)",
+        r"\log_{3}(27)",
         "sin(30)",
+        "sec(60)",
+        "csc(30)",
+        "cot(45)",
+        r"\frac{d}{dx}(\log_{2}(3*x + 1))",
+        r"\frac{d}{dx}(sec(2*x))",
+        r"\frac{d}{dx}(csc(x))",
+        r"\frac{d}{dx}(cot(x))",
         r"\sum_{i=1}^{5} i^2",
         "ncr(10, 3)",
         // Senior high (SMA)
@@ -126,6 +138,87 @@ fn main() {
             }
         }
     }
+
+    // Validate KaTeX strict rendering of v0.2.10 Tahap 2 primitives:
+    // arbitrary-base logarithms, sec/csc/cot, DomainConstraint, and EquationOutcome::Periodic.
+    let mut enabler_steps = Vec::new();
+    for expr in [r"\log_{2}(8)", r"\log_{4}(8)", r"\log_{2}(\frac{1}{8})"] {
+        let lhs_tex = expr_str_to_latex(expr);
+        let rhs_tex = eval_str(expr).expect("eval log_base").to_latex();
+        enabler_steps.push(LinearStep::new(
+            LinearStepKind::Conclude,
+            format!("Evaluasi eksak ${lhs_tex} = {rhs_tex}$"),
+            lhs_tex,
+            rhs_tex,
+        ));
+    }
+    with_angle_unit(AngleUnit::Deg, || {
+        for expr in ["sec(60)", "sec(30)", "csc(30)", "cot(45)"] {
+            let lhs_tex = expr_str_to_latex(expr);
+            let rhs_tex = eval_str(expr).expect("eval trig").to_latex();
+            enabler_steps.push(LinearStep::new(
+                LinearStepKind::Conclude,
+                format!("Evaluasi eksak sudut istimewa ${lhs_tex} = {rhs_tex}$"),
+                lhs_tex,
+                rhs_tex,
+            ));
+        }
+    });
+    let log_dom_ast = parse_expr(r"\log_{2}(x - 1)").expect("parse log domain");
+    let log_dom_cs = collect_domain_constraints(&log_dom_ast, "x");
+    let log_dom_res = filter_roots_by_domain(
+        &[ExactValue::from_int(0), ExactValue::from_int(3)],
+        &log_dom_cs,
+        "x",
+        &env,
+    );
+    for rej in &log_dom_res.rejected {
+        enabler_steps.push(LinearStep::new(
+            LinearStepKind::Conclude,
+            rej.reason.clone(),
+            rej.condition_latex.clone(),
+            rej.condition_latex.clone(),
+        ));
+    }
+    let periodic_deg = EquationOutcome::Periodic {
+        variable: "x".into(),
+        principal_roots: vec![ExactValue::from_int(30), ExactValue::from_int(150)],
+        principal_latex: Vec::new(),
+        period_latex: r"360^\circ".into(),
+        angle_unit: AngleUnit::Deg,
+        steps: Vec::new(),
+    };
+    let periodic_rad = EquationOutcome::Periodic {
+        variable: "x".into(),
+        principal_roots: Vec::new(),
+        principal_latex: vec![r"\frac{\pi}{6}".into(), r"\frac{5\pi}{6}".into()],
+        period_latex: r"2\pi".into(),
+        angle_unit: AngleUnit::Rad,
+        steps: Vec::new(),
+    };
+    enabler_steps.push(LinearStep::new(
+        LinearStepKind::Conclude,
+        "Bentuk himpunan solusi periodik derajat",
+        periodic_deg.to_latex(),
+        periodic_deg.to_latex(),
+    ));
+    enabler_steps.push(LinearStep::new(
+        LinearStepKind::Conclude,
+        "Bentuk himpunan solusi periodik radian",
+        periodic_rad.to_latex(),
+        periodic_rad.to_latex(),
+    ));
+    solver_samples.push(SolverSample {
+        expr: "v0.2.10-enablers".into(),
+        method_id: "enabler_katex_check".into(),
+        method_title: "v0.2.10 AST, DomainConstraint, Periodic".into(),
+        output: serde_json::to_value(MethodStepsOutput::StepsList {
+            method_title: "v0.2.10 Enablers".into(),
+            summary_latex: periodic_deg.to_latex(),
+            steps: enabler_steps,
+        })
+        .expect("serialize enabler check"),
+    });
 
     let topics = list_generator_topics();
     let mut practice_questions = Vec::new();

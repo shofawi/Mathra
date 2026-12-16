@@ -206,10 +206,23 @@ pub fn is_radix_expr_str(input: &str) -> bool {
         if t.starts_with("0b") || t.starts_with("0o") || t.starts_with("0x") {
             return true;
         }
-        // Subscript base notation: 101010_2, 2A_16, 52_{8}
-        if let Some((digits, base_part)) = t.split_once('_') {
+        // Subscript base notation: 101010_2, 2A_16, 52_{8} (must contain valid digits for the base,
+        // never matching arbitrary-base logarithms like `log_2(8)` or `\log_{16}(x)`).
+        if let Some((digits, base_part)) = t.rsplit_once('_') {
             let b = base_part.trim_matches(|c| c == '{' || c == '}');
-            if !digits.is_empty() && matches!(b, "2" | "8" | "10" | "16") {
+            let body = digits.replace('_', "");
+            let valid_digits = !body.is_empty()
+                && match b {
+                    "2" => body.chars().all(|c| matches!(c, '0' | '1')),
+                    "8" => body.chars().all(|c| matches!(c, '0'..='7')),
+                    "10" => body.chars().all(|c| c.is_ascii_digit()),
+                    "16" => {
+                        body.chars().all(|c| c.is_ascii_hexdigit())
+                            && (body.len() >= 2 || body.chars().all(|c| c.is_ascii_digit()))
+                    }
+                    _ => false,
+                };
+            if valid_digits {
                 return true;
             }
         }
@@ -1081,6 +1094,11 @@ mod tests {
         assert!(!is_radix_expr_str(r"\begin{pmatrix}1 & 2 \\ 3 & 4\end{pmatrix}"));
         assert!(!is_radix_expr_str("360"));
         assert!(!is_radix_expr_str("x^2 - 5x + 6"));
+        assert!(!is_radix_expr_str("log_2(8)"));
+        assert!(!is_radix_expr_str(r"\log_{16}(256)"));
+        assert!(is_radix_expr_str("101010_2"));
+        assert!(is_radix_expr_str("2A_16"));
+        assert!(is_radix_expr_str("52_{8}"));
     }
 
     #[test]

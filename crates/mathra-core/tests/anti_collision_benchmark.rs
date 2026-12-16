@@ -802,6 +802,31 @@ fn test_full_prefix_and_boundary_anti_collision_matrix() {
         );
     }
 
+    // 6) Arbitrary-base logarithms & reciprocal trig (`log_a(b)`, `sec`/`csc`/`cot`) must route cleanly
+    //    to `Expression` without colliding with any specialized prefix detector or breaking implicit mul.
+    for expr in [
+        "log_2(8)",
+        r"\log_{3}(27)",
+        "sec(60)",
+        "csc(30)",
+        "cot(45)",
+        "log_2(x) + sec(x)",
+    ] {
+        assert_eq!(
+            detect_extended_routes(expr),
+            vec![ExtendedRoute::Expression],
+            "unexpected route collision for `{expr}`"
+        );
+        let ast = mathra_core::parse_expr(expr)
+            .unwrap_or_else(|e| panic!("failed to parse `{expr}`: {e}"));
+        let latex = ast.to_latex();
+        assert_eq!(
+            mathra_core::parse_expr(&latex).unwrap(),
+            ast,
+            "roundtrip failed for `{expr}` -> `{latex}`"
+        );
+    }
+
     assert!(
         failures.is_empty(),
         "Extended prefix anti-collision failures ({}):\n{}",

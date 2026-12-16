@@ -247,6 +247,42 @@ fn diff_raw(expr: &Expr, var: &str) -> Result<Expr, MathError> {
                         right: Box::new(Expr::Literal(ExactValue::from_int(2))),
                     }),
                 },
+                "sec" => Expr::Binary {
+                    op: BinaryOp::Mul,
+                    left: Box::new(Expr::Call {
+                        name: "sec".into(),
+                        args: vec![u.clone()],
+                    }),
+                    right: Box::new(Expr::Call {
+                        name: "tan".into(),
+                        args: vec![u.clone()],
+                    }),
+                },
+                "csc" => Expr::Unary {
+                    op: UnaryOp::Neg,
+                    expr: Box::new(Expr::Binary {
+                        op: BinaryOp::Mul,
+                        left: Box::new(Expr::Call {
+                            name: "csc".into(),
+                            args: vec![u.clone()],
+                        }),
+                        right: Box::new(Expr::Call {
+                            name: "cot".into(),
+                            args: vec![u.clone()],
+                        }),
+                    }),
+                },
+                "cot" => Expr::Unary {
+                    op: UnaryOp::Neg,
+                    expr: Box::new(Expr::Binary {
+                        op: BinaryOp::Pow,
+                        left: Box::new(Expr::Call {
+                            name: "csc".into(),
+                            args: vec![u.clone()],
+                        }),
+                        right: Box::new(Expr::Literal(ExactValue::from_int(2))),
+                    }),
+                },
                 "exp" => Expr::Call {
                     name: "exp".into(),
                     args: vec![u.clone()],
@@ -347,6 +383,44 @@ fn diff_raw(expr: &Expr, var: &str) -> Result<Expr, MathError> {
                 left: Box::new(outer_prime),
                 right: Box::new(du),
             })
+        }
+        Expr::Call { name, args } if name == "log_base" && args.len() == 2 => {
+            let base = &args[0];
+            let u = &args[1];
+            if !base.referenced_vars().contains(var) {
+                let du = diff_raw(u, var)?;
+                let outer_prime = Expr::Binary {
+                    op: BinaryOp::Div,
+                    left: Box::new(Expr::Literal(ExactValue::one())),
+                    right: Box::new(Expr::Binary {
+                        op: BinaryOp::Mul,
+                        left: Box::new(u.clone()),
+                        right: Box::new(Expr::Call {
+                            name: "ln".into(),
+                            args: vec![base.clone()],
+                        }),
+                    }),
+                };
+                Ok(Expr::Binary {
+                    op: BinaryOp::Mul,
+                    left: Box::new(outer_prime),
+                    right: Box::new(du),
+                })
+            } else {
+                // Variable base `log_{a(x)}(u(x)) = ln(u) / ln(a)`
+                let rewritten = Expr::Binary {
+                    op: BinaryOp::Div,
+                    left: Box::new(Expr::Call {
+                        name: "ln".into(),
+                        args: vec![u.clone()],
+                    }),
+                    right: Box::new(Expr::Call {
+                        name: "ln".into(),
+                        args: vec![base.clone()],
+                    }),
+                };
+                diff_raw(&rewritten, var)
+            }
         }
         _ => Err(MathError::InvalidStepInput(
             "Bentuk ekspresi ini belum mendukung turunan simbolik".to_string(),
@@ -637,6 +711,37 @@ fn build_derivative_sub_steps(ast: &Expr, var: &str, deriv: &Expr) -> Vec<Linear
                     LinearStepKind::CombineLikeTerms,
                     format!("Turunkan fungsi luar $\\operatorname{{{name}}}(u)$ lalu kalikan dengan $u'$"),
                     format!(r"\left(\operatorname{{{name}}}(u)\right)' \cdot u'"),
+                    deriv.to_latex(),
+                ),
+            ]
+        }
+        Expr::Call { name, args }
+            if name == "log_base"
+                && args.len() == 2
+                && !args[0].referenced_vars().contains(var)
+                && args[1].referenced_vars().contains(var)
+                && !matches!(&args[1], Expr::Var(v) if v == var) =>
+        {
+            let base = &args[0];
+            let inner = &args[1];
+            let Ok(du) = differentiate_expr(inner, var) else {
+                return Vec::new();
+            };
+            let u_s = format!(r"u = {}, \quad u' = {}", inner.to_latex(), du.to_latex());
+            let base_tex = base.to_latex();
+            vec![
+                LinearStep::new(
+                    LinearStepKind::Initial,
+                    "Tandai numerus logaritma sebagai $u$ lalu cari turunannya $u'$",
+                    u_s.clone(),
+                    u_s,
+                ),
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!(
+                        r"Gunakan aturan turunan logaritma berbasis $\left(\log_{{{base_tex}}}(u)\right)' = \frac{{u'}}{{u \ln\left({base_tex}\right)}}$"
+                    ),
+                    format!(r"\frac{{u'}}{{u \ln\left({base_tex}\right)}}"),
                     deriv.to_latex(),
                 ),
             ]
