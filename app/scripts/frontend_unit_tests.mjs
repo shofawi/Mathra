@@ -51,6 +51,7 @@ const clipboardMod = await bundleModule("src/io/clipboardAndExport.ts", "clipboa
 const keypadTplMod = await bundleModule("src/ui/keypadTemplates.ts", "keypadTemplates.mjs");
 const appTplMod = await bundleModule("src/ui/appTemplate.ts", "appTemplate.mjs");
 const implicitPlotMod = await bundleModule("src/graph/implicitPlot.ts", "implicitPlot.mjs");
+const bridgeMod = await bundleModule("src/bridge.ts", "bridge.mjs");
 
 function assertCleanSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.includes("<svg") && svg.includes("</svg>"), `${label}: missing <svg>...</svg>`);
@@ -3735,6 +3736,58 @@ test("v0.3.0 tahap4: one-sided limit normalization, partial fractions/limit temp
     800,
   );
   assert.equal(mixed16.nodes.length, 16);
+});
+
+test("v0.3.0 hotfix: graph IPC bridge functions fall back safely in non-Tauri & minimal-shim modes", async () => {
+  const prevWin = globalThis.window;
+
+  try {
+    // 1. Non-Tauri pure browser mode (no __TAURI_INTERNALS__)
+    globalThis.window = {};
+    const gridNoTauri = await bridgeMod.computeGridAndRoots(["x^2 + y^2 = 16"], -6, 6, -4, 4);
+    assert.ok(gridNoTauri.x_grid && Array.isArray(gridNoTauri.x_grid.major_ticks) && gridNoTauri.x_grid.minor_step > 0);
+    assert.ok(gridNoTauri.y_grid && Array.isArray(gridNoTauri.y_grid.major_ticks) && gridNoTauri.y_grid.minor_step > 0);
+    assert.deepEqual(gridNoTauri.roots, []);
+
+    const batchNoTauri = await bridgeMod.sampleCurvesBinary(["x^2"], -6, 6, -4, 4, 800, 600);
+    assert.deepEqual(batchNoTauri.ranges, []);
+    assert.equal(batchNoTauri.points.length, 0);
+
+    const hudNoTauri = await bridgeMod.analyzePointsAndVectors(0, 0, 3, 4);
+    assert.ok(Math.abs(hudNoTauri.distance_f64 - 5) < 1e-9);
+    assert.equal(hudNoTauri.resultant_x, 3);
+    assert.equal(hudNoTauri.resultant_y, 4);
+
+    // 2. Minimal Tauri shim mode (like Chromium CDP CI where unmocked invoke returns `{}`)
+    globalThis.window = {
+      __TAURI_INTERNALS__: {
+        invoke: async () => ({}),
+      },
+    };
+    const gridShim = await bridgeMod.computeGridAndRoots(["x^2 + y^2 = 16"], -6, 6, -4, 4);
+    assert.ok(gridShim.x_grid && Array.isArray(gridShim.x_grid.major_ticks) && gridShim.x_grid.minor_step > 0);
+    assert.ok(gridShim.y_grid && Array.isArray(gridShim.y_grid.major_ticks) && gridShim.y_grid.minor_step > 0);
+
+    const batchShim = await bridgeMod.sampleCurvesBinary(["x^2"], -6, 6, -4, 4, 800, 600);
+    assert.deepEqual(batchShim.ranges, []);
+    assert.equal(batchShim.points.length, 0);
+
+    const implicitShim = await bridgeMod.sampleImplicitGraphs(["x^2 + y^2 = 16", "x^2 + y^2 <= 9"], -6, 6, -4, 4, 800, 600, 48);
+    assert.equal(implicitShim.length, 2);
+    assert.equal(implicitShim[0].kind, "implicit");
+    assert.equal(implicitShim[1].kind, "inequality_2d");
+
+    const paramsShim = await bridgeMod.listCurveParameters(["a*x^2 + y^2 = 16"]);
+    assert.deepEqual(paramsShim, ["a"]);
+
+    const hudShim = await bridgeMod.analyzePointsAndVectors(1, 2, 4, 6);
+    assert.ok(Math.abs(hudShim.distance_f64 - 5) < 1e-9);
+    assert.equal(hudShim.resultant_x, 5);
+    assert.equal(hudShim.resultant_y, 8);
+  } finally {
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+  }
 });
 
 test.after(() => {

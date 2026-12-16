@@ -760,22 +760,26 @@ export class MathraCanvas3Layer {
     const hasImplicit = exprs.some((e) => classifyGraphExpression(e) !== "explicit");
     const implicitRes = this.implicitInteractive ? 56 : 112;
 
-    const [gridRes, batchRes, implicitSamples] = await Promise.all([
-      computeGridAndRoots(exprs, xMin, xMax, yMin, yMax, this.params).catch(() => null),
-      sampleCurvesBinary(exprs, xMin, xMax, yMin, yMax, this.width, this.height, this.params).catch(() => null),
-      hasImplicit
-        ? sampleImplicitGraphs(exprs, xMin, xMax, yMin, yMax, this.width, this.height, implicitRes, this.params).catch(() => [])
-        : Promise.resolve([]),
-    ]);
-    if (token !== this.fetchToken) return;
-    if (gridRes) this.latestGrid = gridRes;
-    if (batchRes) this.latestBatch = batchRes;
-    this.latestImplicitSamples = hasImplicit ? implicitSamples : [];
-    this.latestVisibleCurves = visibleCurves;
-    this.callbacks.onImplicitSamples?.(visibleCurves, this.latestImplicitSamples);
-    this.drawLayer1Grid();
-    this.drawLayer2Curves(visibleCurves);
-    this.drawLayer3Active();
+    try {
+      const [gridRes, batchRes, implicitSamples] = await Promise.all([
+        computeGridAndRoots(exprs, xMin, xMax, yMin, yMax, this.params).catch(() => null),
+        sampleCurvesBinary(exprs, xMin, xMax, yMin, yMax, this.width, this.height, this.params).catch(() => null),
+        hasImplicit
+          ? sampleImplicitGraphs(exprs, xMin, xMax, yMin, yMax, this.width, this.height, implicitRes, this.params).catch(() => [])
+          : Promise.resolve([]),
+      ]);
+      if (token !== this.fetchToken) return;
+      if (gridRes && gridRes.x_grid && gridRes.y_grid) this.latestGrid = gridRes;
+      if (batchRes) this.latestBatch = batchRes;
+      this.latestImplicitSamples = hasImplicit ? implicitSamples : [];
+      this.latestVisibleCurves = visibleCurves;
+      this.callbacks.onImplicitSamples?.(visibleCurves, this.latestImplicitSamples);
+      this.drawLayer1Grid();
+      this.drawLayer2Curves(visibleCurves);
+      this.drawLayer3Active();
+    } catch {
+      // Prevent unhandled promise rejections on transient viewport/canvas sync errors.
+    }
   }
 
   private updateTraceAtScreen(sx: number, sy: number, broadSearch: boolean): void {
@@ -849,6 +853,7 @@ export class MathraCanvas3Layer {
     const [a, b] = this.points;
     try {
       const hud = await analyzePointsAndVectors(a.x, a.y, b.x, b.y);
+      if (!hud || !Number.isFinite(hud.distance_f64) || !Number.isFinite(hud.resultant_x)) return;
       this.latestHud = hud;
       this.callbacks.onGeometryHud?.(hud, a, b);
       this.scheduleActiveRedraw();

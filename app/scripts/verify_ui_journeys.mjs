@@ -1167,9 +1167,23 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         if (msg.error) reject(new Error(msg.error.message));
         else resolve(msg.result);
       } else if (msg.method === "Runtime.exceptionThrown") {
-        pageErrors.push(msg.params?.exceptionDetails?.text || "Runtime exception");
+        const det = msg.params?.exceptionDetails || {};
+        const ex = det.exception || {};
+        const desc =
+          ex.description ||
+          (ex.value !== undefined ? String(ex.value) : "") ||
+          det.text ||
+          "Runtime exception";
+        const loc = det.url
+          ? ` (${det.url}:${(det.lineNumber ?? 0) + 1}:${(det.columnNumber ?? 0) + 1})`
+          : "";
+        const prefix = det.text && !desc.includes(det.text) ? `${det.text}: ` : "";
+        pageErrors.push(`${prefix}${desc}${loc}`);
       } else if (msg.method === "Runtime.consoleAPICalled" && msg.params?.type === "error") {
-        pageErrors.push((msg.params.args || []).map((a) => a.value ?? a.description ?? "").join(" "));
+        const rendered = (msg.params.args || [])
+          .map((a) => a.description ?? (a.value !== undefined ? String(a.value) : a.type ?? ""))
+          .join(" ");
+        pageErrors.push(`console.error: ${rendered}`);
       }
     });
 

@@ -1260,6 +1260,84 @@ export async function importMathraJson(json: string): Promise<BoardSnapshot> {
   return invoke<BoardSnapshot>("import_mathra_json", { json });
 }
 
+function buildFallbackGridTicks(min: number, max: number): GridTicks {
+  const span = Math.abs(max - min);
+  if (!Number.isFinite(span) || span <= 1e-12) {
+    return { major_step: 1, minor_step: 0.2, major_ticks: [0] };
+  }
+  const raw = span / 8;
+  const pow10 = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / pow10;
+  const mult = norm <= 1.5 ? 1 : norm <= 3.5 ? 2 : norm <= 7.5 ? 5 : 10;
+  const major_step = mult * pow10;
+  const minor_step = major_step / (mult === 2 ? 4 : 5);
+  const lo = Math.min(min, max);
+  const hi = Math.max(min, max);
+  const start = Math.ceil(lo / major_step) * major_step;
+  const major_ticks: number[] = [];
+  for (let v = start; v <= hi + major_step * 1e-6 && major_ticks.length < 64; v += major_step) {
+    major_ticks.push(Math.abs(v) < major_step * 1e-9 ? 0 : Number(v.toPrecision(10)));
+  }
+  return { major_step, minor_step, major_ticks };
+}
+
+function buildFallbackGeometryHud(ax: number, ay: number, bx: number, by: number): GeometryHudDto {
+  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : Number(n.toFixed(3)).toString());
+  const dx = bx - ax;
+  const dy = by - ay;
+  const dist = Math.hypot(dx, dy);
+  const angle_deg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const rx = ax + bx;
+  const ry = ay + by;
+  const vx = ax - bx;
+  const vy = ay - by;
+  const dot = ax * bx + ay * by;
+  const cross = ax * by - ay * bx;
+  const magA = Math.hypot(ax, ay);
+  const magB = Math.hypot(bx, by);
+  const vecAngle =
+    magA > 1e-9 && magB > 1e-9
+      ? (Math.acos(Math.max(-1, Math.min(1, dot / (magA * magB)))) * 180) / Math.PI
+      : null;
+  const slope_latex = Math.abs(dx) < 1e-9 ? "\\infty" : fmt(dy / dx);
+  const line_plain =
+    Math.abs(dx) < 1e-9
+      ? `x = ${fmt(ax)}`
+      : `y = ${fmt(dy / dx)}x + ${fmt(ay - (dy / dx) * ax)}`;
+  const denomB = bx * bx + by * by;
+  const projScale = denomB > 1e-9 ? dot / denomB : null;
+  const proj_x = projScale !== null ? projScale * bx : null;
+  const proj_y = projScale !== null ? projScale * by : null;
+  return {
+    dx_latex: fmt(dx),
+    dy_latex: fmt(dy),
+    distance_latex: fmt(dist),
+    distance_f64: dist,
+    slope_latex,
+    midpoint_latex: `\\left(${fmt((ax + bx) * 0.5)},\\; ${fmt((ay + by) * 0.5)}\\right)`,
+    line_latex: line_plain,
+    line_plain,
+    angle_deg,
+    mag_a_latex: fmt(magA),
+    mag_b_latex: fmt(magB),
+    mag_r_latex: fmt(Math.hypot(rx, ry)),
+    resultant_x: rx,
+    resultant_y: ry,
+    resultant_latex: `\\left(${fmt(rx)},\\; ${fmt(ry)}\\right)`,
+    diff_x: vx,
+    diff_y: vy,
+    diff_latex: `\\left(${fmt(vx)},\\; ${fmt(vy)}\\right)`,
+    mag_diff_latex: fmt(Math.hypot(vx, vy)),
+    dot_latex: fmt(dot),
+    cross_z_latex: fmt(cross),
+    vec_angle_deg: vecAngle,
+    proj_x,
+    proj_y,
+    proj_latex:
+      proj_x !== null && proj_y !== null ? `\\left(${fmt(proj_x)},\\; ${fmt(proj_y)}\\right)` : null,
+  };
+}
+
 /**
  * Receives ALL visible curve points in ONE raw binary ArrayBuffer (zero JSON serialization).
  * Header layout (little-endian): [u32 curveCount, (u32 start, u32 end) * curveCount]
@@ -1275,29 +1353,41 @@ export async function sampleCurvesBinary(
   heightPx: number,
   params?: Record<string, number>,
 ): Promise<BatchedCurvesBinary> {
-  const raw = await invoke<ArrayBuffer>("sample_curves_binary", {
-    expressions,
-    xMin,
-    xMax,
-    yMin,
-    yMax,
-    widthPx,
-    heightPx,
-    params: params && Object.keys(params).length > 0 ? params : null,
-  });
-
-  const view = new DataView(raw);
-  const curveCount = view.getUint32(0, true);
-  const ranges: [number, number][] = [];
-  let offset = 4;
-  for (let i = 0; i < curveCount; i++) {
-    const start = view.getUint32(offset, true);
-    const end = view.getUint32(offset + 4, true);
-    ranges.push([start, end]);
-    offset += 8;
+  if (!isTauriRuntime()) {
+    return { ranges: [], points: new Float32Array(0) };
   }
-  const points = new Float32Array(raw, offset);
-  return { ranges, points };
+  try {
+    const raw = await invoke<ArrayBuffer>("sample_curves_binary", {
+      expressions,
+      xMin,
+      xMax,
+      yMin,
+      yMax,
+      widthPx,
+      heightPx,
+      params: params && Object.keys(params).length > 0 ? params : null,
+    });
+    if (!(raw instanceof ArrayBuffer) || raw.byteLength < 4) {
+      return { ranges: [], points: new Float32Array(0) };
+    }
+    const view = new DataView(raw);
+    const curveCount = view.getUint32(0, true);
+    if (raw.byteLength < 4 + curveCount * 8) {
+      return { ranges: [], points: new Float32Array(0) };
+    }
+    const ranges: [number, number][] = [];
+    let offset = 4;
+    for (let i = 0; i < curveCount; i++) {
+      const start = view.getUint32(offset, true);
+      const end = view.getUint32(offset + 4, true);
+      ranges.push([start, end]);
+      offset += 8;
+    }
+    const points = new Float32Array(raw, offset);
+    return { ranges, points };
+  } catch {
+    return { ranges: [], points: new Float32Array(0) };
+  }
 }
 
 export async function computeGridAndRoots(
@@ -1308,14 +1398,38 @@ export async function computeGridAndRoots(
   yMax: number,
   params?: Record<string, number>,
 ): Promise<GridAndRootsDto> {
-  return invoke<GridAndRootsDto>("compute_grid_and_roots", {
-    expressions,
-    xMin,
-    xMax,
-    yMin,
-    yMax,
-    params: params && Object.keys(params).length > 0 ? params : null,
-  });
+  if (isTauriRuntime()) {
+    try {
+      const res = await invoke<GridAndRootsDto>("compute_grid_and_roots", {
+        expressions,
+        xMin,
+        xMax,
+        yMin,
+        yMax,
+        params: params && Object.keys(params).length > 0 ? params : null,
+      });
+      if (
+        res &&
+        res.x_grid &&
+        Array.isArray(res.x_grid.major_ticks) &&
+        res.y_grid &&
+        Array.isArray(res.y_grid.major_ticks) &&
+        Array.isArray(res.roots) &&
+        Array.isArray(res.intersections)
+      ) {
+        return res;
+      }
+    } catch {
+      // Fallback to local 1-2-5 Cartesian grid when running under a minimal preview shim.
+    }
+  }
+  return {
+    x_grid: buildFallbackGridTicks(xMin, xMax),
+    y_grid: buildFallbackGridTicks(yMin, yMax),
+    roots: [],
+    intersections: [],
+    y_intercepts: [],
+  };
 }
 
 export async function sampleImplicitGraphs(
@@ -1381,7 +1495,24 @@ export async function analyzePointsAndVectors(
   bx: number,
   by: number,
 ): Promise<GeometryHudDto> {
-  return invoke<GeometryHudDto>("analyze_points_and_vectors", { ax, ay, bx, by });
+  if (isTauriRuntime()) {
+    try {
+      const res = await invoke<GeometryHudDto>("analyze_points_and_vectors", { ax, ay, bx, by });
+      if (
+        res &&
+        typeof res.distance_f64 === "number" &&
+        Number.isFinite(res.distance_f64) &&
+        typeof res.angle_deg === "number" &&
+        typeof res.resultant_x === "number" &&
+        typeof res.resultant_y === "number"
+      ) {
+        return res;
+      }
+    } catch {
+      // Fallback to local 2D vector calculation in web preview / minimal shim mode.
+    }
+  }
+  return buildFallbackGeometryHud(ax, ay, bx, by);
 }
 
 export async function computePorogapit(
