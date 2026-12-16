@@ -26,3 +26,6 @@ strip = true
 
 [profile.release.package.mathra-core]
 opt-level = 3
+
+[profile.dev.package."*"]
+debug = false
