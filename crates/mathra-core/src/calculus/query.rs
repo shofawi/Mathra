@@ -3,7 +3,7 @@ use crate::expr::{
 };
 
 use super::CalculusQuery;
-use super::limit::parse_infinity_target;
+use super::limit::format_limit_target_latex;
 use super::partial::parse_partial_or_gradient_query;
 
 /// Returns `true` if `input` is a calculus notation (`\frac{d}{dx}`, `\int`, `\lim`, `diff(...)`, etc.).
@@ -91,8 +91,11 @@ pub fn parse_calculus_query(input: &str) -> Option<CalculusQuery> {
         }
     }
 
-    // 3. `\lim_{x \to a} body` or `lim(body, x, a)`
-    if let Some(rest) = s.strip_prefix(r"\lim") {
+    // 3. `\lim_{x \to a} body`, `lim_{x -> a} body`, `lim(body, x, a)`, or `limit(body, x, a)`
+    if let Some(rest) = s
+        .strip_prefix(r"\lim")
+        .or_else(|| s.strip_prefix("lim").filter(|r| r.trim_start().starts_with('_')))
+    {
         let rest = rest.trim();
         if let Some(after_us) = rest.strip_prefix('_')
             && let Some((sub_inner, after_sub)) = extract_braced(after_us)
@@ -100,7 +103,8 @@ pub fn parse_calculus_query(input: &str) -> Option<CalculusQuery> {
             let arrow_split = sub_inner
                 .split_once(r"\to")
                 .or_else(|| sub_inner.split_once(r"\rightarrow"))
-                .or_else(|| sub_inner.split_once("->"));
+                .or_else(|| sub_inner.split_once("->"))
+                .or_else(|| sub_inner.split_once('→'));
             if let Some((var_s, target_s)) = arrow_split {
                 let var = var_s.trim().to_string();
                 let target = target_s.trim().to_string();
@@ -111,7 +115,7 @@ pub fn parse_calculus_query(input: &str) -> Option<CalculusQuery> {
             }
         }
     }
-    if let Some(inner) = strip_call(s, "lim") {
+    if let Some(inner) = strip_call(s, "limit").or_else(|| strip_call(s, "lim")) {
         let parts = split_top_level_commas(inner);
         if parts.len() == 3 {
             return Some(CalculusQuery::Limit {
@@ -322,15 +326,7 @@ pub fn calculus_str_to_latex(input: &str) -> Option<String> {
             format!(r"\int_{{{lo}}}^{{{hi}}} {b}\, d{var}")
         }
         CalculusQuery::Limit { var, target, body } => {
-            let t = parse_infinity_target(&target)
-                .map(|sign| {
-                    if sign > 0 {
-                        r"\infty".to_string()
-                    } else {
-                        r"-\infty".to_string()
-                    }
-                })
-                .unwrap_or_else(|| parse_expr(&target).map_or(target, |e| e.to_latex()));
+            let t = format_limit_target_latex(&target);
             let b = parse_expr(&body).map_or(body, |e| e.to_latex());
             format!(r"\lim_{{{var} \to {t}}} {b}")
         }

@@ -129,6 +129,15 @@ fn deterministic_parser_and_router_fuzz_zero_panics() {
         "x^2 + y^2 = -5".into(),
         "0*x^2 + 0*y^2 = 5".into(),
         "x*y + x^2 = 1".into(),
+        // One-sided limits & rational integrals edge cases (0 panics)
+        r"\lim_{x \to +} 1/x".into(),
+        r"\lim_{x \to -} 1/x".into(),
+        "limit(1/x, x, +)".into(),
+        "limit(1/x, x, -)".into(),
+        r"\int \frac{1}{0} dx".into(),
+        "lim_{x -> 0-} sqrt(x)".into(),
+        "lim_{x -> 0-} ln(x)".into(),
+        r"\lim_{x \to 2^{+}} \frac{1}{x - 2}".into(),
         // Deeply nested fractions & parens (above MAX_PARSE_DEPTH = 128)
         format!("{}{}{}", r"\frac{1}{".repeat(160), "x", "}".repeat(160)),
         format!("{}x{}", "(".repeat(200), ")".repeat(200)),

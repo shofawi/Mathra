@@ -261,12 +261,12 @@ fn eval_calculus_str_rad(
             })
         }
         CalculusQuery::Limit { var, target, body } => {
-            let (val, is_exact, _) = eval_limit_with_steps(&body, &var, &target, env)?;
+            let (outcome, _) = eval_limit_with_steps(&body, &var, &target, env)?;
             Ok(CalculusResult {
-                is_exact,
-                display: val.to_string(),
-                latex: val.to_latex(),
-                plain_expr: val.to_string(),
+                is_exact: outcome.is_exact(),
+                display: outcome.to_display(),
+                latex: outcome.to_latex(),
+                plain_expr: outcome.to_plain_expr(),
             })
         }
         CalculusQuery::PartialDerivative { var, body } => eval_partial_derivative(&var, &body),
@@ -731,6 +731,55 @@ pub fn generate_indefinite_integral_steps(
                 steps,
             });
         }
+        AntiderivPlan::PartialFractions {
+            improper_quotient,
+            improper_remainder,
+            den_expr,
+            factored_den_latex,
+            template_latex,
+            decomposed_latex,
+            coeff_sub_steps,
+        } => {
+            if let (Some(q_expr), Some(r_expr)) = (&improper_quotient, &improper_remainder) {
+                let den_tex = den_expr.to_latex();
+                let split_tex = format!(
+                    r"{} + \frac{{{}}}{{{den_tex}}}",
+                    q_expr.to_latex(),
+                    r_expr.to_latex()
+                );
+                steps.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Derajat pembilang tidak lebih kecil dari penyebut, jadi bagi polinomial dulu untuk memisahkan bagian utuh dan sisanya",
+                    body_tex.clone(),
+                    split_tex,
+                ));
+            }
+            let den_tex = den_expr.to_latex();
+            if den_tex != factored_den_latex {
+                steps.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Faktorkan penyebut menjadi faktor linear agar pecahan bisa dipecah",
+                    den_tex,
+                    factored_den_latex.clone(),
+                ));
+            }
+            steps.push(
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Uraikan ke bentuk pecahan parsial ${template_latex}$ lalu cari koefisien eksaknya"),
+                    body_tex.clone(),
+                    decomposed_latex.clone(),
+                )
+                .with_sub_steps(coeff_sub_steps),
+            );
+            steps.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Integralkan tiap suku terhadap ${var}$ lalu tambahkan konstanta $C$"),
+                format!(r"\int \left({decomposed_latex}\right)\, d{var}"),
+                summary.clone(),
+            ));
+            "Integral Tak Tentu (Pecahan Parsial)"
+        }
     };
 
     steps.push(LinearStep {
@@ -993,6 +1042,63 @@ fn generate_definite_integral_steps_rad(
                             anti.to_latex(),
                         )
                         .with_sub_steps(parts_subs),
+                    );
+                    steps.push(LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!("Masukkan batas atas ${var} = {b_tex}$ lalu kurangi batas bawah ${var} = {a_tex}$"),
+                        raw_diff,
+                        format!("{} - {fa_fmt}", fb.to_latex()),
+                    ));
+                    steps.push(LinearStep::new(
+                        LinearStepKind::Conclude,
+                        "Sederhanakan selisih batas untuk mendapat hasil eksak",
+                        integral_tex.clone(),
+                        result_latex.clone(),
+                    ));
+                }
+                AntiderivPlan::PartialFractions {
+                    improper_quotient,
+                    improper_remainder,
+                    den_expr,
+                    factored_den_latex,
+                    template_latex,
+                    decomposed_latex,
+                    coeff_sub_steps,
+                } => {
+                    let mut pf_subs = Vec::new();
+                    if let (Some(q_expr), Some(r_expr)) = (&improper_quotient, &improper_remainder) {
+                        pf_subs.push(LinearStep::new(
+                            LinearStepKind::Initial,
+                            "Bagi polinomial lebih dulu karena derajat pembilang tidak lebih kecil dari penyebut",
+                            body_tex.clone(),
+                            format!(
+                                r"{} + \frac{{{}}}{{{}}}",
+                                q_expr.to_latex(),
+                                r_expr.to_latex(),
+                                den_expr.to_latex()
+                            ),
+                        ));
+                    }
+                    pf_subs.push(LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!("Faktorkan penyebut jadi ${factored_den_latex}$ lalu susun ${template_latex}$"),
+                        body_tex.clone(),
+                        decomposed_latex.clone(),
+                    ));
+                    for sub in coeff_sub_steps.into_iter().take(4) {
+                        pf_subs.push(sub);
+                    }
+                    let raw_diff = format_unevaluated_diff(&anti, &var, &b_ast, &a_ast);
+                    steps.push(
+                        LinearStep::new(
+                            LinearStepKind::Initial,
+                            format!(
+                                "Pecah fungsi rasional dengan pecahan parsial untuk mendapat antiturunan $F({var})$"
+                            ),
+                            format!("F({var})"),
+                            anti.to_latex(),
+                        )
+                        .with_sub_steps(pf_subs),
                     );
                     steps.push(LinearStep::new(
                         LinearStepKind::CombineLikeTerms,

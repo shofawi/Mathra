@@ -300,7 +300,15 @@ pub(super) fn generate_matrix_adjoin_inv_steps(
     cleaned: &str,
     env: &BTreeMap<String, ExactValue>,
 ) -> Result<MethodStepsOutput, MathError> {
-    let val = parse_expr(cleaned)?.eval(env)?;
+    let ast = parse_expr(cleaned)?;
+    let val = if let Expr::Call { name, args } = &ast
+        && name == "inv"
+        && args.len() == 1
+    {
+        args[0].eval(env)?
+    } else {
+        ast.eval(env)?
+    };
     let ExactValue::Matrix(m) = &val else {
         return Err(MathError::InvalidStepInput(
             "Ekspresi bukan matriks".into(),

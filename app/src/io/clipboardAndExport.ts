@@ -211,14 +211,27 @@ export const convertCasesEnvToSystem = (input: string): string => {
   );
 };
 
-const normalizeLimitSubscript = (sub: string): string =>
-  sub
+const normalizeLimitSubscript = (sub: string): string => {
+  const base = sub
     .replace(/\s*(?:->|→|\\to)\s*/g, " \\to ")
     .replace(/\\to\s*\+\s*(?:inf(?:inity)?|∞|\\infty)(?![A-Za-z0-9_])/gi, "\\to \\infty")
     .replace(/\\to\s*-\s*(?:inf(?:inity)?|∞|\\infty)(?![A-Za-z0-9_])/gi, "\\to -\\infty")
     .replace(/\\to\s*(?:inf(?:inity)?|∞)(?![A-Za-z0-9_])/gi, "\\to \\infty")
     .replace(/\s+/g, " ")
     .trim();
+
+  if (base.endsWith("\\infty")) return base;
+
+  // Normalize trailing one-sided approach markers (`2+`, `3-`, `-2-`, `0^+`, `3^{+}`, `2⁺`)
+  // without altering leading negative numbers (`\to -2`).
+  return base.replace(
+    /(\\to\s+)(-?[0-9]+(?:\.[0-9]+)?|\([^()]+\)|[A-Za-z])\s*(?:\^\{\s*([+-])\s*\}|\^\s*([+-])|([+-])|([⁺⁻]))$/,
+    (_m, arrow: string, target: string, bSign?: string, cSign?: string, pSign?: string, uSign?: string) => {
+      const sign = bSign ?? cSign ?? pSign ?? (uSign === "⁺" ? "+" : "-");
+      return `${arrow}${target}^{${sign}}`;
+    },
+  );
+};
 
 /**
  * Safely converts plain-text limit notation (`lim_{x -> 2}`, `lim_{x -> inf}`,

@@ -148,6 +148,19 @@ fn main() {
         "partial(x^2*y + sin(x*y), x)",
         r"\nabla(x^2*y + y^3)",
         "grad(x^2 + y^2 + z^2)",
+        // v0.3.0 Tahap 4: Partial fractions (distinct, repeated, improper, definite) & one-sided limits
+        r"\int \frac{1}{x^2 - 1} dx",
+        r"\int \frac{2*x + 3}{x^2 - x - 2} dx",
+        r"\int \frac{3*x + 5}{(x + 1)^2} dx",
+        r"\int \frac{x^2 + 1}{x^2 - 1} dx",
+        r"\int_{2}^{4} \frac{1}{x^2 - 1} dx",
+        r"\lim_{x \to 2^{+}} \frac{1}{x - 2}",
+        r"\lim_{x \to 2^{-}} \frac{1}{x - 2}",
+        r"\lim_{x \to 2^{-}} \frac{1}{(x - 2)^2}",
+        r"\lim_{x \to 3^{+}} \frac{|x - 3|}{x - 3}",
+        r"\lim_{x \to 3^{-}} \frac{|x - 3|}{x - 3}",
+        r"\lim_{x \to 0^{+}} \sqrt{x}",
+        r"\lim_{x \to 0^{+}} \ln(x)",
     ];
 
     let mut solver_samples = Vec::new();

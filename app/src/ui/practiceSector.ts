@@ -293,6 +293,8 @@ export const DEFAULT_GENERATOR_TOPICS: GeneratorTopicInfo[] = [
   { topic_id: "limit_dasar", title: "Limit Fungsi Dasar", level: "sma" },
   { topic_id: "barisan_deret", title: "Barisan & Deret", level: "sma" },
   { topic_id: "trigonometri_dasar", title: "Trigonometri Dasar", level: "sma" },
+  { topic_id: "fungsi_komposisi_invers", title: "Komposisi & Invers Fungsi", level: "sma" },
+  { topic_id: "matriks_invers_eigen", title: "Invers Matriks & Nilai Eigen", level: "kuliah" },
   { topic_id: "biner_bitwise", title: "Konversi Biner & Bitwise", level: "kuliah" },
 ];
 
@@ -314,6 +316,8 @@ const SHORT_TITLES: Record<string, string> = {
   limit_dasar: "Limit Dasar",
   barisan_deret: "Barisan & Deret",
   trigonometri_dasar: "Trigonometri",
+  fungsi_komposisi_invers: "Komposisi & Invers",
+  matriks_invers_eigen: "Invers & Eigen",
   biner_bitwise: "Biner & Bitwise",
 };
 
@@ -462,6 +466,24 @@ const ARCHETYPE_BY_TOPIC: Record<string, CosmicArchetypeStyle> = {
     glow: "rgba(251, 113, 133, 0.46)",
     ringColor: "#fecdd3",
   },
+  fungsi_komposisi_invers: {
+    visualType: "ai_planet",
+    variantLabel: "Planet AI",
+    massRank: 30,
+    primary: "#2dd4bf",
+    secondary: "#0f766e",
+    glow: "rgba(45, 212, 191, 0.46)",
+    ringColor: "#99f6e4",
+  },
+  matriks_invers_eigen: {
+    visualType: "yellow_pulsar",
+    variantLabel: "Bintang Pulsar",
+    massRank: 65,
+    primary: "#fde047",
+    secondary: "#ca8a04",
+    glow: "rgba(253, 224, 71, 0.5)",
+    ringColor: "#fef9c3",
+  },
 };
 
 // Urutan cincin semantik: 1 = Dalam (Bintang), 2 = Tengah (Planet), 3 = Luar (Gugus Asteroid).
@@ -507,8 +529,16 @@ export function levelLabelId(level: string): string {
 
 export function getExactInputPlaceholder(canonical: CanonicalAnswer): string {
   switch (canonical.kind) {
-    case "scalar":
+    case "scalar": {
+      if (
+        canonical.value &&
+        typeof canonical.value === "object" &&
+        "Matrix" in (canonical.value as Record<string, unknown>)
+      ) {
+        return "Contoh: [[1, -2], [0, 1]]";
+      }
       return "Contoh: 14 atau 3/4";
+    }
     case "sorted_set":
       return "Contoh: {2, 3} atau 2, 3";
     case "tuple":

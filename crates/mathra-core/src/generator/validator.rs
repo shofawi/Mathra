@@ -159,6 +159,30 @@ pub fn build_smart_perturbation(
             .to_string();
 
     match correct {
+        CanonicalAnswer::Scalar(ExactValue::Matrix(rows)) => {
+            for r in 0..rows.len() {
+                for c in 0..rows[r].len() {
+                    for delta in [1i64, -1, 2, -2] {
+                        if let Ok(shifted) = rows[r][c].checked_add(&ExactValue::from_int(delta)) {
+                            let mut next = rows.clone();
+                            next[r][c] = shifted;
+                            let mat = ExactValue::Matrix(next);
+                            let canonical = CanonicalAnswer::Scalar(mat.clone());
+                            if !seen.contains(&canonical) {
+                                return Some(Distractor {
+                                    display_latex: mat.to_latex(),
+                                    canonical,
+                                    misconception_id: "fallback_perturbation".to_string(),
+                                    diagnostic_hint: fallback_hint,
+                                    source: DistractorSource::FallbackPerturbation,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            None
+        }
         CanonicalAnswer::Scalar(val) => {
             let mut candidates: Vec<ExactValue> = Vec::new();
             if !val.is_zero() {

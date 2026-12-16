@@ -1,6 +1,7 @@
 pub mod barisan_deret;
 pub mod biner_bitwise;
 pub mod eksponen_log;
+pub mod fungsi_komposisi_invers;
 pub mod integral_dasar;
 pub mod kabataku;
 pub mod kombinatorika;
@@ -8,6 +9,7 @@ pub mod kuadrat;
 pub mod limit_dasar;
 pub mod linear;
 pub mod matriks_det;
+pub mod matriks_invers_eigen;
 pub mod pecahan;
 pub mod pertidaksamaan;
 pub mod spldv;

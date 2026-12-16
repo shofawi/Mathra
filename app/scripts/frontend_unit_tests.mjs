@@ -2258,8 +2258,8 @@ test("practiceSector Fase B: Remnant SVGs, orbit stability rules, shortest-angle
 // ============================================================================
 
 test("practiceSector Fase C1: Wave 2 topics, Star/Asteroid SVGs, Nebula/Tersebar remnants, 3-ring order & Star-as-center", () => {
-  // 1. All 16 topics registered with proper Wave 2 + Wave 3 + Wave 4 massRanks and archetypes
-  assert.equal(practiceMod.DEFAULT_GENERATOR_TOPICS.length, 16);
+  // 1. All 18 topics registered with proper Wave 2 + Wave 3 + Wave 4 + Wave 5 massRanks and archetypes
+  assert.equal(practiceMod.DEFAULT_GENERATOR_TOPICS.length, 18);
   assert.equal(practiceMod.getTopicArchetype("integral_dasar").visualType, "blue_giant");
   assert.equal(practiceMod.getTopicMassRank("integral_dasar"), 80);
   assert.equal(practiceMod.getTopicArchetype("matriks_det").visualType, "yellow_pulsar");
@@ -3664,6 +3664,77 @@ test("v0.3.0 tahap3: conic & partial/gradient templates, keypad buttons, and pas
     clipboardMod.normalizePartialAndGradientSyntax('{"op": "∂/∂x"}'),
     '{"op": "∂/∂x"}',
   );
+});
+
+test("v0.3.0 tahap4: one-sided limit normalization, partial fractions/limit templates, and 18 practice topics", () => {
+  // 1. One-sided limit paste normalization + strict negative guards
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim_{x -> 2+} 1/(x - 2)"),
+    "\\lim_{x \\to 2^{+}} 1/(x - 2)",
+  );
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim_{x -> 3-} |x - 3|/(x - 3)"),
+    "\\lim_{x \\to 3^{-}} |x - 3|/(x - 3)",
+  );
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim_{x -> -2-} 1/(x + 2)"),
+    "\\lim_{x \\to -2^{-}} 1/(x + 2)",
+  );
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim_{x -> 0^+} ln(x)"),
+    "\\lim_{x \\to 0^{+}} ln(x)",
+  );
+  // Negative guards: negative number `-2`, `+inf`, `-inf`, and JSON stay intact
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim_{x -> -2} (x^2 + 1)"),
+    "\\lim_{x \\to -2} (x^2 + 1)",
+  );
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim_{x -> +inf} 1/x"),
+    "\\lim_{x \\to \\infty} 1/x",
+  );
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax("lim_{x -> -inf} 1/x"),
+    "\\lim_{x \\to -\\infty} 1/x",
+  );
+  assert.equal(
+    clipboardMod.normalizePlainLimitSyntax('{"expr": "lim_{x -> 2+} 1/(x-2)"}'),
+    '{"expr": "lim_{x -> 2+} 1/(x-2)"}',
+  );
+
+  // 2. New Kuliah templates for partial fractions & one-sided limits (unique IDs)
+  const ids = keypadTplMod.KEYPAD_CUSTOM_TEMPLATES.map((t) => t.id);
+  assert.equal(new Set(ids).size, ids.length, "Duplicate template IDs detected");
+  for (const id of ["tpl_partial_fractions", "tpl_limit_right", "tpl_limit_left"]) {
+    assert.ok(ids.includes(id), `Missing template ${id}`);
+  }
+  assert.ok(
+    keypadTplMod.filterKeypadTemplates("pecahan parsial", "Kuliah").some((t) => t.id === "tpl_partial_fractions"),
+  );
+  assert.ok(
+    keypadTplMod.filterKeypadTemplates("limit sepihak", "Kuliah").length >= 2,
+  );
+
+  // 3. 18 Sektor Latihan topics with valid archetypes, massRanks, matrix placeholder, and clean 16-node layout
+  assert.equal(practiceMod.DEFAULT_GENERATOR_TOPICS.length, 18);
+  assert.equal(practiceMod.getTopicArchetype("fungsi_komposisi_invers").visualType, "ai_planet");
+  assert.equal(practiceMod.getTopicMassRank("fungsi_komposisi_invers"), 30);
+  assert.equal(practiceMod.getTopicArchetype("matriks_invers_eigen").visualType, "yellow_pulsar");
+  assert.equal(practiceMod.getTopicMassRank("matriks_invers_eigen"), 65);
+  assert.ok(
+    practiceMod
+      .getExactInputPlaceholder({ kind: "scalar", value: { Matrix: [[1, 0], [0, 1]] } })
+      .includes("[["),
+    "Matrix scalar answer should provide [[...]] placeholder hint",
+  );
+  const mixed16 = practiceMod.generateSectorLayout(
+    { topicIds: [], difficulty: "mixed", nodeCount: 16, defaultMode: "multiple_choice" },
+    practiceMod.DEFAULT_GENERATOR_TOPICS,
+    98765,
+    1280,
+    800,
+  );
+  assert.equal(mixed16.nodes.length, 16);
 });
 
 test.after(() => {

@@ -19,6 +19,7 @@ use crate::generator::seed::{MAX_RETRIES, SeededRng, derive_attempt_seed};
 use crate::generator::topics::barisan_deret::BarisanDeretGenerator;
 use crate::generator::topics::biner_bitwise::BinerBitwiseGenerator;
 use crate::generator::topics::eksponen_log::EksponenLogGenerator;
+use crate::generator::topics::fungsi_komposisi_invers::FungsiKomposisiInversGenerator;
 use crate::generator::topics::integral_dasar::IntegralDasarGenerator;
 use crate::generator::topics::kabataku::KabatakuGenerator;
 use crate::generator::topics::kombinatorika::KombinatorikaGenerator;
@@ -26,6 +27,7 @@ use crate::generator::topics::kuadrat::KuadratGenerator;
 use crate::generator::topics::limit_dasar::LimitDasarGenerator;
 use crate::generator::topics::linear::LinearGenerator;
 use crate::generator::topics::matriks_det::MatriksDetGenerator;
+use crate::generator::topics::matriks_invers_eigen::MatriksInversEigenGenerator;
 use crate::generator::topics::pecahan::PecahanGenerator;
 use crate::generator::topics::pertidaksamaan::PertidaksamaanGenerator;
 use crate::generator::topics::spldv::SpldvGenerator;
@@ -86,6 +88,8 @@ fn resolve_topic(topic_id: &str) -> Option<Box<dyn TopicGenerator>> {
         "limit_dasar" => Some(Box::new(LimitDasarGenerator)),
         "barisan_deret" => Some(Box::new(BarisanDeretGenerator)),
         "trigonometri_dasar" => Some(Box::new(TrigonometriDasarGenerator)),
+        "matriks_invers_eigen" => Some(Box::new(MatriksInversEigenGenerator)),
+        "fungsi_komposisi_invers" => Some(Box::new(FungsiKomposisiInversGenerator)),
         _ => None,
     }
 }
@@ -110,6 +114,8 @@ pub fn list_generator_topics() -> Vec<GeneratorTopicInfo> {
         Box::new(LimitDasarGenerator),
         Box::new(BarisanDeretGenerator),
         Box::new(TrigonometriDasarGenerator),
+        Box::new(MatriksInversEigenGenerator),
+        Box::new(FungsiKomposisiInversGenerator),
     ];
     all.into_iter()
         .map(|g| GeneratorTopicInfo {
@@ -510,9 +516,13 @@ mod tests {
     }
 
     #[test]
-    fn all_16_topics_1000_seed_stress_determinism_and_board_compat() {
+    fn all_18_topics_1000_seed_stress_determinism_and_board_compat() {
         let topics = list_generator_topics();
-        assert_eq!(topics.len(), 16, "expected 16 Wave 1 + Wave 2 + Wave 3 + Wave 4 topics");
+        assert_eq!(
+            topics.len(),
+            18,
+            "expected 18 Wave 1 + Wave 2 + Wave 3 + Wave 4 + Wave 5 topics"
+        );
 
         let empty_env = std::collections::BTreeMap::new();
         for info in &topics {
@@ -710,6 +720,40 @@ mod tests {
                                 q.board_expression
                             );
                         }
+                    }
+                    "matriks_invers_eigen" => {
+                        let board_val = eval_str(&q.board_expression).unwrap_or_else(|e| {
+                            panic!(
+                                "{tid} seed {seed} matrix board_expression eval failed ({}): {e}",
+                                q.board_expression
+                            )
+                        });
+                        if q.board_expression.starts_with("inv(") {
+                            assert_eq!(
+                                CanonicalAnswer::Scalar(board_val),
+                                q.correct_canonical,
+                                "{tid} seed {seed} inv board_expression mismatch: {}",
+                                q.board_expression
+                            );
+                        } else {
+                            assert!(
+                                crate::linalg::generate_eigen_steps(&board_val).is_ok(),
+                                "{tid} seed {seed} eigen board_expression failed: {}",
+                                q.board_expression
+                            );
+                        }
+                    }
+                    "fungsi_komposisi_invers" => {
+                        assert!(
+                            crate::senior_high::is_func_comp_inv_expr_str(&q.board_expression),
+                            "{tid} seed {seed} not recognized by is_func_comp_inv_expr_str: {}",
+                            q.board_expression
+                        );
+                        assert!(
+                            crate::senior_high::eval_func_comp_inv_str(&q.board_expression).is_ok(),
+                            "{tid} seed {seed} eval_func_comp_inv_str failed: {}",
+                            q.board_expression
+                        );
                     }
                     other => panic!("unexpected topic id in list: {other}"),
                 }

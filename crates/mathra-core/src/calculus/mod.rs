@@ -5,6 +5,7 @@ mod integrate_definite;
 mod integrate_symbolic;
 mod limit;
 mod partial;
+mod partial_fractions;
 mod query;
 mod simplify;
 mod visual;

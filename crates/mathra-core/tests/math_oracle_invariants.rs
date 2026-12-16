@@ -487,7 +487,7 @@ fn oracle_plug_back_inequalities() {
 }
 
 #[test]
-fn global_linear_step_invariants_across_all_domains_and_16_practice_topics() {
+fn global_linear_step_invariants_across_all_domains_and_18_practice_topics() {
     let env = BTreeMap::new();
 
     // 1. Wide solver corpus covering Waves 1-5 & all core domains
@@ -560,6 +560,19 @@ fn global_linear_step_invariants_across_all_domains_and_16_practice_topics() {
         "partial(x^2*y + y^3, y)",
         r"\nabla(x^2*y + y^3)",
         "grad(x^2 + y^2 + z^2)",
+        // v0.3.0 Tahap 4: Partial fractions & one-sided limits
+        r"\int \frac{1}{x^2 - 1} dx",
+        r"\int \frac{2*x + 3}{x^2 - x - 2} dx",
+        r"\int \frac{3*x + 5}{(x + 1)^2} dx",
+        r"\int \frac{x^2 + 1}{x^2 - 1} dx",
+        r"\int_{2}^{4} \frac{1}{x^2 - 1} dx",
+        r"\lim_{x \to 2^{+}} \frac{1}{x - 2}",
+        r"\lim_{x \to 2^{-}} \frac{1}{x - 2}",
+        r"\lim_{x \to 2^{-}} \frac{1}{(x - 2)^2}",
+        r"\lim_{x \to 3^{+}} \frac{|x - 3|}{x - 3}",
+        r"\lim_{x \to 3^{-}} \frac{|x - 3|}{x - 3}",
+        r"\lim_{x \to 0^{+}} \sqrt{x}",
+        r"\lim_{x \to 0^{+}} \ln(x)",
     ];
 
     let mut checked_methods = 0usize;
@@ -575,9 +588,9 @@ fn global_linear_step_invariants_across_all_domains_and_16_practice_topics() {
     }
     assert!(checked_methods >= 50, "expected >= 50 solver invocations, got {checked_methods}");
 
-    // 2. All 16 Sektor Latihan topics x 3 difficulties x 3 deterministic seeds -> board_expression steps
+    // 2. All 18 Sektor Latihan topics x 3 difficulties x 3 deterministic seeds -> board_expression steps
     let topics = list_generator_topics();
-    assert_eq!(topics.len(), 16);
+    assert_eq!(topics.len(), 18);
     for topic in &topics {
         for diff in [Difficulty::Easy, Difficulty::Medium, Difficulty::Hard] {
             for seed in [101u64, 2026u64, 99991u64] {
@@ -762,4 +775,119 @@ fn oracle_partial_derivatives_and_gradient_2d_3d_central_diff() {
             "3D gradient d/d{v} mismatch: sym={sym}, num={num}"
         );
     }
+}
+
+#[test]
+fn oracle_partial_fractions_antiderivative_and_definite_gk15() {
+    let empty_f64 = BTreeMap::new();
+    let empty_exact = BTreeMap::new();
+    let h = 1e-6_f64;
+
+    // 1. Indefinite partial fraction cases: distinct linear (2 & 3 factors), non-monic,
+    //    repeated linear, and improper rational -> central-diff dF/dx == f(x) (< 1e-5).
+    let cases: &[(&str, &[f64])] = &[
+        ("1/(x^2 - 1)", &[1.7, 2.5, -2.3]),
+        ("(2*x + 3)/(x^2 - x - 2)", &[0.3, 2.7, -1.8]),
+        ("(5*x - 1)/((x - 1)*(x + 2))", &[0.2, 1.9, -2.6]),
+        ("1/((2*x - 1)*(x + 1))", &[0.1, 1.4, -1.7]),
+        ("(3*x + 5)/(x + 1)^2", &[0.5, 2.2, -2.4]),
+        ("(x^2 + 1)/(x^2 - 1)", &[1.6, 2.8, -2.1]),
+        ("(2*x + 1)/((x - 1)*(x + 1)*(x - 2))", &[0.3, 1.4, 2.7]),
+    ];
+
+    for &(integrand_str, xs) in cases {
+        let f_ast = parse_expr(integrand_str).expect("parse integrand");
+        let anti = mathra_core::antiderivative_expr(&f_ast, "x")
+            .unwrap_or_else(|| panic!("partial fractions failed on `{integrand_str}`"));
+
+        for &x0 in xs {
+            let fx = f_ast.eval_f64("x", x0, &empty_f64);
+            let num_df =
+                (anti.eval_f64("x", x0 + h, &empty_f64) - anti.eval_f64("x", x0 - h, &empty_f64))
+                    / (2.0 * h);
+            assert!(
+                (num_df - fx).abs() < 1e-5 * (1.0 + fx.abs()),
+                "partial fractions dF/dx mismatch on `{integrand_str}` at x={x0}: num_df={num_df}, fx={fx}"
+            );
+        }
+
+        // Verify step generation attaches `sub_steps` (`Dari mana?`) for partial fractions.
+        let steps_out = mathra_core::generate_indefinite_integral_steps(integrand_str, "x")
+            .unwrap_or_else(|e| panic!("indef steps failed on `{integrand_str}`: {e}"));
+        assert_global_step_invariants(&steps_out, integrand_str);
+    }
+
+    // 2. Definite integral partial fractions must agree with Gauss-Kronrod 15 quadrature (< 1e-6).
+    for &(query, body, a, b) in &[
+        (r"\int_{2}^{4} \frac{1}{x^2 - 1} dx", "1/(x^2 - 1)", 2.0_f64, 4.0_f64),
+        (r"\int_{3}^{5} \frac{2*x + 3}{x^2 - x - 2} dx", "(2*x + 3)/(x^2 - x - 2)", 3.0, 5.0),
+        (r"\int_{0}^{2} \frac{3*x + 5}{(x + 1)^2} dx", "(3*x + 5)/(x + 1)^2", 0.0, 2.0),
+    ] {
+        let exact_res = mathra_core::eval_calculus_str(query, &empty_exact)
+            .unwrap_or_else(|e| panic!("definite PF eval failed on `{query}`: {e}"));
+        let exact_val: f64 = mathra_core::eval_str(&exact_res.plain_expr)
+            .expect("eval definite PF result")
+            .to_f64();
+        let f_ast = parse_expr(body).unwrap();
+        let gk = mathra_core::integrate_gauss_kronrod_f64(&f_ast, "x", a, b, &empty_f64).unwrap();
+        assert!(
+            (exact_val - gk).abs() < 1e-6,
+            "definite PF vs GK15 mismatch on `{query}`: exact={exact_val}, gk={gk}"
+        );
+    }
+}
+
+#[test]
+fn oracle_one_sided_limits_numeric_probes_and_domain_guards() {
+    let env = BTreeMap::new();
+    let empty_f64 = BTreeMap::new();
+
+    // 1. Finite one-sided limits: exact result matches numeric probe at a ± 1e-6.
+    for &(query, body, a, side, expected_f64) in &[
+        (r"\lim_{x \to 3^{+}} \frac{|x - 3|}{x - 3}", "abs(x - 3)/(x - 3)", 3.0_f64, 1.0_f64, 1.0_f64),
+        (r"\lim_{x \to 3^{-}} \frac{|x - 3|}{x - 3}", "abs(x - 3)/(x - 3)", 3.0, -1.0, -1.0),
+        ("lim_{x -> 3-} |x - 3|/(x - 3)", "abs(x - 3)/(x - 3)", 3.0, -1.0, -1.0),
+        ("limit(|x - 3|/(x - 3), x, 3+)", "abs(x - 3)/(x - 3)", 3.0, 1.0, 1.0),
+        (r"\lim_{x \to 0^{+}} \sqrt{x}", "sqrt(x)", 0.0, 1.0, 0.0),
+        (r"\lim_{x \to -2} (x^2 + 1)", "x^2 + 1", -2.0, 1.0, 5.0),
+    ] {
+        let res = mathra_core::eval_calculus_str(query, &env)
+            .unwrap_or_else(|e| panic!("limit failed on `{query}`: {e}"));
+        let val = mathra_core::eval_str(&res.plain_expr).unwrap().to_f64();
+        assert!(
+            (val - expected_f64).abs() < 1e-6,
+            "limit mismatch on `{query}`: got {val}, expected {expected_f64}"
+        );
+        let ast = parse_expr(body).unwrap();
+        let probe = ast.eval_f64("x", a + side * 1e-6, &empty_f64);
+        assert!(
+            (probe - expected_f64).abs() < 1e-2,
+            "numeric probe mismatch on `{query}`: probe={probe}, expected={expected_f64}"
+        );
+    }
+
+    // 2. Vertical asymptotes & log domain boundary: exact ±∞ matches sign of numeric probe at a ± 1e-6.
+    for &(query, body, a, side, expected_latex, expected_sign) in &[
+        (r"\lim_{x \to 2^{+}} \frac{1}{x - 2}", "1/(x - 2)", 2.0_f64, 1.0_f64, r"+\infty", 1.0_f64),
+        (r"\lim_{x \to 2^{-}} \frac{1}{x - 2}", "1/(x - 2)", 2.0, -1.0, r"-\infty", -1.0),
+        ("lim_{x -> 2+} 1/(x - 2)", "1/(x - 2)", 2.0, 1.0, r"+\infty", 1.0),
+        ("limit(1/(x - 2), x, 2-)", "1/(x - 2)", 2.0, -1.0, r"-\infty", -1.0),
+        (r"\lim_{x \to 2^{-}} \frac{1}{(x - 2)^2}", "1/(x - 2)^2", 2.0, -1.0, r"+\infty", 1.0),
+        (r"\lim_{x \to 0^{+}} \ln(x)", "ln(x)", 0.0, 1.0, r"-\infty", -1.0),
+    ] {
+        let res = mathra_core::eval_calculus_str(query, &env)
+            .unwrap_or_else(|e| panic!("infinite one-sided limit failed on `{query}`: {e}"));
+        assert_eq!(res.latex, expected_latex, "wrong infinity sign on `{query}`");
+        let ast = parse_expr(body).unwrap();
+        let probe = ast.eval_f64("x", a + side * 1e-6, &empty_f64);
+        assert!(
+            probe.is_finite() && probe * expected_sign > 10.0,
+            "probe sign mismatch on `{query}`: probe={probe}"
+        );
+    }
+
+    // 3. Out-of-real-domain approaches MUST return clean Err (0 panic, 0 NaN).
+    assert!(mathra_core::eval_calculus_str(r"\lim_{x \to 0^{-}} \sqrt{x}", &env).is_err());
+    assert!(mathra_core::eval_calculus_str(r"\lim_{x \to 0^{-}} \ln(x)", &env).is_err());
+    assert!(mathra_core::eval_calculus_str(r"\lim_{x \to +} \frac{1}{x}", &env).is_err());
 }

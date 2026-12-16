@@ -5,7 +5,10 @@ use dashu::rational::RBig;
 use crate::exact::ExactValue;
 use crate::expr::{AngleUnit, BinaryOp, Expr, UnaryOp, with_angle_unit};
 
+use crate::steps::LinearStep;
+
 use super::diff::{differentiate_expr, substitute_expr};
+use super::partial_fractions::try_partial_fractions;
 use super::simplify::{
     exact_sqrt_expr, extract_poly_coeffs, is_zero_lit, poly_add, poly_derivative, poly_mul,
     poly_scale, poly_to_expr, power_expr, scale_expr, simplify_expr, snap_to_small_rational,
@@ -47,6 +50,15 @@ pub(super) enum AntiderivPlan {
         v_expr: Expr,
         v_du_expr: Expr,
         tabular_rows: Vec<ByPartsRow>,
+    },
+    PartialFractions {
+        improper_quotient: Option<Expr>,
+        improper_remainder: Option<Expr>,
+        den_expr: Expr,
+        factored_den_latex: String,
+        template_latex: String,
+        decomposed_latex: String,
+        coeff_sub_steps: Vec<LinearStep>,
     },
 }
 
@@ -105,6 +117,11 @@ fn antideriv_plan_inner(expr: &Expr, var: &str) -> Option<(Expr, AntiderivPlan)>
 
     // 3. General `u`-substitution (handles `8x / sqrt(x^2 + 5)`, `x * sin(x^2)`, `sin^2(x)*cos(x)`, etc.).
     if let Some(res) = try_u_substitution(expr, var) {
+        return Some(res);
+    }
+
+    // 4. Exact Partial Fraction Decomposition for rational `P(x) / Q(x)` (distinct, repeated, improper).
+    if let Some(res) = try_partial_fractions(expr, var) {
         return Some(res);
     }
 

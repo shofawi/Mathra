@@ -895,6 +895,35 @@ fn test_full_prefix_and_boundary_anti_collision_matrix() {
         );
     }
 
+    // 9) v0.3.0 Tahap 4: Partial fraction integrals, one-sided limits (`a+`/`a-`),
+    //    negative two-sided limits (`-2`), and infinity limits (`+∞`/`-∞`).
+    for (expr, expected_route, expected_method) in [
+        (r"\int \frac{2x + 3}{x^2 - x - 2} dx", ExtendedRoute::Calculus, "calc_indef_int"),
+        (r"\int \frac{3x + 5}{(x + 1)^2} dx", ExtendedRoute::Calculus, "calc_indef_int"),
+        (r"\int_{2}^{4} \frac{1}{x^2 - 1} dx", ExtendedRoute::Calculus, "calc_def_int_exact"),
+        (r"\lim_{x \to 2^{+}} \frac{1}{x - 2}", ExtendedRoute::Calculus, "calc_limit"),
+        (r"\lim_{x \to 2^{-}} \frac{1}{x - 2}", ExtendedRoute::Calculus, "calc_limit"),
+        ("lim_{x -> 2+} 1/(x - 2)", ExtendedRoute::Calculus, "calc_limit"),
+        ("lim_{x -> 3-} |x - 3|/(x - 3)", ExtendedRoute::Calculus, "calc_limit"),
+        ("limit(1/(x - 2), x, 2+)", ExtendedRoute::Calculus, "calc_limit"),
+        ("limit(|x - 3|/(x - 3), x, 3-)", ExtendedRoute::Calculus, "calc_limit"),
+        (r"\lim_{x \to -2} (x^2 + 1)", ExtendedRoute::Calculus, "calc_limit"),
+        (r"\lim_{x \to +\infty} \frac{2x + 1}{x - 3}", ExtendedRoute::Calculus, "calc_limit"),
+        (r"\lim_{x \to -\infty} \frac{2x + 1}{x - 3}", ExtendedRoute::Calculus, "calc_limit"),
+    ] {
+        assert_eq!(
+            detect_extended_routes(expr),
+            vec![expected_route],
+            "v0.3.0 Tahap 4 route collision on `{expr}`"
+        );
+        let ms = available_methods(expr, &empty);
+        assert!(
+            ms.iter().any(|m| m.id == expected_method),
+            "expected method `{expected_method}` for `{expr}`, got {:?}",
+            ms.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()
+        );
+    }
+
     assert!(
         failures.is_empty(),
         "Extended prefix anti-collision failures ({}):\n{}",

@@ -5,7 +5,7 @@ use crate::expr::{Expr, parse_expr};
 use crate::plotter::heckbert_nice_num;
 
 use super::diff::format_clean_f64;
-use super::limit::parse_infinity_target;
+use super::limit::{LimitSide, LimitTarget, parse_limit_target};
 use super::{
     DerivativeSample, IntegralVisualTrace, RiemannBar, RiemannLevel, StationaryMarker,
 };
@@ -423,10 +423,10 @@ pub(super) fn build_limit_approach_visual(
         env.iter().map(|(k, v)| (k.clone(), v.to_f64())).collect();
     f64_env.remove(var);
 
-    let inf_dir = parse_infinity_target(target_str).unwrap_or(0);
+    let parsed_target = parse_limit_target(target_str).ok()?;
     let body_latex = ast.to_latex();
 
-    if inf_dir != 0 {
+    if let LimitTarget::Infinity(inf_dir) = parsed_target {
         let (x_min, x_max) = if inf_dir > 0 { (0.5, 24.0) } else { (-24.0, -0.5) };
         let target_latex = if inf_dir > 0 {
             r"\infty".to_string()
@@ -490,8 +490,15 @@ pub(super) fn build_limit_approach_visual(
         });
     }
 
-    // Finite target x -> c
-    let t_ast = parse_expr(target_str).ok()?;
+    // Finite target x -> c (two-sided, right c^+, or left c^-)
+    let LimitTarget::Finite {
+        expr_str: base_target,
+        side,
+    } = parsed_target
+    else {
+        return None;
+    };
+    let t_ast = parse_expr(&base_target).ok()?;
     let c = t_ast.eval(env).ok()?.to_f64();
     if !c.is_finite() {
         return None;
@@ -510,19 +517,23 @@ pub(super) fn build_limit_approach_visual(
     let y_guard = 25.0 * (1.0 + result_f64.abs());
 
     for i in 0..=half_n {
-        let xl = x_min + ((c - eps) - x_min) * (i as f64) / (half_n as f64);
-        let yl = ast.eval_f64(var, xl, &f64_env);
-        if yl.is_finite() && (yl - result_f64).abs() < y_guard {
-            y_lo = y_lo.min(yl);
-            y_hi = y_hi.max(yl);
-            left_curve.push([xl, yl]);
+        if side != LimitSide::Right {
+            let xl = x_min + ((c - eps) - x_min) * (i as f64) / (half_n as f64);
+            let yl = ast.eval_f64(var, xl, &f64_env);
+            if yl.is_finite() && (yl - result_f64).abs() < y_guard {
+                y_lo = y_lo.min(yl);
+                y_hi = y_hi.max(yl);
+                left_curve.push([xl, yl]);
+            }
         }
-        let xr = (c + eps) + (x_max - (c + eps)) * (i as f64) / (half_n as f64);
-        let yr = ast.eval_f64(var, xr, &f64_env);
-        if yr.is_finite() && (yr - result_f64).abs() < y_guard {
-            y_lo = y_lo.min(yr);
-            y_hi = y_hi.max(yr);
-            right_curve.push([xr, yr]);
+        if side != LimitSide::Left {
+            let xr = (c + eps) + (x_max - (c + eps)) * (i as f64) / (half_n as f64);
+            let yr = ast.eval_f64(var, xr, &f64_env);
+            if yr.is_finite() && (yr - result_f64).abs() < y_guard {
+                y_lo = y_lo.min(yr);
+                y_hi = y_hi.max(yr);
+                right_curve.push([xr, yr]);
+            }
         }
     }
     if left_curve.len() < 2 && right_curve.len() < 2 {
@@ -538,16 +549,19 @@ pub(super) fn build_limit_approach_visual(
 
     let ly_probe = ast.eval_f64(var, c - 0.01, &f64_env);
     let ry_probe = ast.eval_f64(var, c + 0.01, &f64_env);
-    let left_probe_label = ly_probe
-        .is_finite()
+    let left_probe_label = (side != LimitSide::Right && ly_probe.is_finite())
         .then(|| format!("kiri ({var}→{}⁻) ≈ {:.4}", format_clean_f64(c), ly_probe));
-    let right_probe_label = ry_probe
-        .is_finite()
+    let right_probe_label = (side != LimitSide::Left && ry_probe.is_finite())
         .then(|| format!("kanan ({var}→{}⁺) ≈ {:.4}", format_clean_f64(c), ry_probe));
+    let target_latex = match side {
+        LimitSide::TwoSided => t_ast.to_latex(),
+        LimitSide::Right => format!("{}^{{+}}", t_ast.to_latex()),
+        LimitSide::Left => format!("{}^{{-}}", t_ast.to_latex()),
+    };
 
     Some(IntegralVisualTrace::LimitApproach {
         var: var.to_string(),
-        target_latex: t_ast.to_latex(),
+        target_latex,
         body_latex,
         result_latex: result_latex.to_string(),
         result_f64,
