@@ -4,6 +4,7 @@ mod diff;
 mod integrate_definite;
 mod integrate_symbolic;
 mod limit;
+mod partial;
 mod query;
 mod simplify;
 mod visual;
@@ -21,6 +22,10 @@ pub use integrate_definite::{
 };
 pub use integrate_symbolic::antiderivative_expr;
 pub use limit::generate_limit_steps;
+pub use partial::{
+    compute_gradient_components, eval_gradient, eval_partial_derivative, generate_gradient_steps,
+    generate_partial_derivative_steps, ordered_gradient_vars,
+};
 pub use query::{calculus_str_to_latex, is_calculus_str, parse_calculus_query};
 pub use simplify::{is_strictly_positive_real, simplify_expr};
 pub(crate) use visual::build_nice_axis_ticks;
@@ -46,6 +51,13 @@ pub enum CalculusQuery {
     Limit {
         var: String,
         target: String,
+        body: String,
+    },
+    PartialDerivative {
+        var: String,
+        body: String,
+    },
+    Gradient {
         body: String,
     },
 }

@@ -548,6 +548,18 @@ fn global_linear_step_invariants_across_all_domains_and_16_practice_topics() {
         "kompleks((3 + 4*i)/(1 - 2*i))",
         "binomial(5, 2, 0.4)",
         "bayes(0.02, 0.95, 0.05)",
+        // v0.3.0 Tahap 3: Conic sections, partial derivatives, and gradients
+        "x^2 + y^2 - 4*x + 6*y - 12 = 0",
+        "9*x^2 + 4*y^2 - 36*x + 8*y + 4 = 0",
+        "x^2 - y^2 = 4",
+        "y^2 - 4*y - 8*x + 12 = 0",
+        "x^2 - 6*x - 4*y + 5 = 0",
+        "x^2 + y^2 = 0",
+        "x^2 + y^2 = -9",
+        r"\frac{\partial}{\partial x}(x^2*y + sin(x*y))",
+        "partial(x^2*y + y^3, y)",
+        r"\nabla(x^2*y + y^3)",
+        "grad(x^2 + y^2 + z^2)",
     ];
 
     let mut checked_methods = 0usize;
@@ -597,5 +609,157 @@ fn global_linear_step_invariants_across_all_domains_and_16_practice_topics() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn oracle_conic_sections_geometric_and_algebraic_invariants() {
+    let dist = |p: (f64, f64), q: (f64, f64)| -> f64 { (p.0 - q.0).hypot(p.1 - q.1) };
+    let eval_gen = |c: [f64; 5], x: f64, y: f64| -> f64 {
+        c[0] * x * x + c[1] * y * y + c[2] * x + c[3] * y + c[4]
+    };
+
+    // 1. Circle: x^2 + y^2 - 4x + 6y - 12 = 0 -> center (2, -3), r = 5
+    let circ = mathra_core::analyze_conic_str("x^2 + y^2 - 4*x + 6*y - 12 = 0").unwrap();
+    assert_eq!(circ.kind, mathra_core::ConicKind::Circle);
+    let r = circ.radius.unwrap();
+    let (h, k) = circ.center;
+    for angle in [0.0_f64, 0.7, 1.9, 3.3, 5.1] {
+        let px = h + r * angle.cos();
+        let py = k + r * angle.sin();
+        assert!((dist((px, py), (h, k)) - r).abs() < 1e-6);
+        assert!(eval_gen(circ.general_coeffs, px, py).abs() < 1e-6);
+    }
+
+    // 2. Ellipse: 9x^2 + 4y^2 - 36x + 8y + 4 = 0 -> center (2, -1), a = 3 (vertical), b = 2
+    let ell = mathra_core::analyze_conic_str("9*x^2 + 4*y^2 - 36*x + 8*y + 4 = 0").unwrap();
+    assert_eq!(ell.kind, mathra_core::ConicKind::Ellipse);
+    let (eh, ek) = ell.center;
+    let ea = ell.semi_major.unwrap();
+    let eb = ell.semi_minor.unwrap();
+    let (f1, f2) = (ell.foci[0], ell.foci[1]);
+    for theta in [0.0_f64, 0.5, 1.4, 2.7, 4.2] {
+        let (px, py) = if ell.horizontal_axis {
+            (eh + ea * theta.cos(), ek + eb * theta.sin())
+        } else {
+            (eh + eb * theta.cos(), ek + ea * theta.sin())
+        };
+        assert!(eval_gen(ell.general_coeffs, px, py).abs() < 1e-6);
+        let sum_d = dist((px, py), f1) + dist((px, py), f2);
+        assert!(
+            (sum_d - 2.0 * ea).abs() < 1e-6,
+            "ellipse focal sum law failed: {sum_d} != {}",
+            2.0 * ea
+        );
+    }
+
+    // 3. Hyperbola: 4(x - 1)^2 - 9(y + 2)^2 = 36 -> center (1, -2), a = 3, b = 2
+    let hyp = mathra_core::analyze_conic_str("4*(x - 1)^2 - 9*(y + 2)^2 = 36").unwrap();
+    assert_eq!(hyp.kind, mathra_core::ConicKind::Hyperbola);
+    let (hh, hk) = hyp.center;
+    let ha = hyp.semi_major.unwrap();
+    let hb = hyp.semi_minor.unwrap();
+    let (hf1, hf2) = (hyp.foci[0], hyp.foci[1]);
+    for &t in &[-1.2_f64, -0.4, 0.0, 0.5, 1.1] {
+        for &branch in &[-1.0_f64, 1.0_f64] {
+            let px = hh + branch * ha * t.cosh();
+            let py = hk + hb * t.sinh();
+            assert!(eval_gen(hyp.general_coeffs, px, py).abs() < 1e-6);
+            let diff_d = (dist((px, py), hf1) - dist((px, py), hf2)).abs();
+            assert!(
+                (diff_d - 2.0 * ha).abs() < 1e-6,
+                "hyperbola focal diff law failed: {diff_d} != {}",
+                2.0 * ha
+            );
+        }
+    }
+
+    // 4. Parabola horizontal & vertical: d(P, Focus) == d(P, Directrix)
+    let ph = mathra_core::analyze_conic_str("y^2 - 4*y - 8*x + 12 = 0").unwrap();
+    assert_eq!(ph.kind, mathra_core::ConicKind::Parabola);
+    let (ph_vx, ph_vy) = ph.center;
+    let ph_f = ph.foci[0];
+    let ('x', ph_dx) = ph.directrix.unwrap() else {
+        panic!("expected x= directrix");
+    };
+    let ph_p = ph_f.0 - ph_vx;
+    for &dy in &[-4.0_f64, -2.0, 0.0, 1.5, 3.0] {
+        let py = ph_vy + dy;
+        let px = ph_vx + (dy * dy) / (4.0 * ph_p);
+        assert!(eval_gen(ph.general_coeffs, px, py).abs() < 1e-6);
+        assert!((dist((px, py), ph_f) - (px - ph_dx).abs()).abs() < 1e-6);
+    }
+
+    let pv = mathra_core::analyze_conic_str("x^2 - 6*x - 4*y + 5 = 0").unwrap();
+    assert_eq!(pv.kind, mathra_core::ConicKind::Parabola);
+    let (pv_vx, pv_vy) = pv.center;
+    let pv_f = pv.foci[0];
+    let ('y', pv_dy) = pv.directrix.unwrap() else {
+        panic!("expected y= directrix");
+    };
+    let pv_p = pv_f.1 - pv_vy;
+    for &dx in &[-3.0_f64, -1.0, 0.0, 2.0, 4.0] {
+        let px = pv_vx + dx;
+        let py = pv_vy + (dx * dx) / (4.0 * pv_p);
+        assert!(eval_gen(pv.general_coeffs, px, py).abs() < 1e-6);
+        assert!((dist((px, py), pv_f) - (py - pv_dy).abs()).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn oracle_partial_derivatives_and_gradient_2d_3d_central_diff() {
+    let h = 1e-6_f64;
+
+    // 1. 2D partial derivatives & gradient
+    let cases_2d = [
+        "x^2*y + sin(x*y)",
+        "x^3*y^2 - 2*x*y + y^4",
+        "exp(x*y) + ln(x^2 + y^2 + 1)",
+    ];
+    for body in cases_2d {
+        let (ast, comps) = mathra_core::compute_gradient_components(body).unwrap();
+        assert_eq!(comps.len(), 2);
+        for &(x0, y0) in &[(1.2_f64, 0.7_f64), (-0.8, 1.5), (2.1, -0.4)] {
+            let mut env = BTreeMap::new();
+            env.insert("x".into(), x0);
+            env.insert("y".into(), y0);
+
+            // Check df/dx
+            let sym_dx = comps[0].1.eval_f64("x", x0, &env);
+            let num_dx = (ast.eval_f64("x", x0 + h, &env) - ast.eval_f64("x", x0 - h, &env)) / (2.0 * h);
+            assert!(
+                (sym_dx - num_dx).abs() < 1e-5,
+                "df/dx mismatch on `{body}` at ({x0},{y0}): sym={sym_dx}, num={num_dx}"
+            );
+
+            // Check df/dy
+            let sym_dy = comps[1].1.eval_f64("y", y0, &env);
+            let num_dy = (ast.eval_f64("y", y0 + h, &env) - ast.eval_f64("y", y0 - h, &env)) / (2.0 * h);
+            assert!(
+                (sym_dy - num_dy).abs() < 1e-5,
+                "df/dy mismatch on `{body}` at ({x0},{y0}): sym={sym_dy}, num={num_dy}"
+            );
+        }
+    }
+
+    // 2. 3D gradient: grad(x^2*y + y*z^2 + cos(x*z))
+    let body_3d = "x^2*y + y*z^2 + cos(x*z)";
+    let (ast3, comps3) = mathra_core::compute_gradient_components(body_3d).unwrap();
+    assert_eq!(
+        comps3.iter().map(|(v, _)| v.as_str()).collect::<Vec<_>>(),
+        vec!["x", "y", "z"]
+    );
+    let mut env3 = BTreeMap::new();
+    env3.insert("x".into(), 1.1);
+    env3.insert("y".into(), -0.6);
+    env3.insert("z".into(), 0.9);
+    for (v, d_expr) in &comps3 {
+        let v0 = env3[v];
+        let sym = d_expr.eval_f64(v, v0, &env3);
+        let num = (ast3.eval_f64(v, v0 + h, &env3) - ast3.eval_f64(v, v0 - h, &env3)) / (2.0 * h);
+        assert!(
+            (sym - num).abs() < 1e-5,
+            "3D gradient d/d{v} mismatch: sym={sym}, num={num}"
+        );
     }
 }

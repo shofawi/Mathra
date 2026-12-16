@@ -279,12 +279,35 @@ export const normalizeLogBaseSyntax = (input: string): string => {
 };
 
 /**
+ * Safely normalizes plain-text/Unicode partial derivative (`∂/∂x(...)`, `\partial/\partial x (...)`)
+ * and gradient (`∇(...)`, `∇ f`) notations without touching ordinary `d/dx`, JSON, or prose.
+ */
+export const normalizePartialAndGradientSyntax = (input: string): string => {
+  if (!/[∂∇]|\\partial|\\nabla/.test(input)) return input;
+  if (/"[^"\n]*"/.test(input) && /^\s*[\[{]/.test(input)) return input;
+
+  let out = input.replace(
+    /(?:\\partial|∂)\s*\/\s*(?:\\partial|∂)\s*([A-Za-z])\s*\(/g,
+    (_m, v: string) => `\\frac{\\partial}{\\partial ${v}}(`,
+  );
+  out = out.replace(
+    /(?:\\partial|∂)\s*\/\s*(?:\\partial|∂)\s*([A-Za-z])(?=\s+[^=\s])/g,
+    (_m, v: string) => `\\frac{\\partial}{\\partial ${v}}`,
+  );
+  out = out.replace(/∇\s*\(/g, "\\nabla(");
+  out = out.replace(/∇\s+(?=[A-Za-z0-9(])/g, "\\nabla ");
+  return out;
+};
+
+/**
  * Applies safe structural normalizations for direct MathLive / board input (`cases` systems,
- * 2D array matrices, plain-text limit syntax, and arbitrary-base logarithms).
+ * 2D array matrices, plain-text limit syntax, arbitrary-base logarithms, and partial/gradient).
  */
 export const normalizeBoardExpressionInput = (raw: string): string =>
-  normalizeLogBaseSyntax(
-    normalizePlainLimitSyntax(convertCasesEnvToSystem(convertArrayMatricesToLatex(raw))),
+  normalizePartialAndGradientSyntax(
+    normalizeLogBaseSyntax(
+      normalizePlainLimitSyntax(convertCasesEnvToSystem(convertArrayMatricesToLatex(raw))),
+    ),
   );
 
 /**

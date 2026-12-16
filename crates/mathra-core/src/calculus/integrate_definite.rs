@@ -14,6 +14,7 @@ use super::diff::{
 };
 use super::integrate_symbolic::{AntiderivPlan, antiderivative_expr, antiderivative_with_plan};
 use super::limit::eval_limit_with_steps;
+use super::partial::{eval_gradient, eval_partial_derivative};
 use super::query::{format_integrand_latex, parse_calculus_query};
 use super::simplify::{is_neg_one_lit, is_one_lit, simplify_expr, strip_positive_ln_abs};
 use super::visual::build_definite_riemann_visual;
@@ -268,6 +269,8 @@ fn eval_calculus_str_rad(
                 plain_expr: val.to_string(),
             })
         }
+        CalculusQuery::PartialDerivative { var, body } => eval_partial_derivative(&var, &body),
+        CalculusQuery::Gradient { body } => eval_gradient(&body),
     }
 }
 

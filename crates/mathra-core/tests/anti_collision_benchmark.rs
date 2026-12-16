@@ -853,6 +853,48 @@ fn test_full_prefix_and_boundary_anti_collision_matrix() {
         );
     }
 
+    // 8) v0.3.0 Tahap 3: Conic sections (general & standard), partial derivatives, and gradients
+    //    must route cleanly without colliding with prefix detectors or 1-var equations.
+    assert!(!mathra_core::is_conic_equation_str("x^2 - 5*x + 6 = 0"));
+    assert!(!mathra_core::is_conic_equation_str("y = 2*x + 1"));
+    assert!(!mathra_core::is_conic_equation_str("2*x + y = 10 ; x - y = 2"));
+    assert!(!mathra_core::is_conic_equation_str("y = x^2 - 4*x + 3"));
+    assert!(mathra_core::is_conic_candidate_str("y = x^2 - 4*x + 3"));
+    assert!(
+        available_methods("y = x^2 - 4*x + 3", &empty)
+            .iter()
+            .any(|m| m.id == "conic_analysis"),
+        "explicit parabola y = x^2 - 4x + 3 should offer optional conic_analysis method"
+    );
+
+    for (expr, expected_route, expected_method) in [
+        ("x^2 + y^2 = 25", ExtendedRoute::Equation, "conic_analysis"),
+        ("x^2 + y^2 - 4*x + 6*y - 12 = 0", ExtendedRoute::Equation, "conic_analysis"),
+        ("x^2/9 + y^2/4 = 1", ExtendedRoute::Equation, "conic_analysis"),
+        ("9*x^2 + 4*y^2 - 36*x + 8*y + 4 = 0", ExtendedRoute::Equation, "conic_analysis"),
+        ("x^2 - y^2 = 4", ExtendedRoute::Equation, "conic_analysis"),
+        ("y^2 - 4*y - 8*x + 12 = 0", ExtendedRoute::Equation, "conic_analysis"),
+        ("x^2 - 6*x - 4*y + 5 = 0", ExtendedRoute::Equation, "conic_analysis"),
+        (r"\frac{\partial}{\partial x}(x^2*y + sin(x*y))", ExtendedRoute::Calculus, "calc_partial"),
+        (r"\frac{\partial}{\partial y}(x^2*y + y^3)", ExtendedRoute::Calculus, "calc_partial"),
+        ("partial(x^2*y + y^3, x)", ExtendedRoute::Calculus, "calc_partial"),
+        ("partial(x^2*y + y^3, y)", ExtendedRoute::Calculus, "calc_partial"),
+        (r"\nabla(x^2*y + y^3)", ExtendedRoute::Calculus, "calc_gradient"),
+        ("grad(x^2 + y^2 + z^2)", ExtendedRoute::Calculus, "calc_gradient"),
+    ] {
+        assert_eq!(
+            detect_extended_routes(expr),
+            vec![expected_route],
+            "v0.3.0 Tahap 3 route collision on `{expr}`"
+        );
+        let ms = available_methods(expr, &empty);
+        assert!(
+            ms.iter().any(|m| m.id == expected_method),
+            "expected method `{expected_method}` for `{expr}`, got {:?}",
+            ms.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()
+        );
+    }
+
     assert!(
         failures.is_empty(),
         "Extended prefix anti-collision failures ({}):\n{}",

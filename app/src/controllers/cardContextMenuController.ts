@@ -395,7 +395,7 @@ export function mountCardContextMenuController(ctx: AppContext): void {
       );
     });
 
-    if (!block.is_answer && (ev?.status === "function_x" || /\bx\b/.test(block.expression))) {
+    if (!block.is_answer && (ev?.status === "function_x" || /\b[xy]\b/.test(block.expression))) {
       addAction("Plot di Grafik", () => {
         void ctx.actions.plotExpressionInGraph(block.expression, false);
         showToast("Kurva dikirim ke tab Grafik");

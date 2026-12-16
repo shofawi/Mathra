@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use crate::calculus::{eval_calculus_str, is_calculus_str};
+use crate::conic::{analyze_conic_str, is_conic_equation_str};
 use crate::equation::{EquationOutcome, is_equation_str, solve_equation_str};
 use crate::error::MathError;
 use crate::exact::ExactValue;
@@ -469,6 +470,9 @@ impl BoardState {
                     return Err(MathError::InvalidStepInput(other.display_summary()));
                 }
             }
+        } else if is_conic_equation_str(&source.expression) {
+            let conic = analyze_conic_str(&source.expression)?;
+            (conic.standard_latex, None)
         } else if is_equation_str(&source.expression) {
             let outcome = solve_equation_str(&source.expression, &env)?;
             match outcome {

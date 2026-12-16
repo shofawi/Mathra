@@ -3612,6 +3612,60 @@ test("v0.3.0 tahap2: implicit 2D graph classifier, parameter extractor (no x/y),
   assert.ok(html.includes('data-gpreset="x^2 + y^2 <= 9"'), "Missing Arsir preset");
 });
 
+test("v0.3.0 tahap3: conic & partial/gradient templates, keypad buttons, and paste normalization", () => {
+  // 1. Keypad templates include conics (circle/ellipse/hyperbola/parabola), partial, and grad
+  for (const id of [
+    "tpl_conic_circle",
+    "tpl_conic_ellipse",
+    "tpl_conic_hyperbola",
+    "tpl_conic_parabola",
+    "tpl_partial_deriv",
+    "tpl_gradient",
+  ]) {
+    assert.ok(
+      keypadTplMod.KEYPAD_CUSTOM_TEMPLATES.some((t) => t.id === id),
+      `Missing template ${id}`,
+    );
+  }
+  assert.ok(keypadTplMod.filterKeypadTemplates("parsial", "Kuliah").some((t) => t.key === "partial"));
+  assert.ok(keypadTplMod.filterKeypadTemplates("gradien", "Kuliah").some((t) => t.key === "grad"));
+  assert.ok(keypadTplMod.filterKeypadTemplates("elips", "SMA").some((t) => t.key === "conic_ellipse"));
+
+  // 2. Calculus Keypad tab includes partial & gradient buttons
+  const html = appTplMod.appTemplate();
+  assert.ok(html.includes('data-tap="\\frac{\\partial}{\\partial x}(#0)"'), "Missing partial x keypad key");
+  assert.ok(html.includes('data-tap="\\frac{\\partial}{\\partial y}(#0)"'), "Missing partial y keypad key");
+  assert.ok(html.includes('data-tap="\\nabla(#0)"'), "Missing nabla keypad key");
+
+  // 3. Partial & gradient clipboard normalization + strict negative guards
+  assert.equal(
+    clipboardMod.normalizePartialAndGradientSyntax("∂/∂x(x^2*y + sin(x*y))"),
+    "\\frac{\\partial}{\\partial x}(x^2*y + sin(x*y))",
+  );
+  assert.equal(
+    clipboardMod.normalizePartialAndGradientSyntax("\\partial / \\partial y (x^2*y + y^3)"),
+    "\\frac{\\partial}{\\partial y}(x^2*y + y^3)",
+  );
+  assert.equal(
+    clipboardMod.normalizePartialAndGradientSyntax("∇(x^2 + y^2)"),
+    "\\nabla(x^2 + y^2)",
+  );
+  // Negative guards: ordinary d/dx, partial(...), grad(...), and JSON stay untouched
+  assert.equal(clipboardMod.normalizePartialAndGradientSyntax("d/dx(x^2)"), "d/dx(x^2)");
+  assert.equal(
+    clipboardMod.normalizePartialAndGradientSyntax("partial(x^2*y, x)"),
+    "partial(x^2*y, x)",
+  );
+  assert.equal(
+    clipboardMod.normalizePartialAndGradientSyntax("grad(x^2*y + y^3)"),
+    "grad(x^2*y + y^3)",
+  );
+  assert.equal(
+    clipboardMod.normalizePartialAndGradientSyntax('{"op": "∂/∂x"}'),
+    '{"op": "∂/∂x"}',
+  );
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

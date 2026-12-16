@@ -5,9 +5,11 @@ use dashu::integer::IBig;
 
 use crate::calculus::{
     CalculusQuery, antiderivative_expr, generate_definite_integral_steps,
-    generate_derivative_steps, generate_indefinite_integral_steps, generate_limit_steps,
-    generate_stationary_points_steps, parse_calculus_query,
+    generate_derivative_steps, generate_gradient_steps, generate_indefinite_integral_steps,
+    generate_limit_steps, generate_partial_derivative_steps, generate_stationary_points_steps,
+    parse_calculus_query,
 };
+use crate::conic::{analyze_conic_str, is_conic_candidate_str, is_conic_equation_str};
 use crate::elementary::{
     eval_clock_angle_str, eval_lattice_call_str, eval_pie_chart_str, eval_ratio_scale_str,
     generate_lattice_mul_trace, is_clock_angle_expr_str, is_lattice_call_expr_str,
@@ -240,6 +242,20 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
                     subtitle: "Substitusi langsung atau turunkan 0/0".into(),
                 });
             }
+            CalculusQuery::PartialDerivative { var, .. } => {
+                methods.push(MethodInfo {
+                    id: "calc_partial".into(),
+                    title: format!("Turunan Parsial terhadap {var}"),
+                    subtitle: "Turunkan terhadap satu variabel dan tahan variabel lain sebagai konstanta".into(),
+                });
+            }
+            CalculusQuery::Gradient { .. } => {
+                methods.push(MethodInfo {
+                    id: "calc_gradient".into(),
+                    title: "Vektor Gradien".into(),
+                    subtitle: "Hitung turunan parsial tiap variabel lalu susun jadi vektor".into(),
+                });
+            }
         }
         return methods;
     }
@@ -302,8 +318,16 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
         return methods;
     }
 
-    // 1. Equations (`=`) -> Linear, Quadratic, or 2-variable linear relation.
+    // 1. Equations (`=`) -> Conic sections, Linear, Quadratic, or 2-variable linear relation.
     if is_equation_str(&cleaned) {
+        if is_conic_equation_str(&cleaned) {
+            methods.push(MethodInfo {
+                id: "conic_analysis".into(),
+                title: "Analisis Irisan Kerucut".into(),
+                subtitle: "Ubah ke bentuk baku dan cari pusat, fokus, puncak, serta asimtot/direktriks".into(),
+            });
+            return methods;
+        }
         if let Ok(outcome) = solve_equation_str(&cleaned, env) {
             match outcome {
                 EquationOutcome::Linear { .. } => {
@@ -411,6 +435,13 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
                 }
                 EquationOutcome::TruthCheck { .. } => {}
             }
+        }
+        if is_conic_candidate_str(&cleaned) {
+            methods.push(MethodInfo {
+                id: "conic_analysis".into(),
+                title: "Analisis Irisan Kerucut".into(),
+                subtitle: "Ubah ke bentuk baku parabola dan cari puncak, fokus, serta direktriks".into(),
+            });
         }
         return methods;
     }
@@ -1296,6 +1327,32 @@ pub fn generate_steps_by_method(
         "mat_gram_schmidt" => {
             let val = eval_matrix_target(&parse_expr(&cleaned)?, env)?;
             generate_gram_schmidt_steps(&val)
+        }
+        "conic_analysis" => {
+            let analysis = analyze_conic_str(&cleaned)?;
+            Ok(MethodStepsOutput::StepsList {
+                method_title: analysis.method_title,
+                summary_latex: analysis.summary_latex,
+                steps: analysis.steps,
+            })
+        }
+        "calc_partial" => {
+            let Some(CalculusQuery::PartialDerivative { var, body }) =
+                parse_calculus_query(&cleaned)
+            else {
+                return Err(MathError::InvalidStepInput(
+                    "Bukan notasi turunan parsial yang dikenali".into(),
+                ));
+            };
+            generate_partial_derivative_steps(&var, &body)
+        }
+        "calc_gradient" => {
+            let Some(CalculusQuery::Gradient { body }) = parse_calculus_query(&cleaned) else {
+                return Err(MathError::InvalidStepInput(
+                    "Bukan notasi vektor gradien yang dikenali".into(),
+                ));
+            };
+            generate_gradient_steps(&body)
         }
         "ode_rk4" => generate_ode_rk4_steps(&cleaned, env),
         "eq_newton_raphson" => generate_newton_raphson_steps(&cleaned, env),

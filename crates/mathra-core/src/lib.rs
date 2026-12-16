@@ -1,5 +1,6 @@
 pub mod board;
 pub mod calculus;
+pub mod conic;
 pub mod elementary;
 pub mod equation;
 pub mod error;
@@ -26,8 +27,15 @@ pub use board::{BoardHistory, BoardState, MathBlock, SCHEMA_VERSION};
 pub use calculus::{
     CalculusQuery, CalculusResult, DerivativeSample, IntegralVisualTrace, NewtonIterPoint,
     OdeStepPoint, RiemannBar, RiemannLevel, SlopeTick, StationaryMarker, antiderivative_expr,
-    calculus_str_to_latex, differentiate_expr, eval_calculus_str, integrate_gauss_kronrod_f64,
-    is_calculus_str, parse_calculus_query, simplify_expr,
+    calculus_str_to_latex, compute_gradient_components, differentiate_expr, eval_calculus_str,
+    eval_gradient, eval_partial_derivative, generate_definite_integral_steps,
+    generate_derivative_steps, generate_gradient_steps, generate_indefinite_integral_steps,
+    generate_limit_steps, generate_partial_derivative_steps, generate_stationary_points_steps,
+    integrate_gauss_kronrod_f64, is_calculus_str, ordered_gradient_vars, parse_calculus_query,
+    simplify_expr,
+};
+pub use conic::{
+    ConicAnalysis, ConicKind, analyze_conic_str, is_conic_candidate_str, is_conic_equation_str,
 };
 pub use elementary::{
     ClockAngleVisualTrace, LatticeCell, LatticeMulVisualTrace, PieChartVisualTrace, PieSliceItem,

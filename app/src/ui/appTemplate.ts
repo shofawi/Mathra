@@ -281,6 +281,9 @@ export function appTemplate(): string {
                 <button class="pad-key mat" data-seed="\\sum_{\\placeholder{}}^{\\placeholder{}}\\placeholder{}" data-tap="\\sum_{#0}^{#?}#?" data-sym="∑ □" type="button" title="Sigma kosong">∑ □</button>
                 <button class="pad-key mat" data-seed="\\sum_{i=1}^{5} i^2" data-sym="∑ i²" type="button" title="Contoh sigma">∑ i²</button>
                 <button class="pad-key mat" data-seed="\\prod_{\\placeholder{}}^{\\placeholder{}}\\placeholder{}" data-tap="\\prod_{#0}^{#?}#?" data-sym="∏ □" type="button" title="Produk kosong">∏ □</button>
+                <button class="pad-key mat" data-seed="\\frac{\\partial}{\\partial x}(x^2*y + sin(x*y))" data-tap="\\frac{\\partial}{\\partial x}(#0)" data-sym="∂/∂x" type="button" title="Turunan parsial terhadap x">∂/∂x</button>
+                <button class="pad-key mat" data-seed="\\frac{\\partial}{\\partial y}(x^2*y + y^3)" data-tap="\\frac{\\partial}{\\partial y}(#0)" data-sym="∂/∂y" type="button" title="Turunan parsial terhadap y">∂/∂y</button>
+                <button class="pad-key mat" data-seed="\\nabla(x^2*y + y^3)" data-tap="\\nabla(#0)" data-sym="∇f" type="button" title="Vektor gradien">∇f</button>
               </div>
             </div>
 

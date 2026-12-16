@@ -4,6 +4,7 @@ use crate::expr::{
 
 use super::CalculusQuery;
 use super::limit::parse_infinity_target;
+use super::partial::parse_partial_or_gradient_query;
 
 /// Returns `true` if `input` is a calculus notation (`\frac{d}{dx}`, `\int`, `\lim`, `diff(...)`, etc.).
 #[must_use]
@@ -18,6 +19,11 @@ pub fn parse_calculus_query(input: &str) -> Option<CalculusQuery> {
     let s = cleaned.trim();
     if s.is_empty() || has_unfilled_placeholder(s) {
         return None;
+    }
+
+    // 0. Multivariable partial derivatives (`\frac{\partial}{\partial x}`, `partial(...)`) & gradient (`\nabla`, `grad(...)`).
+    if let Some(pq) = parse_partial_or_gradient_query(s) {
+        return Some(pq);
     }
 
     // 1. `\frac{d}{dx}(...)` or `\frac{d}{dx} ...` or `d/dx(...)`
@@ -185,7 +191,7 @@ fn split_trailing_differential(s: &str) -> (String, String) {
     (trimmed.to_string(), "x".to_string())
 }
 
-fn strip_outer_parens(s: &str) -> &str {
+pub(super) fn strip_outer_parens(s: &str) -> &str {
     let s = s.trim();
     if let Some(inner) = s.strip_prefix(r"\left(").and_then(|t| t.strip_suffix(r"\right)")) {
         return inner.trim();
@@ -209,7 +215,7 @@ fn strip_outer_parens(s: &str) -> &str {
     s
 }
 
-fn strip_call<'a>(s: &'a str, name: &str) -> Option<&'a str> {
+pub(super) fn strip_call<'a>(s: &'a str, name: &str) -> Option<&'a str> {
     let rest = s.strip_prefix(name)?.trim();
     if rest.starts_with('(') && rest.ends_with(')') {
         Some(&rest[1..rest.len() - 1])
@@ -218,7 +224,7 @@ fn strip_call<'a>(s: &'a str, name: &str) -> Option<&'a str> {
     }
 }
 
-fn split_top_level_commas(s: &str) -> Vec<&str> {
+pub(super) fn split_top_level_commas(s: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut depth = 0usize;
     let mut start = 0usize;
@@ -327,6 +333,14 @@ pub fn calculus_str_to_latex(input: &str) -> Option<String> {
                 .unwrap_or_else(|| parse_expr(&target).map_or(target, |e| e.to_latex()));
             let b = parse_expr(&body).map_or(body, |e| e.to_latex());
             format!(r"\lim_{{{var} \to {t}}} {b}")
+        }
+        CalculusQuery::PartialDerivative { var, body } => {
+            let b = parse_expr(&body).map_or(body, |e| e.to_latex());
+            format!(r"\frac{{\partial}}{{\partial {var}}}\left({b}\right)")
+        }
+        CalculusQuery::Gradient { body } => {
+            let b = parse_expr(&body).map_or(body, |e| e.to_latex());
+            format!(r"\nabla \left({b}\right)")
         }
     })
 }

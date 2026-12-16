@@ -133,6 +133,21 @@ fn main() {
         "senilai(3 -> 12000, 5 -> ?)",
         "jam(03:30)",
         "0b1010 + 0b0101",
+        // v0.3.0 Tahap 3: Conic sections, partial derivatives & gradients
+        "x^2 + y^2 - 4*x + 6*y - 12 = 0",
+        "x^2 + y^2 = 0",
+        "x^2 + y^2 = -9",
+        "9*x^2 + 4*y^2 - 36*x + 8*y + 4 = 0",
+        "x^2/9 + y^2/4 = 1",
+        "x^2 - y^2 = 4",
+        "4*(x - 1)^2 - 9*(y + 2)^2 = 36",
+        "y^2 - 4*y - 8*x + 12 = 0",
+        "x^2 - 6*x - 4*y + 5 = 0",
+        r"\frac{\partial}{\partial x}(x^2*y + sin(x*y))",
+        r"\frac{\partial}{\partial y}(x^2*y + y^3)",
+        "partial(x^2*y + sin(x*y), x)",
+        r"\nabla(x^2*y + y^3)",
+        "grad(x^2 + y^2 + z^2)",
     ];
 
     let mut solver_samples = Vec::new();

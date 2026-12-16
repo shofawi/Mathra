@@ -119,6 +119,16 @@ fn deterministic_parser_and_router_fuzz_zero_panics() {
         "x^2 + y^2 = -9".into(),
         "1/x + 1/y = 1".into(),
         "x^2 + y^2 < -1".into(),
+        // Partial derivatives, gradients & malformed conics (0 panics)
+        r"\frac{\partial}{\partial}(x)".into(),
+        r"\frac{\partial}{\partial x}()".into(),
+        "partial(x^2)".into(),
+        "partial(, x)".into(),
+        "grad()".into(),
+        r"\nabla".into(),
+        "x^2 + y^2 = -5".into(),
+        "0*x^2 + 0*y^2 = 5".into(),
+        "x*y + x^2 = 1".into(),
         // Deeply nested fractions & parens (above MAX_PARSE_DEPTH = 128)
         format!("{}{}{}", r"\frac{1}{".repeat(160), "x", "}".repeat(160)),
         format!("{}x{}", "(".repeat(200), ")".repeat(200)),
