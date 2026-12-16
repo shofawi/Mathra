@@ -14,6 +14,8 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
@@ -903,6 +905,174 @@ function findChromiumBinary() {
   return null;
 }
 
+function reserveFreeLocalPort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      srv.close((err) => {
+        if (err) reject(err);
+        else resolve(port);
+      });
+    });
+  });
+}
+
+async function terminateChromeProcess(proc) {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
+  await new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      clearTimeout(giveUpTimer);
+      resolve();
+    };
+    proc.once("exit", finish);
+    try {
+      proc.kill("SIGTERM");
+    } catch {
+      finish();
+      return;
+    }
+    const killTimer = setTimeout(() => {
+      if (proc.exitCode === null && proc.signalCode === null) {
+        try {
+          proc.kill("SIGKILL");
+        } catch {
+          // ignore if already dead
+        }
+      }
+    }, 2000);
+    const giveUpTimer = setTimeout(finish, 3500);
+  });
+}
+
+function cleanupTempDir(dirPath) {
+  if (!dirPath) return;
+  try {
+    fs.rmSync(dirPath, { recursive: true, force: true });
+  } catch {
+    // best-effort temp dir cleanup
+  }
+}
+
+async function launchChromiumCdpOnce(chromeBin, attempt) {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `mathra-cdp-a${attempt}-`));
+  const cdpPort = await reserveFreeLocalPort();
+  const proc = spawn(
+    chromeBin,
+    [
+      "--headless=new",
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu",
+      "--disable-crash-reporter",
+      "--no-first-run",
+      "--no-default-browser-check",
+      `--user-data-dir=${userDataDir}`,
+      "--remote-debugging-address=127.0.0.1",
+      `--remote-debugging-port=${cdpPort}`,
+      "about:blank",
+    ],
+    { stdio: ["ignore", "ignore", "pipe"] },
+  );
+
+  let stderrBuf = "";
+  const formatStderrTail = () => {
+    const trimmed = stderrBuf.trim();
+    if (!trimmed) return "(no stderr output)";
+    return trimmed.length > 1200 ? `...${trimmed.slice(-1200)}` : trimmed;
+  };
+
+  try {
+    const wsUrl = await new Promise((resolve, reject) => {
+      let done = false;
+      let pollInFlight = false;
+
+      const finish = (err, url) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timeoutTimer);
+        clearInterval(pollTimer);
+        if (err) reject(err);
+        else resolve(url);
+      };
+
+      const timeoutTimer = setTimeout(() => {
+        finish(
+          new Error(
+            `Timed out waiting for Chromium CDP endpoint after 30000ms (attempt ${attempt}, port ${cdpPort}). Chrome stderr: ${formatStderrTail()}`,
+          ),
+        );
+      }, 30000);
+
+      proc.stderr.on("data", (chunk) => {
+        stderrBuf += chunk.toString();
+        const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+        if (m) {
+          finish(null, m[1]);
+        }
+      });
+
+      proc.on("error", (err) => {
+        finish(new Error(`Failed to spawn Chromium (attempt ${attempt}): ${err.message}. Chrome stderr: ${formatStderrTail()}`));
+      });
+
+      proc.on("exit", (code, signal) => {
+        finish(
+          new Error(
+            `Chromium exited prematurely (attempt ${attempt}, code=${code}, signal=${signal}): ${formatStderrTail()}`,
+          ),
+        );
+      });
+
+      const pollTimer = setInterval(async () => {
+        if (done || pollInFlight) return;
+        pollInFlight = true;
+        try {
+          const res = await fetch(`http://127.0.0.1:${cdpPort}/json/version`, {
+            signal: AbortSignal.timeout(1000),
+          });
+          if (res.ok) {
+            const info = await res.json();
+            if (info?.webSocketDebuggerUrl) {
+              finish(null, info.webSocketDebuggerUrl);
+            }
+          }
+        } catch {
+          // Endpoint not ready yet; keep polling until timeout or stderr match.
+        } finally {
+          pollInFlight = false;
+        }
+      }, 250);
+    });
+
+    return { proc, wsUrl, cdpPort, userDataDir };
+  } catch (err) {
+    await terminateChromeProcess(proc);
+    cleanupTempDir(userDataDir);
+    throw err;
+  }
+}
+
+async function launchChromiumCdpWithRetry(chromeBin) {
+  try {
+    return await launchChromiumCdpOnce(chromeBin, 1);
+  } catch (firstErr) {
+    try {
+      return await launchChromiumCdpOnce(chromeBin, 2);
+    } catch (secondErr) {
+      throw new Error(`${firstErr.message}\nRetry failed: ${secondErr.message}`);
+    }
+  }
+}
+
 async function runRealChromiumLayoutGuard(chromeBin) {
   const distDir = path.join(appDir, "dist");
   assert.ok(fs.existsSync(path.join(distDir, "index.html")), "app/dist/index.html must exist before browser layout guard (run npm run build)");
@@ -936,82 +1106,63 @@ async function runRealChromiumLayoutGuard(chromeBin) {
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}/`;
 
-  const proc = spawn(
-    chromeBin,
-    [
-      "--headless=new",
-      "--disable-gpu",
-      "--no-sandbox",
-      "--disable-dev-shm-usage",
-      "--remote-debugging-port=0",
-      "about:blank",
-    ],
-    { stdio: ["ignore", "pipe", "pipe"] },
-  );
-
-  const wsUrl = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Timed out waiting for Chromium CDP endpoint")), 12000);
-    let stderrBuf = "";
-    proc.stderr.on("data", (chunk) => {
-      stderrBuf += chunk.toString();
-      const m = stderrBuf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-      if (m) {
-        clearTimeout(timer);
-        resolve(m[1]);
-      }
-    });
-    proc.on("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Chromium exited prematurely (${code}): ${stderrBuf}`));
-    });
-  });
-
-  // Get first page target WebSocket
-  const parsedWs = new URL(wsUrl);
-  const targetsRes = await fetch(`http://127.0.0.1:${parsedWs.port}/json/list`);
-  const targets = await targetsRes.json();
-  const pageTarget = targets.find((t) => t.type === "page") || targets[0];
-  assert.ok(pageTarget?.webSocketDebuggerUrl, "No CDP page target found");
-
-  const ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener("open", resolve, { once: true });
-    ws.addEventListener("error", reject, { once: true });
-  });
-
-  let cdpId = 1;
-  const pending = new Map();
-  const pageErrors = [];
-  ws.addEventListener("message", (ev) => {
-    const msg = JSON.parse(String(ev.data));
-    if (msg.id && pending.has(msg.id)) {
-      const { resolve, reject } = pending.get(msg.id);
-      pending.delete(msg.id);
-      if (msg.error) reject(new Error(msg.error.message));
-      else resolve(msg.result);
-    } else if (msg.method === "Runtime.exceptionThrown") {
-      pageErrors.push(msg.params?.exceptionDetails?.text || "Runtime exception");
-    } else if (msg.method === "Runtime.consoleAPICalled" && msg.params?.type === "error") {
-      pageErrors.push((msg.params.args || []).map((a) => a.value ?? a.description ?? "").join(" "));
-    }
-  });
-
-  const cdp = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = cdpId++;
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-
-  const evalJs = async (expression) => {
-    const res = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-    if (res.exceptionDetails) {
-      throw new Error(`Browser eval failed: ${res.exceptionDetails.text}`);
-    }
-    return res.result?.value;
-  };
+  let proc = null;
+  let userDataDir = "";
+  let ws = null;
 
   try {
+    const launched = await launchChromiumCdpWithRetry(chromeBin);
+    proc = launched.proc;
+    userDataDir = launched.userDataDir;
+
+    // Get first page target WebSocket
+    const parsedWs = new URL(launched.wsUrl);
+    const targetsPort = parsedWs.port || String(launched.cdpPort);
+    const targetsRes = await fetch(`http://127.0.0.1:${targetsPort}/json/list`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    const targets = await targetsRes.json();
+    const pageTarget = targets.find((t) => t.type === "page") || targets[0];
+    assert.ok(pageTarget?.webSocketDebuggerUrl, "No CDP page target found");
+
+    ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve, { once: true });
+      ws.addEventListener("error", reject, { once: true });
+    });
+
+    let cdpId = 1;
+    const pending = new Map();
+    const pageErrors = [];
+    ws.addEventListener("message", (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      if (msg.id && pending.has(msg.id)) {
+        const { resolve, reject } = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message));
+        else resolve(msg.result);
+      } else if (msg.method === "Runtime.exceptionThrown") {
+        pageErrors.push(msg.params?.exceptionDetails?.text || "Runtime exception");
+      } else if (msg.method === "Runtime.consoleAPICalled" && msg.params?.type === "error") {
+        pageErrors.push((msg.params.args || []).map((a) => a.value ?? a.description ?? "").join(" "));
+      }
+    });
+
+    const cdp = (method, params = {}) =>
+      new Promise((resolve, reject) => {
+        const id = cdpId++;
+        pending.set(id, { resolve, reject });
+        ws.send(JSON.stringify({ id, method, params }));
+      });
+
+    const evalJs = async (expression) => {
+      const res = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+      if (res.exceptionDetails) {
+        throw new Error(`Browser eval failed: ${res.exceptionDetails.text}`);
+      }
+      return res.result?.value;
+    };
+
     await cdp("Page.enable");
     await cdp("Runtime.enable");
     // Inject Tauri IPC bridge backed by live Rust export before page scripts execute
@@ -1151,8 +1302,13 @@ async function runRealChromiumLayoutGuard(chromeBin) {
     }
     assert.equal(pageErrors.length, 0, `Browser page/console errors: ${pageErrors.join(" | ")}`);
   } finally {
-    ws.close();
-    proc.kill("SIGTERM");
+    try {
+      ws?.close();
+    } catch {
+      // ignore close errors
+    }
+    await terminateChromeProcess(proc);
+    cleanupTempDir(userDataDir);
     server.close();
   }
 }
