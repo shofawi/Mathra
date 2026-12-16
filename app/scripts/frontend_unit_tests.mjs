@@ -50,6 +50,7 @@ const stepPlayerMod = await bundleModule("src/ui/stepPlayer.ts", "stepPlayer.mjs
 const clipboardMod = await bundleModule("src/io/clipboardAndExport.ts", "clipboardAndExport.mjs");
 const keypadTplMod = await bundleModule("src/ui/keypadTemplates.ts", "keypadTemplates.mjs");
 const appTplMod = await bundleModule("src/ui/appTemplate.ts", "appTemplate.mjs");
+const implicitPlotMod = await bundleModule("src/graph/implicitPlot.ts", "implicitPlot.mjs");
 
 function assertCleanSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.includes("<svg") && svg.includes("</svg>"), `${label}: missing <svg>...</svg>`);
@@ -3555,6 +3556,60 @@ test("v0.2.10 tahap2: normalizeLogBaseSyntax normalizes log_a(b) forms safely wi
     ),
     "Keypad templates must include infinite geometric series S_inf pattern",
   );
+});
+
+test("v0.3.0 tahap2: implicit 2D graph classifier, parameter extractor (no x/y), fallback marching squares & presets", () => {
+  // 1. Classification: explicit vs implicit vs 2D inequality
+  assert.equal(implicitPlotMod.classifyGraphExpression("x^2 - 2"), "explicit");
+  assert.equal(implicitPlotMod.classifyGraphExpression("y = 2*x + 1"), "explicit");
+  assert.equal(implicitPlotMod.classifyGraphExpression("x^2 + y^2 = 16"), "implicit");
+  assert.equal(implicitPlotMod.classifyGraphExpression("x^2/9 + y^2/4 = 1"), "implicit");
+  assert.equal(implicitPlotMod.classifyGraphExpression("x = 3"), "implicit");
+  assert.equal(implicitPlotMod.classifyGraphExpression("y^2 = 4*x"), "implicit");
+  assert.equal(implicitPlotMod.classifyGraphExpression("x^2 + y^2 <= 9"), "inequality_2d");
+  assert.equal(implicitPlotMod.classifyGraphExpression("2x + y < 6"), "inequality_2d");
+  assert.equal(implicitPlotMod.classifyGraphExpression("y >= x^2 - 2"), "inequality_2d");
+  assert.equal(implicitPlotMod.classifyGraphExpression("x > 1"), "inequality_2d");
+
+  assert.equal(implicitPlotMod.getGraphKindBadge("explicit").label, "y=");
+  assert.equal(implicitPlotMod.getGraphKindBadge("implicit").label, "Implisit");
+  assert.equal(implicitPlotMod.getGraphKindBadge("inequality_2d").label, "Arsir");
+
+  // 2. Parameter extraction must NEVER include x, y, or math functions/constants
+  const params = implicitPlotMod.extractClientGraphParameters([
+    "x^2 + y^2 = r^2",
+    "a*x + b*y <= k",
+    "sin(x) + cos(y) = pi",
+  ]);
+  assert.deepEqual(params, ["a", "b", "k", "r"]);
+
+  // 3. Fallback synchronous JS marching squares & 2D shading
+  const circle = implicitPlotMod.sampleImplicitGraphFallback("x^2 + y^2 = 16", -6, 6, -6, 6, 800, 600, 64);
+  assert.equal(circle.kind, "implicit");
+  assert.equal(circle.strict, false);
+  assert.equal(circle.error, null);
+  assert.ok(circle.segments.length >= 40 * 4, "fallback circle must produce contour segments");
+  assert.equal(circle.fill_rects.length, 0);
+
+  const disk = implicitPlotMod.sampleImplicitGraphFallback("x^2 + y^2 <= 9", -6, 6, -6, 6, 800, 600, 64);
+  assert.equal(disk.kind, "inequality_2d");
+  assert.equal(disk.strict, false);
+  assert.ok(disk.segments.length > 0 && disk.fill_rects.length > 0);
+
+  const strictLine = implicitPlotMod.sampleImplicitGraphFallback("2x + y < 6", -6, 6, -6, 6, 800, 600, 64);
+  assert.equal(strictLine.kind, "inequality_2d");
+  assert.equal(strictLine.strict, true);
+  assert.ok(strictLine.segments.length > 0 && strictLine.fill_rects.length > 0);
+
+  const malformed = implicitPlotMod.sampleImplicitGraphFallback("x^2 + y^2 <= <= 4", -6, 6, -6, 6, 800, 600, 48);
+  assert.ok(typeof malformed.error === "string" && malformed.error.length > 0);
+
+  // 4. Studio Grafik preset chips exist in appTemplate
+  const html = appTplMod.appTemplate();
+  assert.ok(html.includes('data-gpreset="x^2 + y^2 = 16"'), "Missing Lingkaran preset");
+  assert.ok(html.includes('data-gpreset="x^2/9 + y^2/4 = 1"'), "Missing Elips preset");
+  assert.ok(html.includes('data-gpreset="x^2 - y^2 = 4"'), "Missing Hiperbola preset");
+  assert.ok(html.includes('data-gpreset="x^2 + y^2 <= 9"'), "Missing Arsir preset");
 });
 
 test.after(() => {

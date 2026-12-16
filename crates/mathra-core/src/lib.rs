@@ -89,8 +89,11 @@ pub use junior_high::{
     is_venn_expr_str,
 };
 pub use plotter::{
-    BatchedCurvesF32, GridTicks, SamplingConfig, Viewport, compute_grid_ticks, find_intersections,
-    find_roots, heckbert_nice_num, sample_curve_f64, sample_curves_batch_f32,
+    BatchedCurvesF32, GraphExprKind, GridTicks, ImplicitGraphSample, ImplicitSamplingConfig,
+    InequalityOp, ParsedGraphExpr, SamplingConfig, Viewport, classify_graph_expr,
+    compute_grid_ticks, extract_graph_parameters, find_intersections, find_roots,
+    heckbert_nice_num, parse_graph_expr_2d, sample_curve_f64, sample_curves_batch_f32,
+    sample_implicit_graph,
 };
 pub use radix::{
     RadixBitRow, RadixBitWeight, RadixDivRow, RadixEvalResult, RadixNibble, RadixVisualTrace,

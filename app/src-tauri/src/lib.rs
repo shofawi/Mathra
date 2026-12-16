@@ -1,4 +1,5 @@
 mod generator_cmd;
+mod graph_cmd;
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -9,25 +10,26 @@ use dashu::rational::RBig;
 use mathra_core::{
     AngleUnit, BinaryOp, BoardHistory, BoardState, CardTransform, ColumnMulTrace, EquationOutcome,
     ExactValue, GridTicks, HistogramBin, LineEquation, LinearEquationTrace, LinearStep, MathBlock,
-    MathError, MethodInfo, MethodStepsOutput, NormalProbResult, Point2D, PorogapitTrace,
-    RadixEvalResult, RegressionResult, SamplingConfig, Slope, StatsSummary, SubtermInfo,
-    TTestResult, Vec2D, Viewport, analyze_segment, attach_unit_to_expr, available_methods,
-    build_histogram, compute_grid_ticks, compute_normal_probability, eval_calculus_str,
-    eval_human_direct_expr_str, eval_radix_expr_str, eval_unit_expr_str,
+    MathError, MethodInfo, MethodStepsOutput, NormalProbResult, ParsedGraphExpr, Point2D,
+    PorogapitTrace, RadixEvalResult, RegressionResult, SamplingConfig, Slope, StatsSummary,
+    SubtermInfo, TTestResult, Vec2D, Viewport, analyze_segment, attach_unit_to_expr,
+    available_methods, build_histogram, compute_grid_ticks, compute_normal_probability,
+    eval_calculus_str, eval_human_direct_expr_str, eval_radix_expr_str, eval_unit_expr_str,
     eval_unit_expr_with_target, expr_str_to_interactive_latex, expr_str_to_latex,
-    extract_integer_binary_pair, find_intersections, find_roots, generate_column_multiplication,
-    generate_porogapit, generate_steps_by_method, has_unfilled_placeholder, is_calculus_str,
-    is_equation_str, is_human_direct_expr_str, is_inequality_str, is_ode_str, is_radix_expr_str,
-    is_system_str, is_unit_expr_str, list_editable_atoms, list_subterms, one_sample_t_test,
-    parse_expr, polynomial_regression, sample_curves_batch_f32, solve_equation_str,
-    solve_inequality_str, solve_linear_equation, solve_ode_rk4, solve_system_str, split_expr_str,
-    summarize, with_angle_unit,
+    extract_graph_parameters, extract_integer_binary_pair, find_intersections, find_roots,
+    generate_column_multiplication, generate_porogapit, generate_steps_by_method,
+    has_unfilled_placeholder, is_calculus_str, is_equation_str, is_human_direct_expr_str,
+    is_inequality_str, is_ode_str, is_radix_expr_str, is_system_str, is_unit_expr_str,
+    list_editable_atoms, list_subterms, one_sample_t_test, parse_expr, parse_graph_expr_2d,
+    polynomial_regression, sample_curves_batch_f32, solve_equation_str, solve_inequality_str,
+    solve_linear_equation, solve_ode_rk4, solve_system_str, split_expr_str, summarize,
+    with_angle_unit,
 };
 use serde::Serialize;
 use tauri::{State, ipc::Response};
 
-struct AppState {
-    history: Mutex<BoardHistory>,
+pub(crate) struct AppState {
+    pub(crate) history: Mutex<BoardHistory>,
 }
 
 impl AppState {
@@ -584,7 +586,7 @@ fn extract_exact_env(history: &BoardHistory) -> BTreeMap<String, ExactValue> {
     env
 }
 
-fn extract_f64_env(history: &BoardHistory) -> BTreeMap<String, f64> {
+pub(crate) fn extract_f64_env(history: &BoardHistory) -> BTreeMap<String, f64> {
     let mut env = BTreeMap::new();
     let current = history.current();
     if let Ok(evals) = current.evaluate_all() {
@@ -1159,8 +1161,8 @@ fn sample_curves_binary(
         if trimmed.is_empty() {
             continue;
         }
-        if let Ok(ast) = parse_expr(trimmed) {
-            parsed.push(ast);
+        if let Ok(ParsedGraphExpr::Explicit { rhs }) = parse_graph_expr_2d(trimmed) {
+            parsed.push(rhs);
             valid_indices.push(idx);
         }
     }
@@ -1229,8 +1231,8 @@ fn compute_grid_and_roots(
 
     let mut parsed = Vec::new();
     for src in &expressions {
-        if let Ok(ast) = parse_expr(src.trim()) {
-            parsed.push(ast);
+        if let Ok(ParsedGraphExpr::Explicit { rhs }) = parse_graph_expr_2d(src.trim()) {
+            parsed.push(rhs);
         }
     }
 
@@ -1277,23 +1279,10 @@ fn compute_grid_and_roots(
     })
 }
 
-/// Extracts all free parameter names (excluding `x` and built-in constants) from curve expressions.
+/// Extracts all free parameter names (excluding `x`, `y`, and built-in constants) from curve expressions.
 #[tauri::command]
 fn list_curve_parameters(expressions: Vec<String>) -> Vec<String> {
-    let mut vars = std::collections::BTreeSet::new();
-    for src in &expressions {
-        if let Ok(ast) = parse_expr(src.trim()) {
-            for name in ast.referenced_vars() {
-                if !matches!(
-                    name.as_str(),
-                    "x" | "pi" | "π" | "e" | "tau" | "inf" | "infinity"
-                ) {
-                    vars.insert(name);
-                }
-            }
-        }
-    }
-    vars.into_iter().collect()
+    extract_graph_parameters(&expressions)
 }
 
 #[derive(Serialize)]
@@ -1933,6 +1922,7 @@ pub fn run() {
             export_mathra_json,
             import_mathra_json,
             sample_curves_binary,
+            graph_cmd::sample_implicit_graphs,
             compute_grid_and_roots,
             list_curve_parameters,
             analyze_points_and_vectors,

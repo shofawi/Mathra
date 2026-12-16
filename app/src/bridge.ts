@@ -1,4 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
+import {
+  type GraphExprKind,
+  type ImplicitGraphSampleDto,
+  extractClientGraphParameters,
+  sampleImplicitGraphFallback,
+} from "./graph/implicitPlot";
+
+export type { GraphExprKind, ImplicitGraphSampleDto };
 
 export interface MathBlock {
   id: string;
@@ -1310,8 +1318,61 @@ export async function computeGridAndRoots(
   });
 }
 
+export async function sampleImplicitGraphs(
+  expressions: string[],
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+  widthPx: number,
+  heightPx: number,
+  resolution?: number,
+  params?: Record<string, number>,
+): Promise<ImplicitGraphSampleDto[]> {
+  if (isTauriRuntime()) {
+    try {
+      const res = await invoke<ImplicitGraphSampleDto[]>("sample_implicit_graphs", {
+        expressions,
+        xMin,
+        xMax,
+        yMin,
+        yMax,
+        widthPx,
+        heightPx,
+        resolution: resolution ?? null,
+        params: params && Object.keys(params).length > 0 ? params : null,
+      });
+      if (Array.isArray(res)) return res;
+    } catch {
+      // Fallback to local JS marching squares if running under a minimal preview shim.
+    }
+  }
+  return expressions.map((expr) =>
+    sampleImplicitGraphFallback(
+      expr,
+      xMin,
+      xMax,
+      yMin,
+      yMax,
+      widthPx,
+      heightPx,
+      resolution ?? 80,
+      params ?? {},
+    ),
+  );
+}
+
 export async function listCurveParameters(expressions: string[]): Promise<string[]> {
-  return invoke<string[]>("list_curve_parameters", { expressions });
+  if (!isTauriRuntime()) {
+    return extractClientGraphParameters(expressions);
+  }
+  try {
+    const res = await invoke<string[]>("list_curve_parameters", { expressions });
+    if (Array.isArray(res)) return res;
+  } catch {
+    // Fallback to client detector if Tauri shim doesn't handle list_curve_parameters.
+  }
+  return extractClientGraphParameters(expressions);
 }
 
 export async function analyzePointsAndVectors(

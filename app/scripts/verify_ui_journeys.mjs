@@ -828,6 +828,31 @@ tplSearch.value = "";
 tplSearch.dispatchEvent(new MockEvent("input"));
 assertZeroKatexErrors("Journey 4: Keypad Templat insertion");
 
+// ---------------------------------------------------------------------------
+// GOLDEN JOURNEY 5: Studio Grafik -> Kurva Implisit & Daerah Arsiran 2D
+// ---------------------------------------------------------------------------
+const graphPresetBtns = doc.querySelectorAll(".graph-preset-chip");
+const circlePresetBtn = graphPresetBtns.find((b) => b.dataset.gpreset === "x^2 + y^2 = 16");
+assert.ok(circlePresetBtn, "Journey 5: Lingkaran preset button must exist");
+circlePresetBtn.click();
+await new Promise((r) => setTimeout(r, 35));
+assert.ok(doc.getElementById("panel-graph").classList.contains("active"), "Journey 5: Grafik tab must activate");
+assert.ok(
+  doc.querySelector("#curve-list .curve-kind-badge.is-implicit"),
+  "Journey 5: Lingkaran preset must display Implisit badge",
+);
+assertZeroKatexErrors("Journey 5: Studio Grafik implicit circle");
+
+const shadePresetBtn = graphPresetBtns.find((b) => b.dataset.gpreset === "x^2 + y^2 <= 9");
+assert.ok(shadePresetBtn, "Journey 5: Arsir preset button must exist");
+shadePresetBtn.click();
+await new Promise((r) => setTimeout(r, 35));
+assert.ok(
+  doc.querySelector("#curve-list .curve-kind-badge.is-inequality_2d"),
+  "Journey 5: Arsir preset must display Arsir badge",
+);
+assertZeroKatexErrors("Journey 5: Studio Grafik 2D inequality shading");
+
 assert.equal(consoleErrors.length, 0, `Console errors during Golden Journeys: ${consoleErrors.join(" | ")}`);
 
 // ---------------------------------------------------------------------------
@@ -1276,6 +1301,24 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         await nextFrame();
         const practiceOverflow = document.documentElement.scrollWidth - window.innerWidth;
         const practiceIssues = checkVisibleRects([".topbar", ".practice-hud", "#practice-sector-progress"]);
+
+        // Switch to Grafik tab and verify implicit circle + 2D shaded inequality presets
+        document.querySelector('.mode-tab[data-tab="graph"]')?.click();
+        await nextFrame();
+        const graphSidebar = document.getElementById("graph-sidebar");
+        if (graphSidebar && graphSidebar.classList.contains("is-collapsed")) {
+          document.getElementById("btn-graph-panel-toggle")?.click();
+          await nextFrame();
+        }
+        document.querySelector('.graph-preset-chip[data-gpreset="x^2 + y^2 = 16"]')?.click();
+        await nextFrame();
+        const hasImplicitBadge = Boolean(document.querySelector("#curve-list .curve-kind-badge.is-implicit"));
+        document.querySelector('.graph-preset-chip[data-gpreset="x^2 + y^2 <= 9"]')?.click();
+        await nextFrame();
+        const hasIneqBadge = Boolean(document.querySelector("#curve-list .curve-kind-badge.is-inequality_2d"));
+        const graphOverflow = document.documentElement.scrollWidth - window.innerWidth;
+        const graphIssues = checkVisibleRects([".topbar", "#graph-sidebar", ".graph-presets", "#curve-list"]);
+
         const katexErrs = document.querySelectorAll(".katex-error").length;
         return {
           boardOverflow,
@@ -1286,6 +1329,10 @@ async function runRealChromiumLayoutGuard(chromeBin) {
           insertedTplVal,
           practiceOverflow,
           practiceIssues,
+          graphOverflow,
+          graphIssues,
+          hasImplicitBadge,
+          hasIneqBadge,
           katexErrs,
         };
       })()`);
@@ -1298,6 +1345,10 @@ async function runRealChromiumLayoutGuard(chromeBin) {
       assert.ok(metrics.insertedTplVal.length > 0, `[${vp.name}] Clicking a Keypad Templat card must fill math-input`);
       assert.ok(metrics.practiceOverflow <= 1, `[${vp.name}] Practice horizontal overflow: +${metrics.practiceOverflow}px`);
       assert.deepEqual(metrics.practiceIssues, [], `[${vp.name}] Practice layout issues: ${metrics.practiceIssues.join("; ")}`);
+      assert.ok(metrics.hasImplicitBadge, `[${vp.name}] Studio Grafik must show Implisit badge for x^2 + y^2 = 16`);
+      assert.ok(metrics.hasIneqBadge, `[${vp.name}] Studio Grafik must show Arsir badge for x^2 + y^2 <= 9`);
+      assert.ok(metrics.graphOverflow <= 1, `[${vp.name}] Studio Grafik horizontal overflow: +${metrics.graphOverflow}px`);
+      assert.deepEqual(metrics.graphIssues, [], `[${vp.name}] Studio Grafik layout issues: ${metrics.graphIssues.join("; ")}`);
       assert.equal(metrics.katexErrs, 0, `[${vp.name}] Found ${metrics.katexErrs} .katex-error elements`);
     }
     assert.equal(pageErrors.length, 0, `Browser page/console errors: ${pageErrors.join(" | ")}`);
@@ -1325,5 +1376,5 @@ if (chromeBin) {
 console.error = origErr;
 const elapsedMs = (performance.now() - tStart).toFixed(0);
 console.log(
-  `[Layer 3] Golden User Journeys (4/4) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
+  `[Layer 3] Golden User Journeys (5/5) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
 );

@@ -574,7 +574,7 @@ export function appTemplate(): string {
       <section id="panel-graph" class="panel-view">
         <aside id="graph-sidebar" class="graph-sidebar">
           <div class="section-head">
-            <span class="section-title">Kurva y = f(x)</span>
+            <span class="section-title">Kurva &amp; daerah 2D</span>
             <div style="display:flex;gap:4px">
               <button id="btn-add-curve" class="btn-primary" type="button" style="min-height:28px;padding:5px 9px">+ Kurva</button>
               <button id="btn-graph-panel-close" class="card-menu-btn graph-panel-close-btn" type="button" title="Lipat panel">×</button>
@@ -585,6 +585,10 @@ export function appTemplate(): string {
             <button class="graph-preset-chip" data-gpreset="a*sin(b*x + c)" type="button">Gelombang</button>
             <button class="graph-preset-chip" data-gpreset="a*x^2 + b*x + c" type="button">Parabola</button>
             <button class="graph-preset-chip" data-gpreset="k*exp(r*x)" type="button">Eksponen</button>
+            <button class="graph-preset-chip" data-gpreset="x^2 + y^2 = 16" type="button">Lingkaran</button>
+            <button class="graph-preset-chip" data-gpreset="x^2/9 + y^2/4 = 1" type="button">Elips</button>
+            <button class="graph-preset-chip" data-gpreset="x^2 - y^2 = 4" type="button">Hiperbola</button>
+            <button class="graph-preset-chip" data-gpreset="x^2 + y^2 <= 9" type="button">Arsir</button>
           </div>
 
           <div id="curve-list" style="display:flex;flex-direction:column;gap:6px"></div>
@@ -602,7 +606,7 @@ export function appTemplate(): string {
           </div>
 
           <div class="formula-note" style="margin-top:4px">
-            Ketuk kurva atau titik merah/hijau/ungu untuk melihat koordinat (x, y). Aktifkan <strong>Trace</strong> untuk menggeser sepanjang kurva.
+            Bisa tulis fungsi <code>y = f(x)</code>, persamaan implisit (<code>x^2 + y^2 = 16</code>), atau daerah arsiran (<code>x^2 + y^2 &lt;= 9</code>). Ketuk kurva untuk melihat koordinat.
           </div>
         </aside>
 

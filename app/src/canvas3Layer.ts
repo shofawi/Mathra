@@ -7,10 +7,13 @@ import {
   type BatchedCurvesBinary,
   type GeometryHudDto,
   type GridAndRootsDto,
+  type ImplicitGraphSampleDto,
   analyzePointsAndVectors,
   computeGridAndRoots,
   sampleCurvesBinary,
+  sampleImplicitGraphs,
 } from "./bridge";
+import { classifyGraphExpression, drawImplicitGraphSamples } from "./graph/implicitPlot";
 
 export type { BoardBackgroundStyle };
 export type CanvasTheme = "light" | "dark";
@@ -67,6 +70,7 @@ export interface CanvasCallbacks {
   onGeometryHud?: (hud: GeometryHudDto, a: DragPoint, b: DragPoint) => void;
   onViewportTransform?: (isInteractive?: boolean) => void;
   onStrokesChange?: () => void;
+  onImplicitSamples?: (curves: CurveItem[], samples: (ImplicitGraphSampleDto | null)[]) => void;
 }
 
 /**
@@ -126,6 +130,9 @@ export class MathraCanvas3Layer {
   private latestHud: GeometryHudDto | null = null;
   private latestGrid: GridAndRootsDto | null = null;
   private latestBatch: BatchedCurvesBinary | null = null;
+  private latestImplicitSamples: (ImplicitGraphSampleDto | null)[] = [];
+  private implicitSettleTimer: number | null = null;
+  private implicitInteractive = false;
   private latestVisibleCurves: CurveItem[] = [];
   private branchLinks: BoardBranchLink[] = [];
 
@@ -363,7 +370,7 @@ export class MathraCanvas3Layer {
       this.drawLayer2Curves(this.latestVisibleCurves);
       this.drawLayer3Active();
     }
-    this.scheduleViewportSync();
+    this.scheduleViewportSync(isInteractive);
   }
 
   public getZoomFactor(): number {
@@ -618,7 +625,7 @@ export class MathraCanvas3Layer {
         } else if (this.showCartesian) {
           this.drawLayer2Curves(this.latestVisibleCurves);
           this.drawLayer3Active();
-          this.scheduleViewportSync();
+          this.scheduleViewportSync(true);
         }
       }
     });
@@ -717,12 +724,21 @@ export class MathraCanvas3Layer {
     };
   }
 
-  /** Syncs Layer 1 (Grid) + Layer 2 (Binary Curves) + Layer 3 (Active) after viewport/curve change. */
-  public scheduleViewportSync(): void {
+  /** Syncs Layer 1 (Grid) + Layer 2 (Binary + Implicit Curves) + Layer 3 (Active) after viewport/curve change. */
+  public scheduleViewportSync(isInteractive = false): void {
     if (this.boardOnly) {
       this.drawLayer1Grid();
       this.drawLayer2Strokes();
       return;
+    }
+    if (isInteractive) {
+      this.implicitInteractive = true;
+      if (this.implicitSettleTimer !== null) window.clearTimeout(this.implicitSettleTimer);
+      this.implicitSettleTimer = window.setTimeout(() => {
+        this.implicitSettleTimer = null;
+        this.implicitInteractive = false;
+        this.scheduleViewportSync(false);
+      }, 140);
     }
     if (this.viewportFetchPending) return;
     this.viewportFetchPending = true;
@@ -741,24 +757,25 @@ export class MathraCanvas3Layer {
 
     const visibleCurves = this.curves.filter((c) => c.visible && c.expression.trim().length > 0);
     const exprs = visibleCurves.map((c) => c.expression);
+    const hasImplicit = exprs.some((e) => classifyGraphExpression(e) !== "explicit");
+    const implicitRes = this.implicitInteractive ? 56 : 112;
 
-    try {
-      const [gridRes, batchRes] = await Promise.all([
-        computeGridAndRoots(exprs, xMin, xMax, yMin, yMax, this.params),
-        sampleCurvesBinary(exprs, xMin, xMax, yMin, yMax, this.width, this.height, this.params),
-      ]);
-
-      if (token !== this.fetchToken) return;
-      this.latestGrid = gridRes;
-      this.latestBatch = batchRes;
-      this.latestVisibleCurves = visibleCurves;
-
-      this.drawLayer1Grid();
-      this.drawLayer2Curves(visibleCurves);
-      this.drawLayer3Active();
-    } catch {
-      // Keep previous frame intact if transient IPC call fails.
-    }
+    const [gridRes, batchRes, implicitSamples] = await Promise.all([
+      computeGridAndRoots(exprs, xMin, xMax, yMin, yMax, this.params).catch(() => null),
+      sampleCurvesBinary(exprs, xMin, xMax, yMin, yMax, this.width, this.height, this.params).catch(() => null),
+      hasImplicit
+        ? sampleImplicitGraphs(exprs, xMin, xMax, yMin, yMax, this.width, this.height, implicitRes, this.params).catch(() => [])
+        : Promise.resolve([]),
+    ]);
+    if (token !== this.fetchToken) return;
+    if (gridRes) this.latestGrid = gridRes;
+    if (batchRes) this.latestBatch = batchRes;
+    this.latestImplicitSamples = hasImplicit ? implicitSamples : [];
+    this.latestVisibleCurves = visibleCurves;
+    this.callbacks.onImplicitSamples?.(visibleCurves, this.latestImplicitSamples);
+    this.drawLayer1Grid();
+    this.drawLayer2Curves(visibleCurves);
+    this.drawLayer3Active();
   }
 
   private updateTraceAtScreen(sx: number, sy: number, broadSearch: boolean): void {
@@ -1020,10 +1037,20 @@ export class MathraCanvas3Layer {
     ctx.clearRect(0, 0, this.width, this.height);
 
     if (this.boardOnly || !this.showCartesian) return;
+    const isDark = this.theme === "dark";
+    if (this.latestImplicitSamples.length > 0) {
+      drawImplicitGraphSamples(
+        ctx,
+        this.latestImplicitSamples,
+        visibleCurves.map((c) => c.color),
+        isDark,
+        (wx) => this.worldToScreenX(wx),
+        (wy) => this.worldToScreenY(wy),
+      );
+    }
+
     const batch = this.latestBatch;
     if (!batch) return;
-
-    const isDark = this.theme === "dark";
     const pts = batch.points;
     ctx.lineJoin = "round";
     ctx.lineCap = "round";

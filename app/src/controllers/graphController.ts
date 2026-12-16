@@ -1,5 +1,6 @@
 import { isTauriRuntime, listCurveParameters } from "../bridge";
 import { MathraCanvas3Layer } from "../canvas3Layer";
+import { classifyGraphExpression, getGraphKindBadge } from "../graph/implicitPlot";
 import {
   escapeHtml,
   renderKatexHtml,
@@ -14,8 +15,29 @@ import {
 export function mountGraphController(ctx: AppContext): void {
   const { graphStage, hudEl } = ctx.dom;
   const { curves } = ctx.state;
+  const curveErrorById = new Map<string, string | null>();
+  const syncCurveRowErrors = () => {
+    curveListEl.querySelectorAll<HTMLElement>(".curve-row[data-curve-id]").forEach((row) => {
+      const id = row.dataset.curveId ?? "";
+      const errMsg = curveErrorById.get(id) ?? null;
+      const errEl = row.querySelector<HTMLElement>(".curve-row-error");
+      if (errEl) {
+        errEl.textContent = errMsg ?? "";
+        errEl.hidden = !errMsg;
+      }
+    });
+  };
+
   ctx.state.graphCanvas = new MathraCanvas3Layer(graphStage, {
     boardOnly: false,
+    onImplicitSamples: (visibleCurves, samples) => {
+      curveErrorById.clear();
+      visibleCurves.forEach((c, i) => {
+        const s = samples[i];
+        if (s?.error) curveErrorById.set(c.id, s.error);
+      });
+      syncCurveRowErrors();
+    },
     onGeometryHud: (hud) => {
       hudEl.innerHTML = `
         <div class="hud-metric">
@@ -205,7 +227,6 @@ export function mountGraphController(ctx: AppContext): void {
   };
 
   const detectCurveParameters = async () => {
-    if (!isTauriRuntime()) return;
     const exprs = curves.map((c) => c.expression).filter((s) => s.trim().length > 0);
     try {
       detectedMissingParams = await listCurveParameters(exprs);
@@ -320,6 +341,7 @@ export function mountGraphController(ctx: AppContext): void {
   const VALID_PARAM_RE = /^[a-zA-Z\u0370-\u03FF][a-zA-Z0-9_\u0370-\u03FF]{0,11}$/;
   const RESERVED_PARAM_NAMES = new Set([
     "x",
+    "y",
     "pi",
     "π",
     "e",
@@ -327,20 +349,26 @@ export function mountGraphController(ctx: AppContext): void {
     "sin",
     "cos",
     "tan",
+    "sec",
+    "csc",
+    "cot",
     "asin",
     "acos",
     "atan",
     "ln",
     "log",
+    "log10",
     "exp",
     "sqrt",
     "abs",
+    "floor",
+    "ceil",
   ]);
 
   const addGraphParameter = (rawName: string, refresh = true) => {
     const name = rawName.trim();
     if (!VALID_PARAM_RE.test(name) || RESERVED_PARAM_NAMES.has(name.toLowerCase())) {
-      showToast("Nama parameter harus huruf (selain x, pi, e, sin, dll.)");
+      showToast("Nama parameter harus huruf (selain x, y, pi, e, sin, dll.)");
       return;
     }
     if (graphParams.some((p) => p.name === name)) {
@@ -398,14 +426,29 @@ export function mountGraphController(ctx: AppContext): void {
   const renderCurvesList = () => {
     curveListEl.innerHTML = "";
     curves.forEach((curve, idx) => {
+      const kind = classifyGraphExpression(curve.expression);
+      const badge = getGraphKindBadge(kind);
+      const errMsg = curveErrorById.get(curve.id) ?? "";
       const row = document.createElement("div");
       row.className = curve.visible ? "curve-row" : "curve-row is-hidden-curve";
+      row.dataset.curveId = curve.id;
       row.innerHTML = `
-        <button class="curve-swatch-btn" type="button" title="${curve.visible ? "Sembunyikan kurva" : "Tampilkan kurva"}" style="background:${curve.visible ? curve.color : "transparent"};border-color:${curve.color}"></button>
-        <span style="font:600 12px var(--font-mono);color:var(--ink-muted)">y=</span>
-        <input class="curve-input" value="${curve.expression.replace(/"/g, "&quot;")}" />
-        <button class="btn-subtle curve-del-btn" type="button" style="padding:3px 7px;min-height:26px;min-width:26px">×</button>
+        <div class="curve-row-main">
+          <button class="curve-swatch-btn" type="button" title="${curve.visible ? "Sembunyikan kurva" : "Tampilkan kurva"}" style="background:${curve.visible ? curve.color : "transparent"};border-color:${curve.color}"></button>
+          <span class="curve-kind-badge is-${kind}" title="${escapeHtml(badge.title)}">${escapeHtml(badge.label)}</span>
+          <input class="curve-input" value="${curve.expression.replace(/"/g, "&quot;")}" aria-label="Rumus kurva atau pertidaksamaan 2D" />
+          <button class="btn-subtle curve-del-btn" type="button" style="padding:3px 7px;min-height:26px;min-width:26px">×</button>
+        </div>
+        <div class="curve-row-error" ${errMsg ? "" : "hidden"}>${escapeHtml(errMsg)}</div>
       `;
+      const badgeEl = row.querySelector<HTMLElement>(".curve-kind-badge")!;
+      const updateRowBadge = (val: string) => {
+        const nextKind = classifyGraphExpression(val);
+        const nextBadge = getGraphKindBadge(nextKind);
+        badgeEl.className = `curve-kind-badge is-${nextKind}`;
+        badgeEl.textContent = nextBadge.label;
+        badgeEl.title = nextBadge.title;
+      };
       row.querySelector(".curve-swatch-btn")!.addEventListener("click", () => {
         curve.visible = !curve.visible;
         renderCurvesList();
@@ -414,6 +457,7 @@ export function mountGraphController(ctx: AppContext): void {
       const inp = row.querySelector("input")!;
       inp.addEventListener("input", () => {
         curve.expression = inp.value;
+        updateRowBadge(inp.value);
         if (curveInputDebounce !== null) clearTimeout(curveInputDebounce);
         curveInputDebounce = window.setTimeout(() => {
           syncCurvesAndDetect();
@@ -421,10 +465,12 @@ export function mountGraphController(ctx: AppContext): void {
       });
       inp.addEventListener("change", () => {
         curve.expression = inp.value;
+        updateRowBadge(inp.value);
         syncCurvesAndDetect();
       });
       row.querySelector(".curve-del-btn")!.addEventListener("click", () => {
         curves.splice(idx, 1);
+        curveErrorById.delete(curve.id);
         renderCurvesList();
         syncCurvesAndDetect();
       });
@@ -435,23 +481,22 @@ export function mountGraphController(ctx: AppContext): void {
   const plotExpressionInGraph = async (expr: string, replaceAll = false) => {
     if (replaceAll) {
       curves.length = 0;
+      curveErrorById.clear();
     }
     const color = CURVE_PALETTE[curves.length % CURVE_PALETTE.length];
     curves.push({ id: `c_${Date.now()}`, expression: expr, color, visible: true });
     renderCurvesList();
     ctx.actions.switchModeTab("graph");
-    if (isTauriRuntime()) {
-      try {
-        const found = await listCurveParameters(curves.map((c) => c.expression));
-        detectedMissingParams = found;
-        for (const pname of found) {
-          if (!graphParams.some((p) => p.name === pname)) {
-            addGraphParameter(pname, false);
-          }
+    try {
+      const found = await listCurveParameters(curves.map((c) => c.expression));
+      detectedMissingParams = found;
+      for (const pname of found) {
+        if (!graphParams.some((p) => p.name === pname)) {
+          addGraphParameter(pname, false);
         }
-      } catch {
-        // ignore detection errors
       }
+    } catch {
+      // ignore detection errors
     }
     renderParamsList();
     renderParamDetectBar();
@@ -464,7 +509,8 @@ export function mountGraphController(ctx: AppContext): void {
       const expr = chip.dataset.gpreset;
       if (expr) {
         void plotExpressionInGraph(expr, true);
-        showToast(`Preset dimuat: y = ${expr}`);
+        const kind = classifyGraphExpression(expr);
+        showToast(kind === "explicit" ? `Preset dimuat: y = ${expr}` : `Preset dimuat: ${expr}`);
       }
     });
   });
@@ -479,19 +525,17 @@ export function mountGraphController(ctx: AppContext): void {
   renderCurvesList();
   renderParamsList();
 
-  if (!isTauriRuntime()) {
-    const errEl = document.getElementById("board-error");
-    if (errEl) {
-      errEl.textContent = "Jalankan via `npm run tauri dev` agar mesin Rust mathra-core aktif.";
-    }
-    return;
-  }
-
-
   ctx.actions.pushGraphParamsToCanvas = pushGraphParamsToCanvas;
   ctx.actions.ensureParamAnimLoop = ensureParamAnimLoop;
   ctx.actions.detectCurveParameters = detectCurveParameters;
   ctx.actions.renderCurvesList = renderCurvesList;
   ctx.actions.plotExpressionInGraph = plotExpressionInGraph;
+
+  if (!isTauriRuntime()) {
+    const errEl = document.getElementById("board-error");
+    if (errEl) {
+      errEl.textContent = "Jalankan via `npm run tauri dev` agar mesin Rust mathra-core aktif.";
+    }
+  }
 
 }

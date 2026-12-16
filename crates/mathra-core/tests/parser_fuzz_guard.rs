@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use mathra_core::{
-    available_methods, eval_str, expr_str_to_latex, generate_steps_by_method, parse_expr,
+    ImplicitSamplingConfig, Viewport, available_methods, eval_str, expr_str_to_latex,
+    generate_steps_by_method, parse_expr, sample_implicit_graph,
 };
 
 struct XorShift64(u64);
@@ -111,6 +112,13 @@ fn deterministic_parser_and_router_fuzz_zero_panics() {
         "cot(0)".into(),
         "log_1(8)".into(),
         "log_2(-4)".into(),
+        // Implicit 2D curves & inequalities (malformed, empty sets, poles, 0 panics)
+        "x^2 + y^2 =".into(),
+        "x^2 + y^2 <= <= 4".into(),
+        "1/0 + y = 1".into(),
+        "x^2 + y^2 = -9".into(),
+        "1/x + 1/y = 1".into(),
+        "x^2 + y^2 < -1".into(),
         // Deeply nested fractions & parens (above MAX_PARSE_DEPTH = 128)
         format!("{}{}{}", r"\frac{1}{".repeat(160), "x", "}".repeat(160)),
         format!("{}x{}", "(".repeat(200), ")".repeat(200)),
@@ -181,10 +189,23 @@ fn deterministic_parser_and_router_fuzz_zero_panics() {
         corpus.push(chars.into_iter().collect());
     }
 
+    let f64_env = BTreeMap::new();
+    let fuzz_vp = Viewport::new(-5.0, 5.0, -5.0, 5.0, 400.0, 400.0);
+    let fuzz_cfg = ImplicitSamplingConfig {
+        resolution: 20,
+        max_segments: 1024,
+        max_fill_rects: 1024,
+    };
+
     for input in &corpus {
         let _ = parse_expr(input);
         let _ = eval_str(input);
         let _ = expr_str_to_latex(input);
+        if input.contains('=') || input.contains('<') || input.contains('>') {
+            let imp = sample_implicit_graph(input, &f64_env, &fuzz_vp, &fuzz_cfg);
+            assert!(imp.segments.iter().all(|v| v.is_finite()));
+            assert!(imp.fill_rects.iter().all(|v| v.is_finite()));
+        }
         let methods = available_methods(input, &env);
         for m in methods.iter().take(3) {
             let _ = generate_steps_by_method(input, &m.id, &env);
