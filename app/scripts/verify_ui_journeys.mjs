@@ -949,14 +949,34 @@ assert.equal(Boolean(globalThis.window.mathVirtualKeyboard?.visible), false, "Jo
 kbdAbcBtn.click();
 assert.equal(abcPaneEl.hidden, true, "Journey 6: toggling ⌨ abc again closes Alpha pane");
 
-// Guard: submitting conditional in Tahap 1 must NOT send unsupported `jika(...)` to board
+// 6C. End-to-end Diketahui -> Cari nilai submit (multi-target) -> Jika/Cari cards on Board -> Solve!
 const upsertsBeforeCond = ipcCalls.filter((c) => c.cmd === "upsert_board_block").length;
-targetFields[0].value = "3*x + y";
+mathInput.value = "x + 1/x = 4";
+mathInput.dispatchEvent(new MockEvent("input"));
+targetFields[0].value = "x^2 + 1/x^2";
+targetFields[1].value = "x^4 + 1/x^4";
 addBtn.click();
-await new Promise((r) => setTimeout(r, 20));
+await new Promise((r) => setTimeout(r, 45));
 const upsertsAfterCond = ipcCalls.filter((c) => c.cmd === "upsert_board_block").length;
-assert.equal(upsertsAfterCond, upsertsBeforeCond, "Journey 6: Tahap 1 conditional submit must not send raw jika(...) card to Rust");
-assertZeroKatexErrors("Journey 6: Composer targets + zoom + focus + abc");
+assert.equal(
+  upsertsAfterCond - upsertsBeforeCond,
+  2,
+  `Journey 6: submitting 2 filled Cari nilai targets must create 2 conditional cards, created ${upsertsAfterCond - upsertsBeforeCond}`,
+);
+const condCard = doc.querySelectorAll(".board-card").find((c) => c.querySelector(".cond-card-block"));
+assert.ok(condCard, "Journey 6: conditional card must render structured Jika/Cari block on Board");
+assert.ok(
+  condCard.textContent.includes("Jika") && condCard.textContent.includes("Cari"),
+  "Journey 6: conditional card must show human-readable Jika and Cari labels",
+);
+// Open context menu on conditional card and run Rust-exported conditional solver steps!
+condCard.dispatchEvent(new MockEvent("contextmenu", { clientX: 250, clientY: 180 }));
+await new Promise((r) => setTimeout(r, 25));
+const condMethod = doc.querySelector(".ctx-method");
+assert.ok(condMethod, "Journey 6: conditional solver method must appear in card menu");
+condMethod.click();
+await new Promise((r) => setTimeout(r, 35));
+assertZeroKatexErrors("Journey 6: end-to-end Diketahui -> Cari nilai multi-target + Jika/Cari cards");
 
 assert.equal(consoleErrors.length, 0, `Console errors during Golden Journeys: ${consoleErrors.join(" | ")}`);
 

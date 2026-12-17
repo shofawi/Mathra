@@ -411,7 +411,7 @@ export function appTemplate(): string {
                 <button class="pad-key" data-seed="\\alpha" data-sym="α" type="button">α</button>
                 <button class="pad-key" data-seed="\\beta" data-sym="β" type="button">β</button>
                 <button class="pad-key" data-seed="\\theta" data-sym="θ" type="button">θ</button>
-                <button class="pad-key" data-seed="=" data-sym="=" type="button">=</button>
+                <button class="pad-key" data-seed=" + \\dots + " data-tap=" + \\dots + " data-sym="..." type="button" title="Elipsis deret (...)">…</button>
               </div>
             </div>
           </div>

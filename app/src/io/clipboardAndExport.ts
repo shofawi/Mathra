@@ -313,13 +313,28 @@ export const normalizePartialAndGradientSyntax = (input: string): string => {
 };
 
 /**
+ * Normalizes Unicode/LaTeX ellipsis tokens (`…`, `\dots`, `\cdots`, `\ldots`) inside additive
+ * series into canonical `...` without touching JSON or plain prose.
+ */
+export const normalizeEllipsisSyntax = (raw: string): string => {
+  if (!/(?:…|\\(?:c|l)?dots\b)/.test(raw)) return raw;
+  return raw
+    .replace(/\\(?:c|l)?dots\b/g, "...")
+    .replace(/…/g, "...")
+    .replace(/\s*\.\.\.\s*/g, " ... ");
+};
+
+/**
  * Applies safe structural normalizations for direct MathLive / board input (`cases` systems,
- * 2D array matrices, plain-text limit syntax, arbitrary-base logarithms, and partial/gradient).
+ * 2D array matrices, plain-text limit syntax, arbitrary-base logarithms, partial/gradient,
+ * and ellipsis series).
  */
 export const normalizeBoardExpressionInput = (raw: string): string =>
-  normalizePartialAndGradientSyntax(
-    normalizeLogBaseSyntax(
-      normalizePlainLimitSyntax(convertCasesEnvToSystem(convertArrayMatricesToLatex(raw))),
+  normalizeEllipsisSyntax(
+    normalizePartialAndGradientSyntax(
+      normalizeLogBaseSyntax(
+        normalizePlainLimitSyntax(convertCasesEnvToSystem(convertArrayMatricesToLatex(raw))),
+      ),
     ),
   );
 
@@ -456,6 +471,9 @@ export const isProseOrStepsText = (raw: string): boolean => {
   if (!trimmed) return false;
   if (isWrappedMathDelimiter(trimmed)) return false;
   if (isStandaloneLatexEnv(trimmed)) return false;
+  if (/^(?:jika|diketahui|misal(?:kan)?)\b[\s\S]*?(?:tentukan|cari|hitung|nilai\s+dari)/i.test(trimmed)) {
+    return false;
+  }
   if (trimmed.includes("\n")) return true;
   if (/^\d+\.\s+[A-Za-z]/.test(trimmed)) return true;
   const words = trimmed.split(/\s+/).filter((w) => /^[A-Za-z]{3,}$/.test(w));

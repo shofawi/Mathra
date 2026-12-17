@@ -161,6 +161,20 @@ fn main() {
         r"\lim_{x \to 3^{-}} \frac{|x - 3|}{x - 3}",
         r"\lim_{x \to 0^{+}} \sqrt{x}",
         r"\lim_{x \to 0^{+}} \ln(x)",
+        // v0.3.1 Tahap 2A: Conditional `jika(...)` multi-branch & ellipsis series (`...`)
+        "jika(x + 1/x = 4, x^2 + 1/x^2)",
+        "jika(x - 1/x = 3, x^2 + 1/x^2)",
+        "jika(x + 1/x = 3, x^4 + 1/x^4)",
+        "jika(a + b = 7 ; a*b = 10, a^2 + b^2)",
+        "jika(x^2 + 3*x = 5, 2*x^2 + 6*x - 1)",
+        "jika(a/b = 2/3, (2*a + b)/(a - b))",
+        "jika(x^2 + x^2 = 50 ; a^2 * x = 45, x - a)",
+        "jika(m^2 = 64 ; m + m*n = 64, n^2)",
+        "jika(m^2 = 64 ; m > 0 ; m + m*n = 64, n^2)",
+        "jika(2*x - 1 = 5, 3*x^2 + 2*x)",
+        "2018 + 2019 + 2020 + ... + 2048",
+        "2 + 4 + 8 + ... + 1024",
+        "1/(1*2) + 1/(2*3) + ... + 1/(99*100)",
     ];
 
     let mut solver_samples = Vec::new();

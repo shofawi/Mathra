@@ -530,32 +530,46 @@ export function mountComposerController(ctx: AppContext): void {
         showToast("Isi baris Cari nilai dulu");
         return;
       }
-      boardErrEl.textContent = "";
-      showToast(
-        `Format Diketahui → Cari nilai (${compiled.expressions.length} target) sudah terbaca rapi. Solver otomatisnya akan aktif di pembaruan mesin berikutnya.`,
-      );
-      return;
     }
 
     if (compiled.expressions.length === 0) return;
-    const expr = compiled.expressions[0];
     boardErrEl.textContent = "";
 
     if (editingBlock) {
       const targetBlock = editingBlock;
       const nextLabel = labelInput?.value.trim() || null;
+      const firstExpr = compiled.expressions[0];
+      const extraExprs = compiled.expressions.slice(1);
       try {
-        const next = await upsertBoardBlock({
+        let next = await upsertBoardBlock({
           ...targetBlock,
           label: nextLabel,
-          expression: expr,
+          expression: firstExpr,
           history_trail: [...(targetBlock.history_trail ?? []), `ubah: ${targetBlock.expression}`],
         });
+        const stamp = Date.now();
+        for (let i = 0; i < extraExprs.length; i += 1) {
+          const extraId = `blk_${stamp}_${i + 1}`;
+          next = await upsertBoardBlock({
+            id: extraId,
+            x: targetBlock.x + ((i + 1) % 2) * 3.8,
+            y: targetBlock.y - Math.floor((i + 1) / 2) * 2.5 - (i === 0 ? 0 : 0.4),
+            label: null,
+            expression: extraExprs[i],
+            history_trail: [],
+            on_board: true,
+            is_answer: false,
+          });
+        }
         resetComposer();
         ctx.actions.hideVirtualKeyboard();
         ctx.actions.renderBoard(next);
         ctx.state.canvas.scheduleViewportSync();
-        showToast("Perubahan kartu disimpan");
+        showToast(
+          extraExprs.length > 0
+            ? `Kartu diperbarui dan ${extraExprs.length} target tambahan ditaruh di papan`
+            : "Perubahan kartu disimpan",
+        );
         if (ctx.state.isAutoHide) ctx.actions.setPeekOpen(false);
       } catch (err) {
         boardErrEl.textContent = String(err);
@@ -565,29 +579,44 @@ export function mountComposerController(ctx: AppContext): void {
 
     const label = labelInput?.value.trim() || null;
     const countOnBoard = ctx.state.latestSnapshot?.blocks.filter((b) => b.on_board).length ?? 0;
-    const baseScreenX = ctx.actions.isNarrowScreen()
-      ? 18 + (countOnBoard % 2) * 28
-      : 56 + (countOnBoard % 3) * 210;
-    const baseScreenY = ctx.actions.isNarrowScreen()
-      ? 68 + (countOnBoard % 5) * 68
-      : 76 + Math.floor(countOnBoard / 3) * 130;
-    const newId = `blk_${Date.now()}`;
+    const isNarrow = ctx.actions.isNarrowScreen();
+    const stamp = Date.now();
+    const createdIds: string[] = [];
     try {
-      const next = await upsertBoardBlock({
-        id: newId,
-        x: ctx.state.canvas.screenToWorldX(baseScreenX),
-        y: ctx.state.canvas.screenToWorldY(baseScreenY),
-        label,
-        expression: expr,
-        history_trail: [],
-        on_board: true,
-        is_answer: false,
-      });
+      let latestSnap = ctx.state.latestSnapshot;
+      for (let i = 0; i < compiled.expressions.length; i += 1) {
+        const slot = countOnBoard + i;
+        const baseScreenX = isNarrow
+          ? 18 + (slot % 2) * 24
+          : 56 + (slot % 3) * 235;
+        const baseScreenY = isNarrow
+          ? 68 + (slot % 6) * 86
+          : 76 + Math.floor(slot / 3) * 148;
+        const newId = i === 0 ? `blk_${stamp}` : `blk_${stamp}_${i}`;
+        createdIds.push(newId);
+        latestSnap = await upsertBoardBlock({
+          id: newId,
+          x: ctx.state.canvas.screenToWorldX(baseScreenX),
+          y: ctx.state.canvas.screenToWorldY(baseScreenY),
+          label: i === 0 ? label : null,
+          expression: compiled.expressions[i],
+          history_trail: [],
+          on_board: true,
+          is_answer: false,
+        });
+      }
       resetComposer();
       ctx.actions.hideVirtualKeyboard();
-      ctx.actions.renderBoard(next);
-      ctx.actions.bringCardToFront(newId);
+      if (latestSnap) {
+        ctx.actions.renderBoard(latestSnap);
+      }
+      for (const id of createdIds) {
+        ctx.actions.bringCardToFront(id);
+      }
       ctx.state.canvas.scheduleViewportSync();
+      if (compiled.expressions.length > 1) {
+        showToast(`${compiled.expressions.length} kartu target ditaruh berurutan di papan`);
+      }
       if (ctx.state.isAutoHide) ctx.actions.setPeekOpen(false);
     } catch (err) {
       boardErrEl.textContent = String(err);

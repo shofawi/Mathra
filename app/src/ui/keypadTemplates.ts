@@ -113,6 +113,42 @@ export const KEYPAD_CUSTOM_TEMPLATES: readonly KeypadTemplateItem[] = [
     pattern: "horner(x^3 - 2x^2 + 3x - 4, 2)",
     keywords: ["horner", "polinomial", "suku banyak", "sisa bagi"],
   },
+  {
+    id: "tpl_jika_recip",
+    key: "jika_resiprokal",
+    title: "Jika resiprokal (cara cepat)",
+    level: "SMA",
+    hint: "Cari x^2 + 1/x^2 langsung dari x + 1/x tanpa mencari akar",
+    pattern: "jika(x + 1/x = 4, x^2 + 1/x^2)",
+    keywords: ["jika", "resiprokal", "identitas", "diketahui", "cari nilai", "kuadrat"],
+  },
+  {
+    id: "tpl_jika_chain",
+    key: "jika_berantai",
+    title: "Jika berantai (2 syarat)",
+    level: "SMA",
+    hint: "Substitusi berantai dua syarat dengan cabang akar plus-minus",
+    pattern: "jika(m^2 = 64 ; m + m*n = 64, n^2)",
+    keywords: ["jika", "berantai", "cabang", "diketahui", "cari nilai", "syarat"],
+  },
+  {
+    id: "tpl_ellipsis_gauss",
+    key: "deret_gauss",
+    title: "Deret Gauss elipsis (...)",
+    level: "SMP",
+    hint: "Jumlahkan deret aritmetika panjang dengan pasangan ujung Gauss",
+    pattern: "2018 + 2019 + 2020 + ... + 2048",
+    keywords: ["deret", "elipsis", "gauss", "aritmetika", "titik tiga", "dots"],
+  },
+  {
+    id: "tpl_ellipsis_tele",
+    key: "deret_teleskopik",
+    title: "Deret teleskopik (...)",
+    level: "SMA",
+    hint: "Pecah pecahan berurutan agar suku di tengah saling mencoret",
+    pattern: "1/(1*2) + 1/(2*3) + ... + 1/(99*100)",
+    keywords: ["deret", "teleskopik", "pecahan", "elipsis", "saling mencoret"],
+  },
 
   // SMP
   {

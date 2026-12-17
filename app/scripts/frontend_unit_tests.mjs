@@ -3935,6 +3935,37 @@ test("v0.3.1 tahap1: composerModel multi-line compilation, 6+ targets, 8-row cap
   assert.equal(composerModelMod.stepComposerZoom(1.0, -1), 1.0);
 });
 
+test("v0.3.1 tahap2a: Jika/Cari card parser, ellipsis normalization, and conditional/series templates", () => {
+  // 1. parseConditionalForCard & formatCardFragmentLatex
+  const parsed = composerModelMod.parseConditionalForCard("jika(m^2 = 64 ; m > 0 ; m + m*n = 64, n^2)");
+  assert.ok(parsed);
+  assert.deepEqual(parsed.premises, ["m^2 = 64", "m > 0", "m + m*n = 64"]);
+  assert.equal(parsed.target, "n^2");
+  assert.equal(composerModelMod.parseConditionalForCard("2x + 5 = 11"), null);
+  assert.equal(composerModelMod.formatCardFragmentLatex("m >= 0"), "m \\ge 0");
+  assert.equal(composerModelMod.formatCardFragmentLatex("a*b != 0"), "a \\cdot b \\ne 0");
+
+  // 2. Ellipsis normalization for Unicode `…` and LaTeX `\dots`/`\cdots`/`\ldots`
+  assert.equal(
+    clipboardMod.normalizeBoardExpressionInput("2018 + 2019 + 2020 + … + 2048"),
+    "2018 + 2019 + 2020 + ... + 2048",
+  );
+  assert.equal(
+    clipboardMod.normalizeBoardExpressionInput(String.raw`2 + 4 + 8 + \cdots + 1024`),
+    "2 + 4 + 8 + ... + 1024",
+  );
+  assert.equal(
+    clipboardMod.isProseOrStepsText("Jika x + 1/x = 4, tentukan x^2 + 1/x^2"),
+    false,
+  );
+
+  // 3. New Keypad templates for jika(...) and ellipsis series exist
+  const tplIds = new Set(keypadTplMod.KEYPAD_CUSTOM_TEMPLATES.map((t) => t.id));
+  for (const id of ["tpl_jika_recip", "tpl_jika_chain", "tpl_ellipsis_gauss", "tpl_ellipsis_tele"]) {
+    assert.ok(tplIds.has(id), `Expected new Tahap 2A template: ${id}`);
+  }
+});
+
 test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

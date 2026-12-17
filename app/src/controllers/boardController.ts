@@ -23,6 +23,7 @@ import {
 import { CARD_SHAPE_LABELS } from "../boardTheme";
 import { type BoardDrawMode, MathraCanvas3Layer } from "../canvas3Layer";
 import { isRectOutsideViewport } from "../ui/cosmicBackdrop";
+import { formatCardFragmentLatex, parseConditionalForCard } from "../ui/composerModel";
 import { getAppSettings } from "../config/settings";
 import {
   escapeHtml,
@@ -508,8 +509,27 @@ export function mountBoardController(ctx: AppContext): void {
           ? `<div class="board-card-trail" title="${escapeHtml(trail.join(" → "))}">↳ ${escapeHtml(trail[trail.length - 1])}</div>`
           : "";
 
+      const condParts = !block.is_answer ? parseConditionalForCard(block.expression) : null;
+      const isEllipsisSeries =
+        !block.is_answer &&
+        !condParts &&
+        /(?:\.\.\.|…|\\dots|\\cdots|\\ldots)/.test(block.expression);
       const exprLatex = !block.is_answer && ev?.interactive_latex ? ev.interactive_latex : ev?.expr_latex || block.expression;
-      const useInteractive = !block.is_answer && Boolean(ev?.interactive_latex);
+      const useInteractive = !block.is_answer && !condParts && Boolean(ev?.interactive_latex);
+      const exprBodyHtml = condParts
+        ? `<div class="cond-card-block">
+            <div class="cond-card-row">
+              <span class="cond-card-tag is-if">Jika</span>
+              <div class="cond-card-lines">${condParts.premises
+                .map((p) => `<div class="cond-card-math">${renderKatexHtml(formatCardFragmentLatex(p), false)}</div>`)
+                .join("")}</div>
+            </div>
+            <div class="cond-card-row">
+              <span class="cond-card-tag is-find">Cari</span>
+              <div class="cond-card-lines"><div class="cond-card-math">${renderKatexHtml(formatCardFragmentLatex(condParts.target), false)}</div></div>
+            </div>
+          </div>`
+        : renderKatexHtml(exprLatex, useInteractive);
       const subterms = ev?.subterms ?? [];
       const subtermHtml = subterms.length
         ? `<div class="subterm-strip has-subterms">${subterms
@@ -526,7 +546,11 @@ export function mountBoardController(ctx: AppContext): void {
         ? "hasil"
         : block.label
           ? `var ${block.label}`
-          : CARD_SHAPE_LABELS[shape];
+          : condParts
+            ? "bersyarat"
+            : isEllipsisSeries
+              ? "deret"
+              : CARD_SHAPE_LABELS[shape];
       const displayMeta = block.title?.trim() || defaultBadge;
       const varSubBadge =
         block.title?.trim() && block.label
@@ -544,7 +568,7 @@ export function mountBoardController(ctx: AppContext): void {
           <button class="card-menu-btn" type="button" title="Menu kartu">⋮</button>
         </div>
         ${trailHtml}
-        <div class="board-card-expr" title="Klik 2× pada angka untuk ganti nilai">${renderKatexHtml(exprLatex, useInteractive)}</div>
+        <div class="board-card-expr" title="${condParts ? "Klik 2× untuk ubah syarat dan target di Composer" : "Klik 2× pada angka untuk ganti nilai"}">${exprBodyHtml}</div>
         ${subtermHtml}
         <div class="board-card-foot">${resHtml}</div>
       `;

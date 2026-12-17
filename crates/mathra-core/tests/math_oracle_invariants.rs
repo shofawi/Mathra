@@ -891,3 +891,53 @@ fn oracle_one_sided_limits_numeric_probes_and_domain_guards() {
     assert!(mathra_core::eval_calculus_str(r"\lim_{x \to 0^{-}} \ln(x)", &env).is_err());
     assert!(mathra_core::eval_calculus_str(r"\lim_{x \to +} \frac{1}{x}", &env).is_err());
 }
+
+#[test]
+fn oracle_conditional_jika_and_ellipsis_series_exact_invariants() {
+    let env = BTreeMap::new();
+
+    // 1. Reciprocal identities: Path A fast answer MUST match exact quadratic root substitution!
+    for (expr, expected) in [
+        ("jika(x + 1/x = 4, x^2 + 1/x^2)", 14i64),
+        ("jika(x - 1/x = 3, x^2 + 1/x^2)", 11),
+        ("jika(x + 1/x = 5, x^3 + 1/x^3)", 110),
+        ("jika(x - 1/x = 2, x^3 - 1/x^3)", 14),
+        ("jika(x + 1/x = 3, x^4 + 1/x^4)", 47),
+    ] {
+        let fast = mathra_core::eval_conditional_with_method(expr, "cond_identity", &env).unwrap();
+        let verify = mathra_core::eval_conditional_with_method(expr, "cond_reciprocal_verify", &env).unwrap();
+        assert_eq!(fast.answer_values, vec![ExactValue::from_int(expected)], "fast mismatch on `{expr}`");
+        assert_eq!(verify.answer_values, fast.answer_values, "root verification disagrees with identity on `{expr}`");
+    }
+
+    // 2. Multi-branch chained substitution & domain filter invariants
+    let v1 = mathra_core::eval_conditional_str("jika(x^2 + x^2 = 50 ; a^2 * x = 45, x - a)", &env).unwrap();
+    let mut v1_nums: Vec<i64> = v1.answer_values.iter().map(|v| v.to_f64().round() as i64).collect();
+    v1_nums.sort();
+    assert_eq!(v1_nums, vec![2, 8]);
+
+    let v2 = mathra_core::eval_conditional_str("jika(m^2 = 64 ; m + m*n = 64, n^2)", &env).unwrap();
+    let mut v2_nums: Vec<i64> = v2.answer_values.iter().map(|v| v.to_f64().round() as i64).collect();
+    v2_nums.sort();
+    assert_eq!(v2_nums, vec![49, 81]);
+
+    let v2_pos = mathra_core::eval_conditional_str("jika(m^2 = 64 ; m > 0 ; m + m*n = 64, n^2)", &env).unwrap();
+    assert_eq!(v2_pos.answer_values, vec![ExactValue::from_int(49)]);
+
+    // 3. Ellipsis series vs brute-force exact summation oracle
+    let gauss = mathra_core::eval_ellipsis_series_str("2018 + 2019 + 2020 + ... + 2048", &env).unwrap();
+    let brute_gauss: i64 = (2018..=2048).sum();
+    assert_eq!(gauss.answer, ExactValue::from_int(brute_gauss));
+
+    let geom = mathra_core::eval_ellipsis_series_str("2 + 4 + 8 + ... + 1024", &env).unwrap();
+    let brute_geom: i64 = (1..=10).map(|k| 1i64 << k).sum();
+    assert_eq!(geom.answer, ExactValue::from_int(brute_geom));
+
+    let tele = mathra_core::eval_ellipsis_series_str("1/(1*2) + 1/(2*3) + ... + 1/(99*100)", &env).unwrap();
+    let mut brute_tele = ExactValue::zero();
+    for k in 1i64..=99 {
+        let term = ExactValue::from_ratio(1, k * (k + 1)).unwrap();
+        brute_tele = brute_tele.checked_add(&term).unwrap();
+    }
+    assert_eq!(tele.answer, brute_tele);
+}

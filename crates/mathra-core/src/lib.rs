@@ -1,7 +1,9 @@
 pub mod board;
 pub mod calculus;
+pub mod conditional;
 pub mod conic;
 pub mod elementary;
+pub mod ellipsis_series;
 pub mod equation;
 pub mod error;
 pub mod exact;
@@ -36,6 +38,14 @@ pub use calculus::{
 };
 pub use conic::{
     ConicAnalysis, ConicKind, analyze_conic_str, is_conic_candidate_str, is_conic_equation_str,
+};
+pub use conditional::{
+    ConditionalEvalResult, ParsedConditional, available_conditional_methods,
+    conditional_expr_to_latex, eval_conditional_str, eval_conditional_with_method,
+    is_conditional_str, parse_conditional,
+};
+pub use ellipsis_series::{
+    EllipsisSeriesEval, ellipsis_series_to_latex, eval_ellipsis_series_str, is_ellipsis_series_str,
 };
 pub use elementary::{
     ClockAngleVisualTrace, LatticeCell, LatticeMulVisualTrace, PieChartVisualTrace, PieSliceItem,

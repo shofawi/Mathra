@@ -50,7 +50,8 @@ pub fn split_system_equations(input: &str) -> Vec<String> {
 /// Returns `true` if `input` contains at least two equations separated by `;`.
 #[must_use]
 pub fn is_system_str(input: &str) -> bool {
-    if is_ode_str(input) || is_calculus_str(input) {
+    if crate::conditional::is_conditional_str(input) || is_ode_str(input) || is_calculus_str(input)
+    {
         return false;
     }
     let eqs = split_system_equations(input);

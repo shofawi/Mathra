@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::{Deserialize, Serialize};
 
 use crate::calculus::{eval_calculus_str, is_calculus_str};
+use crate::conditional::{eval_conditional_str, is_conditional_str};
 use crate::conic::{analyze_conic_str, is_conic_equation_str};
+use crate::ellipsis_series::{eval_ellipsis_series_str, is_ellipsis_series_str};
 use crate::equation::{EquationOutcome, is_equation_str, solve_equation_str};
 use crate::error::MathError;
 use crate::exact::ExactValue;
@@ -441,7 +443,13 @@ impl BoardState {
             }
         }
 
-        let (ans_expr, ans_label) = if is_human_direct_expr_str(&source.expression) {
+        let (ans_expr, ans_label) = if is_conditional_str(&source.expression) {
+            let res = eval_conditional_str(&source.expression, &env)?;
+            (res.display, None)
+        } else if is_ellipsis_series_str(&source.expression) {
+            let res = eval_ellipsis_series_str(&source.expression, &env)?;
+            (res.display, None)
+        } else if is_human_direct_expr_str(&source.expression) {
             let res = eval_human_direct_expr_str(&source.expression)?;
             (res.display, None)
         } else if is_radix_expr_str(&source.expression) {
@@ -569,6 +577,14 @@ impl BoardState {
         for (idx, block) in self.blocks.iter().enumerate() {
             if block.is_note {
                 parsed.push(Err(MathError::InvalidStepInput("note".to_string())));
+                continue;
+            }
+            if is_conditional_str(&block.expression) {
+                parsed.push(Err(MathError::InvalidStepInput("conditional".to_string())));
+                continue;
+            }
+            if is_ellipsis_series_str(&block.expression) {
+                parsed.push(Err(MathError::InvalidStepInput("ellipsis_series".to_string())));
                 continue;
             }
             if is_human_direct_expr_str(&block.expression) {

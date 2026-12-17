@@ -924,6 +924,44 @@ fn test_full_prefix_and_boundary_anti_collision_matrix() {
         );
     }
 
+    // 10) v0.3.1 Tahap 2A: `jika(...)` conditional and explicit ellipsis series (`...`)
+    //     must never collide with equations, systems, inequalities, or plain arithmetic.
+    for expr in [
+        "jika(x + 1/x = 4, x^2 + 1/x^2)",
+        "jika(x - 1/x = 3, x^2 + 1/x^2)",
+        "jika(x^2 + x^2 = 50 ; a^2 * x = 45, x - a)",
+        "jika(m^2 = 64 ; m > 0 ; m + m*n = 64, n^2)",
+    ] {
+        assert!(mathra_core::is_conditional_str(expr), "must detect jika: `{expr}`");
+        assert!(!is_equation_str(expr), "jika must not collide with equation: `{expr}`");
+        assert!(!is_system_str(expr), "jika must not collide with system: `{expr}`");
+        assert!(!is_inequality_str(expr), "jika must not collide with inequality: `{expr}`");
+        assert!(!mathra_core::is_ellipsis_series_str(expr), "jika must not collide with ellipsis: `{expr}`");
+        let ms = available_methods(expr, &empty);
+        assert!(
+            ms.iter().any(|m| m.id.starts_with("cond_")),
+            "expected cond_* method for `{expr}`, got {:?}",
+            ms.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()
+        );
+    }
+
+    for expr in [
+        "2018 + 2019 + 2020 + ... + 2048",
+        "2 + 4 + 8 + ... + 1024",
+        "1/(1*2) + 1/(2*3) + ... + 1/(99*100)",
+    ] {
+        assert!(mathra_core::is_ellipsis_series_str(expr), "must detect ellipsis: `{expr}`");
+        assert!(!mathra_core::is_conditional_str(expr));
+        assert!(!is_equation_str(expr));
+        assert!(!is_system_str(expr));
+        let ms = available_methods(expr, &empty);
+        assert!(
+            ms.iter().any(|m| m.id == "ellipsis_series"),
+            "expected ellipsis_series method for `{expr}`, got {:?}",
+            ms.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()
+        );
+    }
+
     assert!(
         failures.is_empty(),
         "Extended prefix anti-collision failures ({}):\n{}",

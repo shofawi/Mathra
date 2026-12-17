@@ -463,6 +463,37 @@ function looksLikeMathSegment(s: string): boolean {
 }
 
 /**
+ * Extracts structured `(premises, target)` for rendering a `jika(...)` card on the Main Board
+ * with clean `Jika` / `Cari` labels instead of raw `jika(...)` text.
+ */
+export function parseConditionalForCard(
+  rawExpr: string,
+): { premises: string[]; target: string } | null {
+  const trimmed = rawExpr.trim();
+  if (!/^jika\s*\(/i.test(trimmed)) return null;
+  const draft = parseCanonicalToComposer(trimmed);
+  const premises = draft.premises.map((p) => p.trim()).filter(Boolean);
+  const target = (draft.targets[0] ?? "").trim();
+  if (premises.length === 0 || !target) return null;
+  return { premises, target };
+}
+
+/**
+ * Formats a plain math condition or target fragment for KaTeX display on a `Jika` / `Cari` card.
+ */
+export function formatCardFragmentLatex(raw: string): string {
+  const s = raw.trim();
+  if (!s) return "";
+  return s
+    .replace(/\s*!=\s*/g, " \\ne ")
+    .replace(/\s*>=\s*/g, " \\ge ")
+    .replace(/\s*<=\s*/g, " \\le ")
+    .replace(/\s*\*\s*/g, " \\cdot ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
  * Splits multi-line or natural Indonesian conditional math text ("Jika ... tentukan ...",
  * "Diketahui ... cari ...", or newline-separated equations) into Composer rows while
  * strictly preserving the JSON / prose paste guard.

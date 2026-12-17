@@ -9,12 +9,16 @@ use crate::calculus::{
     generate_limit_steps, generate_partial_derivative_steps, generate_stationary_points_steps,
     parse_calculus_query,
 };
+use crate::conditional::{
+    available_conditional_methods, eval_conditional_with_method, is_conditional_str,
+};
 use crate::conic::{analyze_conic_str, is_conic_candidate_str, is_conic_equation_str};
 use crate::elementary::{
     eval_clock_angle_str, eval_lattice_call_str, eval_pie_chart_str, eval_ratio_scale_str,
     generate_lattice_mul_trace, is_clock_angle_expr_str, is_lattice_call_expr_str,
     is_pie_chart_expr_str, is_ratio_scale_expr_str,
 };
+use crate::ellipsis_series::{eval_ellipsis_series_str, is_ellipsis_series_str};
 use crate::equation::{EquationOutcome, is_equation_str, solve_equation_str};
 use crate::error::MathError;
 use crate::exact::ExactValue;
@@ -81,6 +85,16 @@ use super::{AlgebraVisualTrace, MethodInfo, MethodStepsOutput};
 pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -> Vec<MethodInfo> {
     if has_unfilled_placeholder(expression) {
         return Vec::new();
+    }
+    if is_conditional_str(expression) {
+        return available_conditional_methods(expression, env);
+    }
+    if is_ellipsis_series_str(expression) {
+        return vec![MethodInfo {
+            id: "ellipsis_series".into(),
+            title: "Jumlah Deret Berpola (Elipsis ...)".into(),
+            subtitle: "Deteksi otomatis deret Gauss aritmetika, geometri, atau teleskopik".into(),
+        }];
     }
     if is_linear_prog_expr_str(expression) {
         return vec![MethodInfo {
@@ -887,6 +901,22 @@ pub fn generate_steps_by_method(
     let cleaned = sanitize_latex_decorations(expression);
 
     match method_id {
+        "cond_identity" | "cond_reciprocal_verify" | "cond_branch" => {
+            let res = eval_conditional_with_method(expression, method_id, env)?;
+            Ok(MethodStepsOutput::StepsList {
+                method_title: res.method_title,
+                summary_latex: res.summary_latex,
+                steps: res.steps,
+            })
+        }
+        "ellipsis_series" => {
+            let res = eval_ellipsis_series_str(expression, env)?;
+            Ok(MethodStepsOutput::StepsList {
+                method_title: res.method_title,
+                summary_latex: res.summary_latex,
+                steps: res.steps,
+            })
+        }
         "human_horner" => {
             let res = eval_horner_str(expression)?;
             Ok(MethodStepsOutput::HumanVisual {

@@ -347,7 +347,8 @@ impl EquationOutcome {
 #[must_use]
 pub fn is_equation_str(input: &str) -> bool {
     let cleaned = sanitize_latex_decorations(input);
-    !is_system_str(&cleaned)
+    !crate::conditional::is_conditional_str(&cleaned)
+        && !is_system_str(&cleaned)
         && !is_inequality_str(&cleaned)
         && !is_calculus_str(&cleaned)
         && !is_ode_str(&cleaned)

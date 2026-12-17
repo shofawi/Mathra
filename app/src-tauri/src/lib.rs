@@ -14,12 +14,13 @@ use mathra_core::{
     PorogapitTrace, RadixEvalResult, RegressionResult, SamplingConfig, Slope, StatsSummary,
     SubtermInfo, TTestResult, Vec2D, Viewport, analyze_conic_str, analyze_segment,
     attach_unit_to_expr, available_methods, build_histogram, compute_grid_ticks,
-    compute_normal_probability, eval_calculus_str, eval_human_direct_expr_str, eval_radix_expr_str,
+    compute_normal_probability, eval_calculus_str, eval_conditional_str, eval_ellipsis_series_str,
+    eval_human_direct_expr_str, eval_radix_expr_str,
     eval_unit_expr_str, eval_unit_expr_with_target, expr_str_to_interactive_latex,
     expr_str_to_latex, extract_graph_parameters, extract_integer_binary_pair, find_intersections,
     find_roots, generate_column_multiplication, generate_porogapit, generate_steps_by_method,
-    has_unfilled_placeholder, is_calculus_str, is_conic_equation_str, is_equation_str,
-    is_human_direct_expr_str,
+    has_unfilled_placeholder, is_calculus_str, is_conditional_str, is_conic_equation_str,
+    is_ellipsis_series_str, is_equation_str, is_human_direct_expr_str,
     is_inequality_str, is_ode_str, is_radix_expr_str, is_system_str, is_unit_expr_str,
     list_editable_atoms, list_subterms, one_sample_t_test, parse_expr, parse_graph_expr_2d,
     polynomial_regression, sample_curves_batch_f32, solve_equation_str, solve_inequality_str,
@@ -182,6 +183,80 @@ fn build_snapshot_inner(history: &BoardHistory) -> BoardSnapshot {
                         error: Some(MathError::IncompleteExpression.to_string()),
                         subterms,
                         atoms,
+                    }
+                } else if is_conditional_str(&block.expression) {
+                    match eval_conditional_str(&block.expression, &env) {
+                        Ok(res) => EvalDto {
+                            ok: true,
+                            exact: res.answer_values.iter().all(ExactValue::is_exact),
+                            status: if res.answer_values.iter().all(ExactValue::is_exact) {
+                                "ready_exact".into()
+                            } else {
+                                "ready_decimal".into()
+                            },
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex: res.expr_latex,
+                            interactive_latex: String::new(),
+                            display: res.display,
+                            latex: res.summary_latex,
+                            approx_f64: res
+                                .answer_values
+                                .first()
+                                .filter(|_| res.answer_values.len() == 1)
+                                .map(ExactValue::to_f64),
+                            error: None,
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
+                        Err(e) => EvalDto {
+                            ok: false,
+                            exact: false,
+                            status: "error".into(),
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex: mathra_core::conditional_expr_to_latex(&block.expression),
+                            interactive_latex: String::new(),
+                            display: String::new(),
+                            latex: String::new(),
+                            approx_f64: None,
+                            error: Some(e.to_string()),
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
+                    }
+                } else if is_ellipsis_series_str(&block.expression) {
+                    match eval_ellipsis_series_str(&block.expression, &env) {
+                        Ok(res) => EvalDto {
+                            ok: true,
+                            exact: res.answer.is_exact(),
+                            status: "ready_exact".into(),
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex: res.expr_latex,
+                            interactive_latex: String::new(),
+                            display: res.display,
+                            latex: res.summary_latex,
+                            approx_f64: Some(res.answer.to_f64()),
+                            error: None,
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
+                        Err(e) => EvalDto {
+                            ok: false,
+                            exact: false,
+                            status: "error".into(),
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex: mathra_core::ellipsis_series_to_latex(&block.expression),
+                            interactive_latex: String::new(),
+                            display: String::new(),
+                            latex: String::new(),
+                            approx_f64: None,
+                            error: Some(e.to_string()),
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
                     }
                 } else if is_human_direct_expr_str(&block.expression) {
                     match eval_human_direct_expr_str(&block.expression) {
