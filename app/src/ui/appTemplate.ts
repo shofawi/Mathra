@@ -107,21 +107,66 @@ export function appTemplate(): string {
           <div class="section-head">
             <span class="section-title">Keypad</span>
             <div style="display:flex;gap:4px">
-              <button id="btn-paste-quick" class="btn-subtle kpad-head-btn" type="button" data-tip="Tempel rumus dari clipboard" aria-label="Tempel">${ICON_PASTE}<span>Tempel</span></button>
-              <button id="btn-kbd" class="btn-subtle kpad-head-btn" type="button" data-tip="Buka simbol tambahan" aria-label="Simbol tambahan">∑</button>
               <button id="btn-autohide" class="btn-subtle kpad-head-btn" type="button" data-tip="Sembunyikan panel (Ctrl+\\)" aria-label="Sembunyikan panel">${ICON_PANEL_HIDE}</button>
             </div>
           </div>
 
-          <div class="composer-row">
-            <input id="block-label" class="input-label" placeholder="var" maxlength="10" />
-            <div class="math-input-wrap">
-              <math-field id="math-input" inputmode="none" placeholder="20 + x = 90"></math-field>
+          <div id="composer-shell" class="composer-shell" data-composer-intent="normal">
+            <div class="composer-top-bar">
+              <button
+                id="composer-intent-pill"
+                class="composer-intent-pill"
+                type="button"
+                title="Ketuk untuk ganti cara baca soal"
+                hidden
+              ></button>
+              <div class="composer-view-controls" role="group" aria-label="Ukuran dan fokus kotak soal">
+                <button id="btn-composer-zoom-out" class="composer-mini-btn" type="button" title="Perkecil ukuran rumus" aria-label="Perkecil rumus">A−</button>
+                <button id="btn-composer-zoom-pct" class="composer-zoom-pct" type="button" title="Kembalikan ukuran rumus bawaan">100%</button>
+                <button id="btn-composer-zoom-in" class="composer-mini-btn" type="button" title="Perbesar ukuran rumus" aria-label="Perbesar rumus">A+</button>
+                <button id="btn-composer-focus" class="composer-mini-btn" type="button" title="Perluas kotak soal dan lipat keypad sementara" aria-label="Mode fokus soal" aria-pressed="false">⤢</button>
+              </div>
             </div>
-            <button id="btn-add-block" class="btn-primary" type="button">Taruh</button>
+
+            <div id="composer-edit-banner" class="composer-edit-banner" hidden>
+              <span class="composer-edit-text">Mengubah kartu di papan</span>
+              <button id="btn-composer-edit-cancel" class="composer-edit-cancel" type="button">Batal</button>
+            </div>
+
+            <div id="composer-rows-scroll" class="composer-rows-scroll">
+              <div class="composer-group composer-group-premises">
+                <div id="composer-premises-label" class="composer-group-label" hidden>Diketahui</div>
+                <div id="composer-premise-0" class="composer-line is-active" data-composer-kind="premise" data-composer-idx="0">
+                  <span class="composer-line-badge" aria-hidden="true">①</span>
+                  <div class="math-input-wrap composer-mf-wrap">
+                    <math-field id="math-input" class="composer-mf" placeholder="\\text{Tulis soal, mis. } 2x + 5 = 11"></math-field>
+                  </div>
+                </div>
+                <div id="composer-premises-extra" class="composer-extra-list"></div>
+              </div>
+
+              <div id="composer-targets-section" class="composer-group composer-group-targets" hidden>
+                <div class="composer-group-label is-target">Cari nilai</div>
+                <div id="composer-targets-list" class="composer-extra-list"></div>
+              </div>
+            </div>
+
+            <div class="composer-action-bar">
+              <div class="composer-tools-row">
+                <button id="btn-composer-add-premise" class="btn-subtle composer-tool-btn" type="button" title="Tambah baris persamaan atau syarat baru">+ Baris</button>
+                <button id="btn-composer-add-target" class="btn-subtle composer-tool-btn" type="button" title="Tambah nilai yang dicari dari syarat di atas">+ Cari nilai</button>
+                <button id="btn-paste-quick" class="btn-subtle composer-tool-btn" type="button" title="Tempel rumus atau beberapa baris soal" aria-label="Tempel">${ICON_PASTE}<span>Tempel</span></button>
+                <button id="btn-kbd" class="btn-subtle composer-tool-btn" type="button" title="Buka papan huruf dan simbol Yunani" aria-label="Papan huruf dan simbol" aria-pressed="false">⌨ abc</button>
+              </div>
+              <div class="composer-submit-row">
+                <input id="block-label" class="input-label composer-var-input" placeholder="var" maxlength="10" aria-label="Nama variabel kartu" title="Nama variabel kartu (opsional)" />
+                <button id="btn-add-block" class="btn-primary composer-submit-btn" type="button">Taruh</button>
+              </div>
+            </div>
           </div>
           <div id="board-error" class="error-text"></div>
 
+          <div id="keypad-body" class="keypad-body">
           <div class="keypad-tabs" role="tablist">
             <button class="keypad-tab active" data-kpad="basic" type="button">123</button>
             <button class="keypad-tab" data-kpad="func" type="button">f(x)</button>
@@ -129,6 +174,69 @@ export function appTemplate(): string {
             <button class="keypad-tab" data-kpad="series" type="button">Kalkulus</button>
             <button class="keypad-tab" data-kpad="units" type="button">Satuan</button>
             <button class="keypad-tab" data-kpad="templates" type="button">Templat</button>
+          </div>
+
+          <div id="keypad-abc-pane" class="keypad-abc-pane" hidden aria-label="Papan huruf dan simbol Yunani">
+            <div class="keypad-abc-head">
+              <span class="keypad-sublabel" style="margin:0">Huruf &amp; simbol Yunani</span>
+              <div class="keypad-abc-head-btns">
+                <button id="btn-abc-case" class="composer-mini-btn" type="button" title="Ganti huruf kecil atau kapital">ABC</button>
+                <button id="btn-abc-close" class="composer-mini-btn" type="button" title="Kembali ke keypad angka">123</button>
+              </div>
+            </div>
+            <div class="keypad-abc-rows">
+              <div class="keypad-abc-row">
+                <button class="abc-key" data-abc-letter="q" type="button">q</button>
+                <button class="abc-key" data-abc-letter="w" type="button">w</button>
+                <button class="abc-key" data-abc-letter="e" type="button">e</button>
+                <button class="abc-key" data-abc-letter="r" type="button">r</button>
+                <button class="abc-key" data-abc-letter="t" type="button">t</button>
+                <button class="abc-key" data-abc-letter="y" type="button">y</button>
+                <button class="abc-key" data-abc-letter="u" type="button">u</button>
+                <button class="abc-key" data-abc-letter="i" type="button">i</button>
+                <button class="abc-key" data-abc-letter="o" type="button">o</button>
+                <button class="abc-key" data-abc-letter="p" type="button">p</button>
+              </div>
+              <div class="keypad-abc-row">
+                <button class="abc-key" data-abc-letter="a" type="button">a</button>
+                <button class="abc-key" data-abc-letter="s" type="button">s</button>
+                <button class="abc-key" data-abc-letter="d" type="button">d</button>
+                <button class="abc-key" data-abc-letter="f" type="button">f</button>
+                <button class="abc-key" data-abc-letter="g" type="button">g</button>
+                <button class="abc-key" data-abc-letter="h" type="button">h</button>
+                <button class="abc-key" data-abc-letter="j" type="button">j</button>
+                <button class="abc-key" data-abc-letter="k" type="button">k</button>
+                <button class="abc-key" data-abc-letter="l" type="button">l</button>
+              </div>
+              <div class="keypad-abc-row">
+                <button class="abc-key" data-abc-letter="z" type="button">z</button>
+                <button class="abc-key" data-abc-letter="x" type="button">x</button>
+                <button class="abc-key" data-abc-letter="c" type="button">c</button>
+                <button class="abc-key" data-abc-letter="v" type="button">v</button>
+                <button class="abc-key" data-abc-letter="b" type="button">b</button>
+                <button class="abc-key" data-abc-letter="n" type="button">n</button>
+                <button class="abc-key" data-abc-letter="m" type="button">m</button>
+                <button class="abc-key is-del" data-abc-action="backspace" type="button" title="Hapus satu karakter">⌫</button>
+              </div>
+              <div class="keypad-abc-row is-greek">
+                <button class="abc-key is-sym" data-abc-val="\\alpha" type="button">α</button>
+                <button class="abc-key is-sym" data-abc-val="\\beta" type="button">β</button>
+                <button class="abc-key is-sym" data-abc-val="\\gamma" type="button">γ</button>
+                <button class="abc-key is-sym" data-abc-val="\\theta" type="button">θ</button>
+                <button class="abc-key is-sym" data-abc-val="\\lambda" type="button">λ</button>
+                <button class="abc-key is-sym" data-abc-val="\\pi" type="button">π</button>
+                <button class="abc-key is-sym" data-abc-val="\\sigma" type="button">σ</button>
+                <button class="abc-key is-sym" data-abc-val="\\Delta" type="button">Δ</button>
+              </div>
+              <div class="keypad-abc-row is-util">
+                <button class="abc-key is-util-btn" data-abc-val="," type="button">,</button>
+                <button class="abc-key is-util-btn" data-abc-val="=" type="button">=</button>
+                <button class="abc-key is-util-btn" data-abc-val="\\left(#0\\right)" type="button">( )</button>
+                <button class="abc-key is-space" data-abc-val=" " type="button">Spasi</button>
+                <button class="abc-key is-util-btn" data-abc-val="+" type="button">+</button>
+                <button class="abc-key is-util-btn" data-abc-val="-" type="button">−</button>
+              </div>
+            </div>
           </div>
 
           <!-- TAB 1: DASAR -->
@@ -374,6 +482,7 @@ export function appTemplate(): string {
               </div>
             </div>
             <div id="keypad-tpl-list" class="keypad-tpl-list" role="list" aria-label="Daftar templat fungsi cepat"></div>
+          </div>
           </div>
         </aside>
 

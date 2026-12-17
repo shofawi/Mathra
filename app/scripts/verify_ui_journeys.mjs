@@ -279,7 +279,18 @@ class MockElement {
   click() {
     this.dispatchEvent(new MockEvent("click"));
   }
-  focus() {}
+  focus() {
+    if (this.ownerDocument) {
+      this.ownerDocument.activeElement = this;
+    }
+    this.dispatchEvent(new MockEvent("focus", { bubbles: false }));
+  }
+  blur() {
+    if (this.ownerDocument && this.ownerDocument.activeElement === this) {
+      this.ownerDocument.activeElement = this.ownerDocument.body ?? null;
+    }
+    this.dispatchEvent(new MockEvent("blur", { bubbles: false }));
+  }
   scrollIntoView() {}
   getContext(type) {
     return type === "2d" ? this._ctx : null;
@@ -853,6 +864,100 @@ assert.ok(
 );
 assertZeroKatexErrors("Journey 5: Studio Grafik 2D inequality shading");
 
+// ---------------------------------------------------------------------------
+// GOLDEN JOURNEY 6: Composer Multi-Baris SPLDV (+ Baris) + 6 Target Cari Nilai + Zoom/Fokus/abc
+// ---------------------------------------------------------------------------
+doc.querySelector('.mode-tab[data-tab="board"]')?.click();
+await new Promise((r) => setTimeout(r, 20));
+const addPremiseBtn = doc.getElementById("btn-composer-add-premise");
+const addTargetBtn = doc.getElementById("btn-composer-add-target");
+const intentPillEl = doc.getElementById("composer-intent-pill");
+const zoomInBtn = doc.getElementById("btn-composer-zoom-in");
+const focusBtn = doc.getElementById("btn-composer-focus");
+const kbdAbcBtn = doc.getElementById("btn-kbd");
+const abcPaneEl = doc.getElementById("keypad-abc-pane");
+const keypadBodyEl = doc.getElementById("keypad-body");
+assert.ok(addPremiseBtn && addTargetBtn && intentPillEl && zoomInBtn && focusBtn && kbdAbcBtn, "Journey 6: Composer controls must exist");
+
+// 6A. Physical keyboard regression on Desktop (1280x800):
+// Click wrapper -> focus #math-input -> type chars via keydown/input -> + Baris -> auto-focus -> type row 2 -> Enter submit
+function typePhysicalKeys(targetDoc, text) {
+  const active = targetDoc.activeElement;
+  assert.ok(active && active.tagName === "MATH-FIELD", `Expected focused <math-field>, got: ${active?.tagName || "none"}`);
+  assert.notEqual(active.readOnly, true, "Focused <math-field> must not be readOnly");
+  assert.notEqual(active.disabled, true, "Focused <math-field> must not be disabled");
+  assert.notEqual(active.getAttribute("inputmode"), "none", "Desktop <math-field> must not force inputmode=none");
+  assert.equal(active.mathVirtualKeyboardPolicy, "manual", "<math-field> must keep mathVirtualKeyboardPolicy='manual'");
+  for (const ch of text) {
+    const kd = new MockEvent("keydown", { key: ch, bubbles: true, cancelable: true });
+    const allowed = active.dispatchEvent(kd);
+    assert.equal(allowed, true, `Physical key '${ch}' must not be preventDefault()-blocked in Composer`);
+    active.value = `${active.value ?? ""}${ch}`;
+    active.dispatchEvent(new MockEvent("input", { bubbles: true }));
+  }
+}
+
+mathInput.value = "";
+doc.getElementById("composer-premise-0")?.click();
+assert.equal(doc.activeElement, mathInput, "Journey 6: clicking Composer row wrapper must focus #math-input");
+typePhysicalKeys(doc, "2*x + 3*y = 12");
+assert.equal(mathInput.value, "2*x + 3*y = 12", "Journey 6: physical typing must populate row 1");
+
+addPremiseBtn.click();
+const extraPremises = doc.querySelectorAll("#composer-premises-extra math-field");
+assert.equal(extraPremises.length, 1, "Journey 6: + Baris must add second premise field");
+assert.equal(doc.activeElement, extraPremises[0], "Journey 6: + Baris must auto-focus the new row for physical typing");
+typePhysicalKeys(doc, "x - y = 1");
+assert.equal(extraPremises[0].value, "x - y = 1", "Journey 6: physical typing must populate row 2 after + Baris");
+assert.equal(intentPillEl.hidden, false, "Journey 6: Live Intent Pill must show for 2-row SPLDV");
+assert.ok(intentPillEl.textContent.includes("Sistem Persamaan"), `Journey 6: expected Sistem Persamaan pill, got: ${intentPillEl.textContent}`);
+
+// Plain Enter on active row submits SPLDV cleanly
+extraPremises[0].dispatchEvent(new MockEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+await new Promise((r) => setTimeout(r, 35));
+const lastUpsertSpldv = [...ipcCalls].reverse().find((c) => c.cmd === "upsert_board_block");
+const spldvExpr = lastUpsertSpldv?.args?.block?.expression ?? "";
+assert.equal(spldvExpr, "2*x + 3*y = 12 ; x - y = 1", `Journey 6: SPLDV must compile cleanly with ' ; ', got: ${spldvExpr}`);
+const spldvCard = doc.querySelectorAll(".board-card").find((c) => c.dataset.id === [...blocks.keys()].at(-1));
+assert.ok(spldvCard, "Journey 6: SPLDV card must mount on board");
+spldvCard.dispatchEvent(new MockEvent("contextmenu", { clientX: 220, clientY: 160 }));
+await new Promise((r) => setTimeout(r, 25));
+const spldvMethod = doc.querySelector(".ctx-method");
+assert.ok(spldvMethod, "Journey 6: SPLDV solver method must appear");
+spldvMethod.click();
+await new Promise((r) => setTimeout(r, 35));
+assertZeroKatexErrors("Journey 6: SPLDV via multi-line Composer");
+
+// 6B. Add 6 Cari nilai rows, test Zoom A+, Focus mode, and abc panel (no MathLive virtual keyboard popup)
+mathInput.value = "x + y = 5";
+mathInput.dispatchEvent(new MockEvent("input"));
+for (let i = 0; i < 6; i += 1) {
+  addTargetBtn.click();
+}
+const targetFields = doc.querySelectorAll("#composer-targets-list math-field");
+assert.equal(targetFields.length, 6, "Journey 6: + Cari nilai must support 6 target rows");
+assert.ok(intentPillEl.textContent.includes("Cari nilai"), `Journey 6: expected Cari nilai pill, got: ${intentPillEl.textContent}`);
+zoomInBtn.click();
+assert.ok(Number(doc.getElementById("composer-shell")?.style.getPropertyValue("--composer-zoom")) > 1.0, "Journey 6: A+ must raise --composer-zoom");
+focusBtn.click();
+assert.equal(keypadBodyEl.hidden, true, "Journey 6: Focus mode must collapse keypad body");
+focusBtn.click();
+assert.equal(keypadBodyEl.hidden, false, "Journey 6: Exiting Focus mode must restore keypad body");
+kbdAbcBtn.click();
+assert.equal(abcPaneEl.hidden, false, "Journey 6: ⌨ abc must open built-in Alpha & Greek pane");
+assert.equal(Boolean(globalThis.window.mathVirtualKeyboard?.visible), false, "Journey 6: MathLive virtual keyboard must stay closed");
+kbdAbcBtn.click();
+assert.equal(abcPaneEl.hidden, true, "Journey 6: toggling ⌨ abc again closes Alpha pane");
+
+// Guard: submitting conditional in Tahap 1 must NOT send unsupported `jika(...)` to board
+const upsertsBeforeCond = ipcCalls.filter((c) => c.cmd === "upsert_board_block").length;
+targetFields[0].value = "3*x + y";
+addBtn.click();
+await new Promise((r) => setTimeout(r, 20));
+const upsertsAfterCond = ipcCalls.filter((c) => c.cmd === "upsert_board_block").length;
+assert.equal(upsertsAfterCond, upsertsBeforeCond, "Journey 6: Tahap 1 conditional submit must not send raw jika(...) card to Rust");
+assertZeroKatexErrors("Journey 6: Composer targets + zoom + focus + abc");
+
 assert.equal(consoleErrors.length, 0, `Console errors during Golden Journeys: ${consoleErrors.join(" | ")}`);
 
 // ---------------------------------------------------------------------------
@@ -1304,6 +1409,133 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         const firstTplCard = document.querySelector("#keypad-tpl-list .keypad-tpl-card");
         firstTplCard?.click();
         const insertedTplVal = document.getElementById("math-input")?.value || "";
+        return {
+          boardOverflow,
+          boardIssues,
+          keypadOverflow,
+          keypadIssues,
+          tplListOverflow,
+          insertedTplVal,
+        };
+      })()`);
+
+      // Desktop physical keyboard typing regression via real CDP Input.dispatchKeyEvent
+      if (!vp.mobile) {
+        const dispatchPhysicalString = async (str) => {
+          for (const ch of str) {
+            await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch });
+            await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: ch });
+          }
+        };
+        const boxInfo = await evalJs(`(() => {
+          const mf = document.getElementById("math-input");
+          if (mf) mf.value = "";
+          const wrap = document.querySelector("#composer-premise-0 .composer-mf-wrap");
+          const r = wrap ? wrap.getBoundingClientRect() : null;
+          return r ? { x: Math.round(r.left + 16), y: Math.round(r.top + 10) } : null;
+        })()`);
+        assert.ok(boxInfo, `[${vp.name}] Composer primary box rect must exist`);
+        // Click inside top padding of the 76px box to ensure wrapper click focuses <math-field>
+        await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: boxInfo.x, y: boxInfo.y, button: "left", clickCount: 1 });
+        await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: boxInfo.x, y: boxInfo.y, button: "left", clickCount: 1 });
+        await new Promise((r) => setTimeout(r, 60));
+        await dispatchPhysicalString("2x+5=11");
+        await new Promise((r) => setTimeout(r, 60));
+
+        const row1Kbd = await evalJs(`(() => {
+          const mf = document.getElementById("math-input");
+          const sink = mf?.shadowRoot?.querySelector(".ML__keyboard-sink");
+          return {
+            val: (mf?.value || "").replace(/\\s+/g, ""),
+            readOnly: Boolean(mf?.readOnly),
+            hostInputMode: mf?.getAttribute("inputmode"),
+            sinkInputMode: sink?.getAttribute("inputmode") ?? null,
+          };
+        })()`);
+        assert.equal(row1Kbd.readOnly, false, `[${vp.name}] #math-input must not be readOnly`);
+        assert.notEqual(row1Kbd.hostInputMode, "none", `[${vp.name}] Desktop #math-input must not set inputmode=none`);
+        assert.notEqual(row1Kbd.sinkInputMode, "none", `[${vp.name}] Desktop ML__keyboard-sink must not keep inputmode=none`);
+        assert.ok(row1Kbd.val.includes("2x+5=11"), `[${vp.name}] Physical keyboard typing into #math-input failed; got: ${row1Kbd.val}`);
+
+        // Click + Baris and type directly into row 2 without clicking again
+        await evalJs(`document.getElementById("btn-composer-add-premise")?.click()`);
+        await new Promise((r) => setTimeout(r, 80));
+        await dispatchPhysicalString("x-y=1");
+        await new Promise((r) => setTimeout(r, 60));
+        const row2Val = await evalJs(`(() => {
+          const extra = document.querySelector("#composer-premises-extra math-field");
+          return (extra?.value || "").replace(/\\s+/g, "");
+        })()`);
+        assert.ok(row2Val.includes("x-y=1"), `[${vp.name}] Physical keyboard typing into + Baris row failed; got: ${row2Val}`);
+      }
+
+      const metrics2 = await evalJs(`(async () => {
+        const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const waitForTransformTransition = (el, fallbackMs = 320) =>
+          new Promise((resolve) => {
+            if (!el) { resolve(); return; }
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              el.removeEventListener("transitionend", onEnd);
+              clearTimeout(timer);
+              resolve();
+            };
+            const onEnd = (ev) => {
+              if (ev.target === el && ev.propertyName === "transform") finish();
+            };
+            el.addEventListener("transitionend", onEnd);
+            const timer = setTimeout(finish, fallbackMs);
+          });
+        const checkVisibleRects = (selectors) => {
+          const issues = [];
+          for (const sel of selectors) {
+            const el = document.querySelector(sel);
+            if (!el) { issues.push(sel + ": missing"); continue; }
+            const cs = getComputedStyle(el);
+            if (cs.display === "none" || cs.visibility === "hidden" || el.hidden) continue;
+            const r = el.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) issues.push(sel + ": collapsed (" + r.width + "x" + r.height + ")");
+            if (r.right > window.innerWidth + 2 || r.left < -2) {
+              issues.push(sel + ": clipped horizontally [" + Math.round(r.left) + ".." + Math.round(r.right) + "] vs " + window.innerWidth);
+            }
+          }
+          return issues;
+        };
+        const keypadSidebar = document.getElementById("keypad-sidebar");
+
+        // Verify Composer multi-line (5+ Cari nilai rows), Zoom A+, Focus mode, and ⌨ abc without MathLive double keyboard
+        if (document.querySelectorAll("#composer-premises-extra math-field").length === 0) {
+          document.getElementById("btn-composer-add-premise")?.click();
+        }
+        for (let i = 0; i < 5; i += 1) {
+          document.getElementById("btn-composer-add-target")?.click();
+        }
+        document.getElementById("btn-composer-zoom-in")?.click();
+        await nextFrame();
+        const composerMultiOverflow = document.documentElement.scrollWidth - window.innerWidth;
+        const composerIssues = checkVisibleRects([
+          "#composer-shell",
+          ".composer-top-bar",
+          "#composer-intent-pill",
+          ".composer-action-bar",
+          ".composer-tools-row",
+          "#btn-add-block",
+        ]);
+        document.getElementById("btn-composer-focus")?.click();
+        await nextFrame();
+        const focusHiddenKeypad = Boolean(document.getElementById("keypad-body")?.hidden);
+        document.getElementById("btn-composer-focus")?.click();
+        await nextFrame();
+        document.getElementById("btn-kbd")?.click();
+        await nextFrame();
+        const abcVisible = !document.getElementById("keypad-abc-pane")?.hidden;
+        const mathliveDoubleKbdOpen = Boolean(window.mathVirtualKeyboard?.visible);
+        const abcIssues = checkVisibleRects(["#keypad-abc-pane"]);
+        document.getElementById("btn-kbd")?.click();
+        await nextFrame();
+
         // Close peek keypad via real toggle before switching to Latihan
         if (keypadSidebar && keypadSidebar.classList.contains("auto-hide") && keypadSidebar.classList.contains("peek-open")) {
           const waitClose = waitForTransformTransition(keypadSidebar, 360);
@@ -1335,12 +1567,12 @@ async function runRealChromiumLayoutGuard(chromeBin) {
 
         const katexErrs = document.querySelectorAll(".katex-error").length;
         return {
-          boardOverflow,
-          boardIssues,
-          keypadOverflow,
-          keypadIssues,
-          tplListOverflow,
-          insertedTplVal,
+          composerMultiOverflow,
+          composerIssues,
+          focusHiddenKeypad,
+          abcVisible,
+          mathliveDoubleKbdOpen,
+          abcIssues,
           practiceOverflow,
           practiceIssues,
           graphOverflow,
@@ -1350,6 +1582,7 @@ async function runRealChromiumLayoutGuard(chromeBin) {
           katexErrs,
         };
       })()`);
+      Object.assign(metrics, metrics2);
 
       assert.ok(metrics.boardOverflow <= 1, `[${vp.name}] Board horizontal overflow: +${metrics.boardOverflow}px`);
       assert.deepEqual(metrics.boardIssues, [], `[${vp.name}] Board layout issues: ${metrics.boardIssues.join("; ")}`);
@@ -1357,6 +1590,12 @@ async function runRealChromiumLayoutGuard(chromeBin) {
       assert.deepEqual(metrics.keypadIssues, [], `[${vp.name}] Keypad Templat layout issues: ${metrics.keypadIssues.join("; ")}`);
       assert.ok(metrics.tplListOverflow <= 1, `[${vp.name}] Keypad Templat list internal overflow: +${metrics.tplListOverflow}px`);
       assert.ok(metrics.insertedTplVal.length > 0, `[${vp.name}] Clicking a Keypad Templat card must fill math-input`);
+      assert.ok(metrics.composerMultiOverflow <= 1, `[${vp.name}] Composer multi-line horizontal overflow: +${metrics.composerMultiOverflow}px`);
+      assert.deepEqual(metrics.composerIssues, [], `[${vp.name}] Composer layout issues: ${metrics.composerIssues.join("; ")}`);
+      assert.equal(metrics.focusHiddenKeypad, true, `[${vp.name}] Composer Focus mode must fold keypad body`);
+      assert.equal(metrics.abcVisible, true, `[${vp.name}] ⌨ abc button must open built-in Alpha & Greek pane`);
+      assert.equal(metrics.mathliveDoubleKbdOpen, false, `[${vp.name}] MathLive virtual keyboard must stay closed (no double keyboard)`);
+      assert.deepEqual(metrics.abcIssues, [], `[${vp.name}] Alpha keyboard layout issues: ${metrics.abcIssues.join("; ")}`);
       assert.ok(metrics.practiceOverflow <= 1, `[${vp.name}] Practice horizontal overflow: +${metrics.practiceOverflow}px`);
       assert.deepEqual(metrics.practiceIssues, [], `[${vp.name}] Practice layout issues: ${metrics.practiceIssues.join("; ")}`);
       assert.ok(metrics.hasImplicitBadge, `[${vp.name}] Studio Grafik must show Implisit badge for x^2 + y^2 = 16`);
@@ -1390,5 +1629,5 @@ if (chromeBin) {
 console.error = origErr;
 const elapsedMs = (performance.now() - tStart).toFixed(0);
 console.log(
-  `[Layer 3] Golden User Journeys (5/5) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
+  `[Layer 3] Golden User Journeys (6/6) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
 );

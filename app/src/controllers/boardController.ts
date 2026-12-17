@@ -14,7 +14,6 @@ import {
   saveMathraFile,
   setAngleUnit,
   undoBoard,
-  upsertBoardBlock,
 } from "../bridge";
 import {
   computeAutoTidyPositions,
@@ -37,13 +36,11 @@ import { classifyCardSkinKey, syncCardSkinSlots } from "../skins";
 import {
   type AndroidClipboardGlobal,
   copyTextToClipboard,
-  normalizeBoardExpressionInput,
 } from "../io/clipboardAndExport";
 import { type AppContext } from "./appContext";
 
 export function mountBoardController(ctx: AppContext): void {
   const {
-    mf,
     btnDrawerCards,
     stage,
     spatialLayer,
@@ -800,39 +797,6 @@ export function mountBoardController(ctx: AppContext): void {
     renderSpatialCards(snap);
     ctx.actions.scheduleSessionSave();
   };
-
-  document.getElementById("btn-add-block")?.addEventListener("click", async () => {
-    const labelInput = document.getElementById("block-label") as HTMLInputElement;
-    const rawExpr = (mf?.value ?? "").trim();
-    if (!rawExpr) return;
-    const expr = normalizeBoardExpressionInput(rawExpr);
-    const label = labelInput.value.trim() || null;
-    const countOnBoard = ctx.state.latestSnapshot?.blocks.filter((b) => b.on_board).length ?? 0;
-    const baseScreenX = ctx.actions.isNarrowScreen()
-      ? 18 + (countOnBoard % 2) * 28
-      : 56 + (countOnBoard % 3) * 210;
-    const baseScreenY = ctx.actions.isNarrowScreen()
-      ? 68 + (countOnBoard % 5) * 68
-      : 76 + Math.floor(countOnBoard / 3) * 130;
-    const newId = `blk_${Date.now()}`;
-    const next = await upsertBoardBlock({
-      id: newId,
-      x: ctx.state.canvas.screenToWorldX(baseScreenX),
-      y: ctx.state.canvas.screenToWorldY(baseScreenY),
-      label,
-      expression: expr,
-      history_trail: [],
-      on_board: true,
-      is_answer: false,
-    });
-    labelInput.value = "";
-    if (mf) mf.value = "";
-    ctx.actions.hideVirtualKeyboard();
-    renderBoard(next);
-    ctx.actions.bringCardToFront(newId);
-    ctx.state.canvas.scheduleViewportSync();
-    if (ctx.state.isAutoHide) ctx.actions.setPeekOpen(false);
-  });
 
   btnUndo.addEventListener("click", async () => {
     renderBoard(await undoBoard());

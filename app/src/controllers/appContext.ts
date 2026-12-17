@@ -129,6 +129,7 @@ export interface AppState {
   curves: CurveItem[];
   activeOverlay: HTMLElement | null;
   activeInlineMathField: MathfieldElement | null;
+  activeComposerField: MathfieldElement | null;
   stepFsBackdrop: HTMLElement | null;
   stepFontScale: number;
   branchCutBtnMap: Map<string, HTMLButtonElement>;
@@ -230,6 +231,10 @@ export interface AppActions {
   openSaveLoadModal: () => Promise<void>;
   placeFormulaOnBoard: (expr: string) => Promise<void>;
   openQuickPastePopover: (dropWorldX?: number, dropWorldY?: number) => void;
+  syncComposerFromFields: () => void;
+  loadBlockIntoComposerForEdit: (block: MathBlock) => void;
+  loadPastedDraftIntoComposer: (raw: string) => boolean;
+  closeComposerAbcPanel: () => void;
   syncBoardWidgetsDom: () => void;
   spawnStatWidget: (
     kind: StatWidgetKind,
@@ -336,6 +341,7 @@ export function createAppContext(root: HTMLElement): AppContext {
     ],
     activeOverlay: null,
     activeInlineMathField: null,
+    activeComposerField: mf,
     stepFsBackdrop: null,
     stepFontScale: loadStepFontScale(),
     branchCutBtnMap: new Map<string, HTMLButtonElement>(),
@@ -518,6 +524,10 @@ export function createAppContext(root: HTMLElement): AppContext {
     openSaveLoadModal: noopAsync,
     placeFormulaOnBoard: noopAsync,
     openQuickPastePopover: noop,
+    syncComposerFromFields: noop,
+    loadBlockIntoComposerForEdit: noop,
+    loadPastedDraftIntoComposer: () => false,
+    closeComposerAbcPanel: noop,
     syncBoardWidgetsDom: noop,
     spawnStatWidget: noop,
     scheduleSessionSave: noop,

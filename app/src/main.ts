@@ -6,6 +6,7 @@ import "./styles.css";
 import { appTemplate } from "./ui/appTemplate";
 import { createAppContext, WELCOME_DISMISSED_KEY } from "./controllers/appContext";
 import { mountBoardController } from "./controllers/boardController";
+import { mountComposerController } from "./controllers/composerController";
 import { mountGraphController } from "./controllers/graphController";
 import { mountChromeAndSettingsController } from "./controllers/chromeAndSettingsController";
 import { mountKeypadAndToolsController } from "./controllers/keypadAndToolsController";
@@ -20,29 +21,28 @@ async function bootstrap(): Promise<void> {
   if (!root) return;
   root.innerHTML = appTemplate();
 
-  // Configure MathLive offline fonts & Android IME conflict guard.
+  // Configure MathLive offline fonts & touch-only Android IME conflict guard.
   MathfieldElement.fontsDirectory = "/mathlive-fonts";
   MathfieldElement.soundsDirectory = null;
+  const isTouchPointer =
+    typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
   const mf = document.getElementById("math-input") as MathfieldElement | null;
   if (mf) {
-    mf.setAttribute("inputmode", "none");
+    mf.readOnly = false;
+    mf.disabled = false;
+    if (isTouchPointer) {
+      mf.setAttribute("inputmode", "none");
+    } else if (typeof mf.removeAttribute === "function") {
+      mf.removeAttribute("inputmode");
+    }
     mf.mathVirtualKeyboardPolicy = "manual";
   }
-
-  document.getElementById("btn-kbd")?.addEventListener("click", () => {
-    if (!window.mathVirtualKeyboard) return;
-    if (window.mathVirtualKeyboard.visible) {
-      window.mathVirtualKeyboard.hide();
-    } else {
-      mf?.focus();
-      window.mathVirtualKeyboard.show();
-    }
-  });
 
   const ctx = createAppContext(root);
   ctx.actions.applyHintSetting();
 
   mountBoardController(ctx);
+  mountComposerController(ctx);
   mountGraphController(ctx);
   mountChromeAndSettingsController(ctx);
   mountKeypadAndToolsController(ctx);

@@ -45,6 +45,7 @@ export function mountKeypadAndToolsController(ctx: AppContext): void {
   // Keypad category tab switching (`123`, `f(x)`, `Matriks`, `Kalkulus`, `Satuan`, `Templat`).
   keypadSidebar.querySelectorAll<HTMLButtonElement>(".keypad-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
+      ctx.actions.closeComposerAbcPanel();
       const target = tab.dataset.kpad;
       keypadSidebar.querySelectorAll(".keypad-tab").forEach((t) => t.classList.remove("active"));
       keypadSidebar.querySelectorAll(".keypad-pane").forEach((p) => p.classList.remove("active"));
@@ -90,10 +91,12 @@ export function mountKeypadAndToolsController(ctx: AppContext): void {
         <code class="keypad-tpl-code">${escapeHtml(item.pattern)}</code>
       `;
       btn.addEventListener("click", () => {
-        const targetMf = ctx.state.activeInlineMathField ?? mf;
+        const targetMf = ctx.state.activeInlineMathField ?? ctx.state.activeComposerField ?? mf;
         if (targetMf) {
           targetMf.value = item.pattern;
           targetMf.focus();
+          if (window.mathVirtualKeyboard?.visible) window.mathVirtualKeyboard.hide();
+          ctx.actions.syncComposerFromFields();
         }
         showToast(`Templat ${item.title} siap diubah`);
       });
@@ -151,14 +154,24 @@ export function mountKeypadAndToolsController(ctx: AppContext): void {
 
       const action = key.dataset.action;
       if (action) {
-        const targetMf = ctx.state.activeInlineMathField ?? mf;
+        const targetMf = ctx.state.activeInlineMathField ?? ctx.state.activeComposerField ?? mf;
         if (targetMf) {
           if (action === "backspace") {
-            targetMf.executeCommand("deleteBackward");
+            if (typeof targetMf.executeCommand === "function") {
+              targetMf.executeCommand("deleteBackward");
+            } else {
+              targetMf.value = (targetMf.value ?? "").slice(0, -1);
+            }
           } else if (action === "clear") {
-            targetMf.setValue("");
+            if (typeof targetMf.setValue === "function") {
+              targetMf.setValue("");
+            } else {
+              targetMf.value = "";
+            }
           }
           targetMf.focus();
+          if (window.mathVirtualKeyboard?.visible) window.mathVirtualKeyboard.hide();
+          ctx.actions.syncComposerFromFields();
         }
         return;
       }
@@ -243,9 +256,9 @@ export function mountKeypadAndToolsController(ctx: AppContext): void {
         const wasDrag = ghost !== null;
         if (ghost) ghost.remove();
 
-        // Tap inserts into active inline editor or main composer input.
+        // Tap inserts into active inline editor or active composer row input.
         if (!wasDrag) {
-          const targetMf = ctx.state.activeInlineMathField ?? mf;
+          const targetMf = ctx.state.activeInlineMathField ?? ctx.state.activeComposerField ?? mf;
           if (targetMf) {
             if (tapVal) {
               targetMf.insert(tapVal);
@@ -274,6 +287,8 @@ export function mountKeypadAndToolsController(ctx: AppContext): void {
               targetMf.insert(`${tf}(#0)`);
             }
             targetMf.focus();
+            if (window.mathVirtualKeyboard?.visible) window.mathVirtualKeyboard.hide();
+            ctx.actions.syncComposerFromFields();
           }
           return;
         }

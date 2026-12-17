@@ -12,6 +12,7 @@ import {
   renderKatexHtml,
   showToast,
 } from "../ui/domUtils";
+import { parseCanonicalToComposer } from "../ui/composerModel";
 import {
   classifyBoardPasteText,
   normalizeBoardExpressionInput,
@@ -406,7 +407,14 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
   });
 
   // Append inline editor to DOM before setting MathfieldElement value.
+  // Multi-line systems (`eq1 ; eq2`) or `jika(...)` open cleanly as stacked rows in Composer.
   const openInlineCardEditor = (block: MathBlock, anchorRect: DOMRect) => {
+    const parsedComposer = parseCanonicalToComposer(block.expression);
+    if (parsedComposer.premises.length >= 2 || parsedComposer.targets.length > 0) {
+      ctx.actions.closeOverlay();
+      ctx.actions.loadBlockIntoComposerForEdit(block);
+      return;
+    }
     ctx.actions.closeOverlay();
     const pop = document.createElement("div");
     pop.className = "quick-add-pop";
@@ -859,6 +867,9 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
   document.getElementById("btn-paste-quick")?.addEventListener("click", () => {
     void (async () => {
       const raw = await readTextFromClipboard();
+      if (raw && ctx.actions.loadPastedDraftIntoComposer(raw)) {
+        return;
+      }
       const decision = classifyBoardPasteText(raw);
       if (decision.kind === "note") {
         await createPastedNoteCard(decision.text, "Catatan");

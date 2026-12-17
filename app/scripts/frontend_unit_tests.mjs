@@ -52,6 +52,7 @@ const keypadTplMod = await bundleModule("src/ui/keypadTemplates.ts", "keypadTemp
 const appTplMod = await bundleModule("src/ui/appTemplate.ts", "appTemplate.mjs");
 const implicitPlotMod = await bundleModule("src/graph/implicitPlot.ts", "implicitPlot.mjs");
 const bridgeMod = await bundleModule("src/bridge.ts", "bridge.mjs");
+const composerModelMod = await bundleModule("src/ui/composerModel.ts", "composerModel.mjs");
 
 function assertCleanSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.includes("<svg") && svg.includes("</svg>"), `${label}: missing <svg>...</svg>`);
@@ -3788,6 +3789,150 @@ test("v0.3.0 hotfix: graph IPC bridge functions fall back safely in non-Tauri & 
     if (prevWin === undefined) delete globalThis.window;
     else globalThis.window = prevWin;
   }
+});
+
+test("v0.3.1 tahap1: composerModel multi-line compilation, 6+ targets, 8-row cap, Live Intent Pill, round-trip, paste guard & zoom storage", () => {
+  // 1. Single normal expression
+  const singleDraft = {
+    premises: ["2x + 5 = 11"],
+    targets: [],
+    intentOverride: "auto",
+    zoomScale: 1.0,
+  };
+  const singleIntent = composerModelMod.detectComposerIntent(singleDraft);
+  assert.equal(singleIntent.intent, "normal");
+  assert.equal(singleIntent.showPill, false);
+  const singleCompiled = composerModelMod.compileComposerToCanonical(singleDraft);
+  assert.deepEqual(singleCompiled.expressions, ["2x + 5 = 11"]);
+  assert.equal(singleCompiled.isConditional, false);
+
+  // 2. Multi-line SPLDV & SPLTV -> joined with ` ; `
+  const spldvDraft = {
+    premises: ["2x + y = 7", "x - y = 2"],
+    targets: [],
+    intentOverride: "auto",
+    zoomScale: 1.0,
+  };
+  const spldvIntent = composerModelMod.detectComposerIntent(spldvDraft);
+  assert.equal(spldvIntent.intent, "system_eq");
+  assert.equal(spldvIntent.showPill, true);
+  assert.equal(spldvIntent.label, "Sistem Persamaan");
+  assert.deepEqual(composerModelMod.compileComposerToCanonical(spldvDraft).expressions, [
+    "2x + y = 7 ; x - y = 2",
+  ]);
+
+  const spltvDraft = {
+    premises: ["x + y + z = 6", "2x - y + z = 3", "x + 2y - z = 2"],
+    targets: [],
+    intentOverride: "auto",
+    zoomScale: 1.0,
+  };
+  assert.deepEqual(composerModelMod.compileComposerToCanonical(spltvDraft).expressions, [
+    "x + y + z = 6 ; 2x - y + z = 3 ; x + 2y - z = 2",
+  ]);
+
+  // 3. System of inequalities detection
+  const ineqDraft = {
+    premises: ["x + y <= 6", "2x + y <= 8"],
+    targets: [],
+    intentOverride: "auto",
+    zoomScale: 1.0,
+  };
+  assert.equal(composerModelMod.detectComposerIntent(ineqDraft).intent, "system_ineq");
+
+  // 4. Conditional intent: implicit (last premise has no relation) and explicit 1 & 6 targets
+  const implicitCond = {
+    premises: ["2x + y = 7", "x - y = 2", "3x + 2y"],
+    targets: [],
+    intentOverride: "auto",
+    zoomScale: 1.0,
+  };
+  assert.equal(composerModelMod.detectComposerIntent(implicitCond).intent, "conditional");
+  assert.deepEqual(composerModelMod.compileComposerToCanonical(implicitCond).expressions, [
+    "jika(2x + y = 7 ; x - y = 2, 3x + 2y)",
+  ]);
+
+  const sixTargetsDraft = {
+    premises: ["2x + y = 7", "x - y = 2"],
+    targets: ["x + y", "x - 2y", "3x + y", "x^2 + y^2", "2x*y", "x/y"],
+    intentOverride: "auto",
+    zoomScale: 1.2,
+  };
+  const sixCompiled = composerModelMod.compileComposerToCanonical(sixTargetsDraft);
+  assert.equal(sixCompiled.isConditional, true);
+  assert.equal(sixCompiled.expressions.length, 6);
+  assert.equal(sixCompiled.expressions[0], "jika(2x + y = 7 ; x - y = 2, x + y)");
+  assert.equal(sixCompiled.expressions[5], "jika(2x + y = 7 ; x - y = 2, x/y)");
+
+  // 5. Safe 8-row cap on both premises and targets
+  const oversized = composerModelMod.normalizeComposerDraft({
+    premises: Array.from({ length: 12 }, (_, i) => `x_${i} = ${i}`),
+    targets: Array.from({ length: 11 }, (_, i) => `x_${i} + 1`),
+    intentOverride: "auto",
+    zoomScale: 9.9,
+  });
+  assert.equal(oversized.premises.length, composerModelMod.COMPOSER_MAX_PREMISES);
+  assert.equal(oversized.targets.length, composerModelMod.COMPOSER_MAX_TARGETS);
+  assert.equal(oversized.zoomScale, 1.6);
+
+  // 6. Clickable intent override cycle
+  let ov = "auto";
+  ov = composerModelMod.cycleIntentOverride(ov);
+  assert.equal(ov, "system");
+  ov = composerModelMod.cycleIntentOverride(ov);
+  assert.equal(ov, "conditional");
+  ov = composerModelMod.cycleIntentOverride(ov);
+  assert.equal(ov, "single");
+  const forcedSingle = composerModelMod.detectComposerIntent({ ...spldvDraft, intentOverride: "single" });
+  assert.equal(forcedSingle.intent, "normal");
+  assert.equal(forcedSingle.isOverridden, true);
+  assert.equal(forcedSingle.showPill, true);
+  ov = composerModelMod.cycleIntentOverride(ov);
+  assert.equal(ov, "auto");
+
+  // 7. Round-trip parseCanonicalToComposer for SPLDV & jika(...)
+  const rtSpldv = composerModelMod.parseCanonicalToComposer("2x + y = 7 ; x - y = 2");
+  assert.deepEqual(rtSpldv.premises, ["2x + y = 7", "x - y = 2"]);
+  assert.deepEqual(rtSpldv.targets, []);
+
+  const rtJika = composerModelMod.parseCanonicalToComposer("jika(2x + y = 7 ; x - y = 2, 3x + y)");
+  assert.deepEqual(rtJika.premises, ["2x + y = 7", "x - y = 2"]);
+  assert.deepEqual(rtJika.targets, ["3x + y"]);
+
+  // 8. Multi-line paste parser + strict JSON paste guard
+  const pastedJson = composerModelMod.parsePastedMultiLineInput('{"schema_version": 2, "blocks": []}');
+  assert.equal(pastedJson.kind, "json_or_note");
+
+  const pastedNatural = composerModelMod.parsePastedMultiLineInput(
+    "Jika 2x + y = 7 dan x - y = 2, tentukan 3x + y",
+  );
+  assert.equal(pastedNatural.kind, "draft");
+  assert.deepEqual(pastedNatural.draft.premises, ["2x + y = 7", "x - y = 2"]);
+  assert.deepEqual(pastedNatural.draft.targets, ["3x + y"]);
+
+  const pastedMulti = composerModelMod.parsePastedMultiLineInput(
+    "Diketahui:\n1. x + y = 5\n2. x - y = 1\nTentukan:\na. 2x + y\nb. x^2 - y^2",
+  );
+  assert.equal(pastedMulti.kind, "draft");
+  assert.deepEqual(pastedMulti.draft.premises, ["x + y = 5", "x - y = 1"]);
+  assert.deepEqual(pastedMulti.draft.targets, ["2x + y", "x^2 - y^2"]);
+
+  // 9. Zoom storage sanitization & clamping
+  const mem = new Map();
+  const fakeStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, v),
+  };
+  assert.equal(composerModelMod.loadComposerZoom(fakeStorage, 1.0), 1.0);
+  mem.set(composerModelMod.COMPOSER_ZOOM_STORAGE_KEY, "999");
+  assert.equal(composerModelMod.loadComposerZoom(fakeStorage, 1.0), 1.6);
+  mem.set(composerModelMod.COMPOSER_ZOOM_STORAGE_KEY, "invalid");
+  assert.equal(composerModelMod.loadComposerZoom(fakeStorage, 1.2), 1.2);
+  composerModelMod.saveComposerZoom(1.4, fakeStorage);
+  assert.equal(composerModelMod.loadComposerZoom(fakeStorage, 1.0), 1.4);
+  assert.equal(composerModelMod.stepComposerZoom(1.4, 1), 1.6);
+  assert.equal(composerModelMod.stepComposerZoom(1.6, 1), 1.6);
+  assert.equal(composerModelMod.stepComposerZoom(1.0, -1), 1.0);
 });
 
 test.after(() => {

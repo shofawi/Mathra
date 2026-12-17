@@ -1,0 +1,549 @@
+/* ============================================================================
+   12. Composer Ergonomic Overhaul (Multi-Line, Zoom, Focus Mode, & Alpha Pane)
+   ============================================================================ */
+
+.keypad-sidebar {
+  width: 312px;
+  max-width: min(332px, calc(100vw - 14px));
+  padding: 10px 10px 12px;
+  gap: 8px;
+}
+
+.composer-shell {
+  --composer-zoom: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface-elevated);
+  min-width: 0;
+  flex-shrink: 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.composer-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  min-height: 24px;
+}
+
+.composer-intent-pill {
+  border: 1px solid var(--accent-border);
+  background: color-mix(in srgb, var(--vector-cyan) 14%, var(--paper));
+  color: var(--ink-indigo);
+  font: 700 10.5px/1.15 var(--font-sans);
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color 110ms ease, background 110ms ease;
+}
+
+.composer-intent-pill:hover {
+  border-color: var(--vector-cyan);
+}
+
+.composer-intent-pill[data-intent-kind="conditional"] {
+  border-color: color-mix(in srgb, var(--emerald) 48%, var(--line));
+  background: color-mix(in srgb, var(--emerald) 14%, var(--paper));
+  color: var(--ink-indigo);
+}
+
+.composer-intent-pill[data-intent-kind="system_ineq"] {
+  border-color: color-mix(in srgb, var(--amber) 48%, var(--line));
+  background: color-mix(in srgb, var(--amber) 14%, var(--paper));
+  color: var(--ink-indigo);
+}
+
+.composer-view-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.composer-mini-btn,
+.composer-zoom-pct {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-indigo);
+  font: 700 11px/1 var(--font-sans);
+  min-height: 26px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 110ms ease, background 110ms ease, color 110ms ease;
+}
+
+.composer-mini-btn:hover:not(:disabled),
+.composer-zoom-pct:hover {
+  border-color: var(--vector-cyan);
+  background: color-mix(in srgb, var(--vector-cyan) 12%, var(--paper));
+}
+
+.composer-mini-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.composer-mini-btn.is-on {
+  border-color: var(--vector-cyan);
+  background: var(--vector-cyan);
+  color: #0b0e22;
+}
+
+.composer-zoom-pct {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  min-width: 40px;
+}
+
+.composer-edit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--amber) 14%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--amber) 42%, var(--line));
+  font: 700 11px/1.2 var(--font-sans);
+  color: var(--ink-indigo);
+}
+
+.composer-edit-banner[hidden] {
+  display: none;
+}
+
+.composer-edit-cancel {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-indigo);
+  font: 700 10.5px/1 var(--font-sans);
+  padding: 3px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+/* Scrollable multi-row formula container */
+.composer-rows-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: clamp(92px, 28dvh, 210px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+  min-width: 0;
+  scrollbar-width: thin;
+}
+
+.composer-rows-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.composer-rows-scroll::-webkit-scrollbar-button {
+  display: none;
+}
+
+.composer-rows-scroll::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink-muted) 42%, transparent);
+  border-radius: 999px;
+}
+
+.composer-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.composer-group[hidden] {
+  display: none;
+}
+
+.composer-group-label {
+  font: 700 10.5px/1.1 var(--font-sans);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  padding: 0 2px;
+}
+
+.composer-group-label[hidden] {
+  display: none;
+}
+
+.composer-group-label.is-target {
+  color: var(--emerald);
+  margin-top: 2px;
+}
+
+.composer-extra-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.composer-line {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  min-width: 0;
+  width: 100%;
+}
+
+.composer-line-badge {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  font: 700 12px/1 var(--font-mono);
+  color: var(--ink-muted);
+  user-select: none;
+}
+
+.composer-shell.is-multiline .composer-line-badge {
+  display: inline-flex;
+}
+
+.composer-line-badge.is-target-badge {
+  color: var(--emerald);
+}
+
+.composer-mf-wrap {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 76px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  display: flex;
+  align-items: center;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  overflow-x: auto;
+  overflow-y: hidden;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.composer-shell.is-multiline .composer-mf-wrap {
+  min-height: 48px;
+  padding: 6px 9px;
+}
+
+.composer-line.is-active .composer-mf-wrap {
+  border-color: var(--vector-cyan);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--vector-cyan) 22%, transparent);
+}
+
+.composer-line.is-target-line.is-active .composer-mf-wrap {
+  border-color: var(--emerald);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--emerald) 24%, transparent);
+}
+
+.composer-mf-wrap::-webkit-scrollbar {
+  height: 4px;
+  width: 4px;
+}
+
+.composer-mf-wrap::-webkit-scrollbar-button {
+  display: none;
+}
+
+.composer-mf-wrap::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--ink-muted) 40%, transparent);
+  border-radius: 999px;
+}
+
+.composer-shell math-field.composer-mf {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  display: block;
+  font-size: calc(clamp(1.3rem, 4.5vw, 1.55rem) * var(--composer-zoom, 1));
+  line-height: 1.35;
+  padding: 4px 0;
+  user-select: text;
+  -webkit-user-select: text;
+  pointer-events: auto;
+}
+
+.composer-shell math-field.composer-mf::part(container),
+.composer-shell math-field.composer-mf::part(content) {
+  width: 100%;
+  min-height: 100%;
+  align-items: center;
+}
+
+.composer-shell.is-multiline math-field.composer-mf {
+  min-height: 32px;
+  font-size: calc(clamp(1.12rem, 3.8vw, 1.32rem) * var(--composer-zoom, 1));
+}
+
+.composer-row-del {
+  flex-shrink: 0;
+  width: 28px;
+  min-width: 28px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink-muted);
+  font: 700 15px/1 var(--font-sans);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 110ms ease, color 110ms ease, background 110ms ease;
+}
+
+.composer-row-del:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, var(--paper));
+}
+
+/* Action bar right under formula box */
+.composer-action-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.composer-tools-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+}
+
+.composer-tool-btn {
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 4px;
+  font: 700 11px/1.1 var(--font-sans);
+  justify-content: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-tool-btn svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.composer-tool-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.composer-tool-btn.is-on {
+  border-color: var(--vector-cyan);
+  background: color-mix(in srgb, var(--vector-cyan) 18%, var(--paper));
+  color: var(--ink-indigo);
+}
+
+.composer-submit-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+.composer-var-input {
+  width: 56px;
+  flex-shrink: 0;
+  min-height: 36px;
+  border-radius: 7px;
+}
+
+.composer-submit-btn {
+  flex: 1 1 auto;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 8px;
+}
+
+/* Focus Mode: folds Keypad body and expands Composer rows */
+.keypad-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.keypad-body[hidden] {
+  display: none;
+}
+
+.keypad-sidebar.is-composer-focus .composer-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.keypad-sidebar.is-composer-focus .composer-rows-scroll {
+  flex: 1 1 auto;
+  max-height: clamp(260px, 66dvh, 560px);
+}
+
+/* Built-in Alpha & Greek Keyboard Pane (replaces math panes cleanly, zero double numpad) */
+.keypad-sidebar.is-abc-open .keypad-pane {
+  display: none;
+}
+
+.keypad-abc-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.keypad-abc-pane[hidden] {
+  display: none;
+}
+
+.keypad-abc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.keypad-abc-head-btns {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.keypad-abc-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.keypad-abc-row {
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+}
+
+.abc-key {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink-indigo);
+  font: 700 13px/1 var(--font-mono);
+  padding: 0 2px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  touch-action: manipulation;
+  transition: border-color 100ms ease, background 100ms ease;
+}
+
+.abc-key:hover {
+  border-color: var(--vector-cyan);
+  background: color-mix(in srgb, var(--vector-cyan) 14%, var(--paper));
+}
+
+.abc-key.is-sym {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  background: color-mix(in srgb, var(--vector-cyan) 8%, var(--paper));
+}
+
+.abc-key.is-del {
+  flex: 1.4 1 0;
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 12%, var(--paper));
+  border-color: color-mix(in srgb, var(--amber) 34%, var(--line));
+}
+
+.abc-key.is-space {
+  flex: 2.2 1 0;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+}
+
+.abc-key.is-util-btn {
+  font-size: 12.5px;
+}
+
+/* Slimmer ergonomic Keypad button proportions so Composer stays roomy */
+.keypad-grid {
+  gap: 5px;
+}
+
+.pad-key {
+  height: 38px;
+}
+
+@media (max-width: 780px) {
+  .keypad-sidebar {
+    width: min(344px, calc(100vw - 12px));
+    max-width: calc(100vw - 12px);
+    padding: 8px 8px calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 7px;
+  }
+
+  .composer-rows-scroll {
+    max-height: clamp(92px, 26dvh, 196px);
+  }
+
+  .composer-tool-btn {
+    font-size: 10.5px;
+    padding: 4px 3px;
+    gap: 3px;
+  }
+
+  .pad-key {
+    height: 42px;
+    font-size: 14.5px;
+  }
+
+  .abc-key {
+    height: 40px;
+  }
+}
+
+@media (pointer: coarse) {
+  .pad-key {
+    height: 44px;
+    font-size: 15px;
+  }
+
+  .abc-key {
+    height: 42px;
+  }
+}
