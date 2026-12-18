@@ -1,6 +1,6 @@
-# Mathra v0.3.0: Peta Kurikulum, Audit Arsitektur, & Utang Teknis
+# Mathra v0.3.1: Peta Kurikulum, Audit Arsitektur, & Utang Teknis
 
-Dokumen ini merupakan hasil audit faktual berbasis kode terhadap repositori Mathra pada rilis `v0.3.0` (`Mathra-Cosmos-v0.3.0`). Seluruh status di bawah diverifikasi langsung terhadap `crates/mathra-core/src/` dan `app/src/`.
+Dokumen ini merupakan hasil audit faktual berbasis kode terhadap repositori Mathra pada rilis `v0.3.1` (`Mathra-Cosmos-v0.3.1 · Cosmos Trickster`). Seluruh status di bawah diverifikasi langsung terhadap `crates/mathra-core/src/` dan `app/src/`.
 
 ---
 
@@ -23,7 +23,10 @@ Dokumen ini merupakan hasil audit faktual berbasis kode terhadap repositori Math
 | `human_methods.rs` | Horner (`horner` / bagi polinomial), Segitiga Pascal `(u+v)^n`, Nilai Mutlak linear `\|ax+b\| op c`, Barisan/Deret (`aritmetika`, `geometri`, `deret`, termasuk deret geometri tak hingga $S_\infty = \frac{a}{1-r}$ saat $\|r\| < 1$), Tabel Kebenaran Logika | `HumanVisual` (tabel/busur/pohon) | Deret geometri tak hingga ($S_\infty$, syarat $\|r\| < 1$) + visual mandiri |
 | `junior_high.rs` & `elementary.rs` | Himpunan/Venn, Transformasi Geometri 2D, Sudut Lingkaran & Kesebangunan; Perbandingan & Skala, Sudut Jam, Diagram Lingkaran SD, Perkalian Kisi (*Lattice*) | Visual SVG mandiri | Visual mandiri |
 | `stats.rs`, `geometry.rs`, `units.rs`, `radix.rs`, `plotter/` (4 submodul, semua < 1.500 LOC) | Statistik Welford, Box Plot, Histogram, Distribusi Normal, Regresi Polinomial; Vektor & Segmen 2D; Konversi & Hitung Satuan SI; Biner/Oktal/Heksa & Bitwise; Plotter eksplisit `f(x)` (`explicit.rs`) + implisit *marching squares* $F(x,y)=0$ & arsiran pertidaksamaan 2D (`implicit.rs`) | Widget interaktif & Tab Grafik (eksplisit, implisit, arsiran 2D) | Widget interaktif |
-| `generator/` (18 topik) | `kabataku`, `pecahan`, `linear`, `kuadrat`, `spldv`, `eksponen_log`, `turunan_dasar`, `biner_bitwise`, `integral_dasar`, `matriks_det`, `kombinatorika`, `statistika_dasar`, `pertidaksamaan`, `limit_dasar`, `barisan_deret`, `trigonometri_dasar`, `matriks_invers_eigen`, `fungsi_komposisi_invers` | Sektor Latihan (Orbital/Dual-Hub) + `Buka di Papan ↗` | Terhubung ke solver Papan Utama |
+| `conditional/` (4 submodul, semua < 1.500 LOC) | Mesin `jika(...)` multi-jalur: identitas resiprokal/simetris/blok/rasio (`identities.rs`, termasuk catatan domain $\mathbb{C}$), substitusi berantai $\pm$ dengan filter domain & cabang aproksimasi `\approx` bebas pecahan palsu (`branching.rs`), parser & utilitas (`mod.rs`), unit test (`tests.rs`) | `StepsList`, kartu Papan `Jika`/`Cari` | Penjabaran identitas kuadrat/kubik, cek diskriminan kompleks, rincian cabang sah & cabang gugur |
+| `ellipsis_series.rs` (840 LOC) | Deret bertitik tiga eksplisit (`...`, `…`, `\dots`, `\cdots`, `\ldots`): teleskopik (termasuk $d > 1$), aritmetika Gauss (naik & turun), geometri berhingga dengan batas anti-OOM | `StepsList` | Pecahan parsial saling mencoret, jumlah suku $n = \frac{u_n - u_1}{b} + 1$, pasangan ujung Gauss |
+| `shortcuts/` (5 submodul, semua < 1.500 LOC) | 12 trik hitung cepat TIU/UTBK/Sekolah berdampingan dengan cara standar: eksponen basis sama (termasuk `2^200 + 2^200`), selisih kuadrat, pemisalan berdekatan, kuadrat sempurna, distributif (`algebraic.rs`); kali 11, puluhan sama satuan 10/akhiran 5, nilai tengah, Nikhilam 100/1000, kompensasi 99/9-9-9-10, $\times/\div 5,25,125$, persen TIU & komutatif (`mental_arith.rs`); akar bersarang ganda (`UBig::sqrt`) & blok digit $\sqrt{n}$/$\sqrt[3]{n}$ (`radicals.rs`); dispatcher (`mod.rs`) & `tests.rs` | `StepsList` (prioritas #1 bersama metode standar) | Peringatan miskonsepsi eksponen, *carry*/pinjam Nikhilam & kali 11, pecahan istimewa TIU, uji $d(d+1)$ & pasangan digit kubik |
+| `generator/` (20 topik) | `kabataku`, `pecahan`, `linear`, `kuadrat`, `spldv`, `eksponen_log`, `turunan_dasar`, `biner_bitwise`, `integral_dasar`, `matriks_det`, `kombinatorika`, `statistika_dasar`, `pertidaksamaan`, `limit_dasar`, `barisan_deret`, `trigonometri_dasar`, `matriks_invers_eigen`, `fungsi_komposisi_invers`, `aljabar_hots`, `hitung_cepat_tiu` | Sektor Latihan (Orbital/Dual-Hub) + `Buka di Papan ↗` | Terhubung ke solver Papan Utama |
 
 ---
 
@@ -54,15 +57,15 @@ Dokumen ini merupakan hasil audit faktual berbasis kode terhadap repositori Math
 
 ### 1.3 Audit Ukuran File (LOC), Monolit, & Risiko *Router Collision*
 
-Total kode sumber: **`crates/mathra-core/src/` = 58.784 LOC**, **`app/src/` = 53.835 LOC**.
+Total kode sumber: **`crates/mathra-core/src/` = 66.737 LOC**, **`app/src/` = 56.230 LOC**.
 
 #### File Monolit (> 1.500 LOC)
 
-*(Catatan modularisasi: seluruh monolit inti dan modul baru kini berada di bawah 1.500 LOC: `methods/` 9 file maks 1.414 LOC, `calculus/` 11 file maks 1.319 LOC, `equation/` 6 file maks 1.475 LOC, `plotter/` 4 file maks 1.036 LOC, `conic/` 2 file maks 916 LOC, `app/src/main.ts` 64 LOC + `app/src/controllers/` 10 file maks 1.357 LOC, serta `app/src/styles.css` 12 LOC + `app/src/styles/` 11 file maks 1.482 LOC.)*
+*(Catatan modularisasi: seluruh monolit inti dan modul baru kini berada di bawah 1.500 LOC: `methods/` 9 file maks 1.454 LOC, `calculus/` 11 file maks 1.319 LOC, `equation/` 6 file maks 1.475 LOC, `conditional/` 4 file maks 1.421 LOC, `shortcuts/` 5 file maks 930 LOC, `ellipsis_series.rs` 840 LOC, `plotter/` 4 file maks 1.036 LOC, `conic/` 2 file maks 916 LOC, `app/src/main.ts` 64 LOC + `app/src/controllers/` 11 file termasuk `composerController.ts` 758 LOC, `app/src/ui/composerModel.ts` 655 LOC, serta `app/src/styles.css` + `app/src/styles/` 12 file termasuk `12-composer-ergonomic.css` 600 LOC.)*
 
 | Lokasi | File | LOC | Masalah Modularitas |
 | :--- | :--- | ---: | :--- |
-| Rust | `crates/mathra-core/src/expr.rs` | 4.849 | Menggabungkan AST, tokenizer, parser LaTeX/MathLive (termasuk `log_a(b)` & `sec`/`csc`/`cot`), pretty-printer, evaluator eksak & `f64`, serta ekstraktor pola (`extract_log_law`, `extract_exponent_law`, dll.). |
+| Rust | `crates/mathra-core/src/expr.rs` | 4.890 | Menggabungkan AST, tokenizer, parser LaTeX/MathLive (termasuk `log_a(b)`, `sec`/`csc`/`cot`, `cbrt`, `root`), pretty-printer, evaluator eksak & `f64`, serta ekstraktor pola (`extract_log_law`, `extract_exponent_law`, dll.). |
 | Rust | `crates/mathra-core/src/system.rs` | 2.518 | Parser SPLDV/SPLTV, solver RREF, 5 generator metode, dan builder visual. |
 | Rust | `crates/mathra-core/src/inequality.rs` | 2.371 | Mencakup linear, berantai, kuadrat, dan rasional beserta `Poly2`/`RatPoly2`; kandidat split ringan saat perluasan irasional/derajat tinggi. |
 | Rust | `crates/mathra-core/src/human_methods.rs` | 2.043 | 5 metode independen (Horner, Pascal, Nilai Mutlak, Barisan/Deret + $S_\infty$, Tabel Kebenaran) plus dispatcher sekolah. |
@@ -72,18 +75,18 @@ Total kode sumber: **`crates/mathra-core/src/` = 58.784 LOC**, **`app/src/` = 53
 | Frontend | `app/src/svg/algebraMatrix.ts` | 1.903 | Renderer SVG aljabar, matriks, pertidaksamaan, SPLDV/SPLTV, dan Euclid. |
 | Frontend | `app/src/bridge.ts` | 1.581 | Tipe kontrak IPC penuh dan wrapper Tauri/web fallback. |
 
-#### Status Pengamanan *Router Collision* & Jaring Verifikasi (`v0.3.0`)
-- Suite `crates/mathra-core/tests/anti_collision_benchmark.rs` menutup **seluruh 16+ detektor prefix sekolah/human** beserta kasus batas (`invers(...)` vs `inv(...)`, variabel `p, q, r` vs logika, indeks `i` di sigma vs `kompleks(...)`, `|x - 3| < 5`, pertidaksamaan berantai/rasional, polinomial derajat 3–4, `log_a(b)`, `sec`/`csc`/`cot`, persamaan eksponen/log/irasional/trigonometri, irisan kerucut 2D, turunan parsial/gradien, pecahan parsial, serta limit sepihak $a^+/a^-$ vs bilangan negatif $-2$ dan $\pm\infty$).
-- Jaring verifikasi berlapis di `.github/workflows/ci.yml`: Oracle Plug-Back & Numerik (`math_oracle_invariants.rs` meliputi irisan kerucut, beda-tengah 2D/3D parsial/gradien, pecahan parsial + GK15, dan probe limit sepihak), Parser Fuzz Guard (`parser_fuzz_guard.rs`), KaTeX Strict Render & IPC Contract Gate (`verify_katex_strict.mjs` 5.347 cek ketat di 189 output solver & 108 soal latihan), serta Golden User Journeys + Multi-Viewport Layout Guard `1280x800` & `360x800` (`verify_ui_journeys.mjs`).
+#### Status Pengamanan *Router Collision* & Jaring Verifikasi (`v0.3.1`)
+- Suite `crates/mathra-core/tests/anti_collision_benchmark.rs` menutup **seluruh 16+ detektor prefix sekolah/human** beserta kasus batas (`invers(...)` vs `inv(...)`, variabel `p, q, r` vs logika, indeks `i` di sigma vs `kompleks(...)`, `|x - 3| < 5`, pertidaksamaan berantai/rasional, polinomial derajat 3–4, `log_a(b)`, `sec`/`csc`/`cot`, persamaan eksponen/log/irasional/trigonometri, irisan kerucut 2D, turunan parsial/gradien, pecahan parsial, limit sepihak $a^+/a^-$, `jika(...)` bersyarat, deret elipsis `...`, serta koeksistensi 12 trik cepat TIU/UTBK tanpa membajak variabel aljabar).
+- Jaring verifikasi berlapis di `.github/workflows/ci.yml`: Oracle Plug-Back, Numerik, & Format Guard (`math_oracle_invariants.rs` meliputi 217 tes Rust termasuk stres 20 topik × 1.000 seed = 20.000 soal, guard tanpa `=` pada `summary_latex` trik cepat, dan guard bebas pecahan palsu pada cabang aproksimasi `jika(...)`), Parser Fuzz Guard (`parser_fuzz_guard.rs`), KaTeX Strict Render & IPC Contract Gate (`verify_katex_strict.mjs` 7.119 cek ketat di 330 output solver & 120 soal latihan), serta Golden User Journeys + Multi-Viewport Layout Guard `1280x800` & `360x800` (`verify_ui_journeys.mjs`).
 - Catatan tersisa: bentuk nilai mutlak berskala/ganda seperti `2|x - 3| < 5` atau `|x - 1| + |x + 2| = 5` masih menunggu dukungan `Piecewise` penuh.
 
 ---
 
 ## 2. Audit UX Input, Studio Grafik, & Sektor Latihan (`app/src/`)
 
-### 2.1 Kesenjangan Papan Utama vs. Sektor Latihan (18 Topik)
-Sektor Latihan kini memiliki **18 topik** berbasis *backward generation* di `crates/mathra-core/src/generator/topics/`:
-`kabataku`, `pecahan`, `linear`, `kuadrat`, `spldv`, `eksponen_log`, `turunan_dasar`, `biner_bitwise`, `integral_dasar`, `matriks_det`, `kombinatorika`, `statistika_dasar`, `pertidaksamaan`, `limit_dasar`, `barisan_deret`, `trigonometri_dasar`, **`matriks_invers_eigen`**, dan **`fungsi_komposisi_invers`**.
+### 2.1 Kesenjangan Papan Utama vs. Sektor Latihan (20 Topik)
+Sektor Latihan kini memiliki **20 topik** berbasis *backward generation* di `crates/mathra-core/src/generator/topics/`:
+`kabataku`, `pecahan`, `linear`, `kuadrat`, `spldv`, `eksponen_log`, `turunan_dasar`, `biner_bitwise`, `integral_dasar`, `matriks_det`, `kombinatorika`, `statistika_dasar`, `pertidaksamaan`, `limit_dasar`, `barisan_deret`, `trigonometri_dasar`, `matriks_invers_eigen`, `fungsi_komposisi_invers`, **`aljabar_hots`**, dan **`hitung_cepat_tiu`**.
 
 **Topik prioritas berikutnya yang solver Papan Utama-nya sudah matang & siap dibuatkan generator konstruktif mundur:**
 1. **Irisan Kerucut 2D (`conic/`):** Konstruksi mundur lingkaran, elips, hiperbola, dan parabola dari pusat/puncak, jari-jari, atau fokus bulat bersih.
@@ -91,10 +94,11 @@ Sektor Latihan kini memiliki **18 topik** berbasis *backward generation* di `cra
 3. **Polinomial & Teorema Sisa / Horner (`equation/poly.rs`, `human_methods.rs`):** Konstruksi mundur dari faktor akar rasional bulat $(x - r_1)(x - r_2)(x - r_3)$.
 4. **Turunan Parsial & Gradien (`calculus/partial.rs`):** Polinomial 2 variabel dengan turunan parsial dan gradien evaluasi di titik $(x_0, y_0)$.
 
-### 2.2 Status *Discoverability* & Normalisasi Input (`v0.3.0`)
-1. **Keypad 6 Tab & Panel `Templat` (`appTemplate.ts`, `keypadTemplates.ts`):**
+### 2.2 Status *Discoverability* & Normalisasi Input (`v0.3.1`)
+1. **Composer Multi-Baris Ergonomis & Keypad 6 Tab (`composerModel.ts`, `composerController.ts`, `appTemplate.ts`, `keypadTemplates.ts`):**
+   - Composer baru menyediakan kotak soal lebar penuh, zoom `A−` / `A+` (tersimpan di `localStorage`), mode fokus (`⤢`), tombol `+ Baris` (menyusun sistem tanpa `;`), tombol `+ Cari nilai` (hingga 8 target untuk `jika(...)`), serta panel `⌨ abc` bawaan Latin & Yunani yang mencegah keyboard ganda di Android tanpa mengganggu keyboard fisik desktop.
    - Dilengkapi tombol inti Kalkulus & aljabar termasuk `\int dx`, `\infty`, `y' =`, `∂/∂x`, `∂/∂y`, `∇f`, `!`, `nCr`, `nPr`, dan `egcd`.
-   - Tab ke-6 **`Templat`** menyediakan pencarian cepat + filter jenjang (`SD`, `SMP`, `SMA`, `Kuliah`) untuk **34** templat cepat (termasuk 4 bentuk irisan kerucut, turunan parsial, vektor gradien, integral pecahan parsial, limit kanan, dan limit kiri).
+   - Tab ke-6 **`Templat`** menyediakan pencarian cepat + filter jenjang (`SD`, `SMP`, `SMA`, `Kuliah`) untuk **41** templat cepat (termasuk `jika(...)`, deret elipsis, dan 4 templat trik hitung cepat TIU/UTBK).
    - Celah tersisa: belum ada *inline autocomplete* saat mengetik langsung di `math-input`.
 2. **Normalisasi `clipboardAndExport.ts`:**
    - Kini mendukung pembatas `$...$`/`$$...$$`, array matriks `[[...]]`, simbol Unicode (`×`, `÷`, `−`, `²`), `\begin{cases}...\end{cases}` $\to$ `;`, limit teks polos & sepihak (`lim_{x -> 2+}`, `lim_{x -> 3-}`, `lim_{x -> inf}`), `log_a(b)`, `sec`/`csc`/`cot`, serta notasi turunan parsial/gradien (`∂/∂x`, `\partial/\partial y`, `∇`) dengan guard ketat untuk JSON dan `d/dx`.
@@ -212,3 +216,14 @@ Urutan rilis dirancang dari **risiko terendah + pengungkit UX terbesar** terlebi
 | :--- | :--- | :--- |
 | **Architectural Enabler** | 1) Monolit frontend `main.ts` (7.450 LOC) dipecah menjadi composition root `main.ts` (64 LOC) + 10 modul di `app/src/controllers/` dan `styles.css` (12.413 LOC) dipecah menjadi 11 berkas di `app/src/styles/` (semua < 1.500 LOC, cascade & bundle identik).<br>2) `plotter.rs` dipecah ke `crates/mathra-core/src/plotter/` (`explicit.rs`, `implicit.rs`, `mod.rs`, `tests.rs`) dengan mesin **Marching Squares adaptif** untuk kurva implisit $F(x, y) = 0$ dan arsiran pertidaksamaan 2D ($<, \le, >, \ge$), terhubung lewat IPC `sample_implicit_graphs` dan fallback TS (`app/src/graph/implicitPlot.ts`).<br>3) Parser & solver **Turunan Parsial & Gradien** di `calculus/partial.rs`, mesin **Pecahan Parsial** di `calculus/partial_fractions.rs`, dan **Limit Sepihak** ($a^+/a^-$) di `calculus/limit.rs` + `calculus/query.rs` (seluruh submodul < 1.500 LOC). | `app/src/main.ts`, `app/src/controllers/`, `app/src/styles/`, `app/src/graph/implicitPlot.ts`, `app/src-tauri/src/graph_cmd.rs`, `crates/mathra-core/src/plotter/`, `crates/mathra-core/src/conic/`, `crates/mathra-core/src/calculus/{partial.rs, partial_fractions.rs, limit.rs, query.rs}` |
 | **Curriculum Cluster** | 1) **Irisan Kerucut 2D** (`conic/`): Lingkaran, Elips, Hiperbola, dan Parabola (bentuk umum $\to$ bentuk baku lewat melengkapkan kuadrat + `sub_steps`, pusat/puncak, jari-jari, fokus, eksentrisitas, asimtot, direktriks, dan `Plot di Grafik`).<br>2) **Turunan Parsial & Vektor Gradien $\nabla f$** (2D/3D, tombol Keypad `∂/∂x`, `∂/∂y`, `∇f`, normalisasi tempel, + `sub_steps`).<br>3) **Integrasi Pecahan Parsial** (faktor linear berbeda 2/3 faktor, linear berulang, pecahan tak sejati, tak tentu maupun tentu via FTC + `sub_steps` & cek FTC) dan **Limit Sepihak** ($a^+/a^-$, lonjakan nilai mutlak, asimtot vertikal $\pm\infty$, batas domain `sqrt`/`ln`).<br>4) **Sektor Latihan (+2 topik baru, total 18 topik):** `matriks_invers_eigen` (Invers & Nilai Eigen 2×2) dan `fungsi_komposisi_invers` (Komposisi & Invers Linear/Pecahan Linear). | `crates/mathra-core/src/conic/`, `crates/mathra-core/src/calculus/`, `crates/mathra-core/src/generator/topics/{matriks_invers_eigen.rs, fungsi_komposisi_invers.rs}`, `app/src/ui/{appTemplate.ts, keypadTemplates.ts, practiceSector.ts}`, `app/src/io/clipboardAndExport.ts` |
+
+---
+
+#### Rilis 4: `v0.3.1` — *Cosmos Trickster*: Composer Multi-Baris, `jika(...)`, Deret Elipsis, & Trik Hitung Cepat TIU/UTBK (**Selesai**)
+- **Status:** **Selesai di `v0.3.1` (`Mathra-Cosmos-v0.3.1 · Cosmos Trickster`)**
+- **Ringkasan realisasi:**
+
+| Jenis | Lingkup Utama | File Utama yang Disentuh |
+| :--- | :--- | :--- |
+| **Architectural Enabler & UX** | 1) **Composer Multi-Baris Ergonomis** (`composerModel.ts`, `composerController.ts`, `12-composer-ergonomic.css`): kotak soal lebar penuh, zoom `A-/A+`, mode fokus `⤢`, `+ Baris`, `+ Cari nilai` (maks 8 target), panel `⌨ abc` Latin/Yunani anti-keyboard ganda Android, serta perbaikan fokus keyboard fisik WebKitGTK.<br>2) **Parser & Evaluator `cbrt(x)` / `root(n, x)`** di `expr.rs` (akar ganjil negatif eksak, domain error bersih untuk akar genap negatif) dan normalisasi elipsis `…`/`\dots`/`\cdots` di `clipboardAndExport.ts`.<br>3) **Hardening Presisi & Format:** flag `is_approx` pada `conditional/branching.rs` mencegah pecahan palsu pada cabang numerik (`\approx` 6 desimal), pelabelan `\text{Cabang sah: }` tanpa `=` ganda, serta `UBig::sqrt()` eksak tanpa `f64` pada `shortcuts/radicals.rs`. | `app/src/ui/composerModel.ts`, `app/src/controllers/composerController.ts`, `app/src/styles/12-composer-ergonomic.css`, `crates/mathra-core/src/expr.rs`, `crates/mathra-core/src/conditional/`, `crates/mathra-core/src/shortcuts/` |
+| **Curriculum Cluster** | 1) **Mesin `jika(...)` Multi-Cabang** (`conditional/`): identitas resiprokal/simetris/blok/rasio (dengan catatan domain $\mathbb{C}$), substitusi berantai $\pm$ + filter domain, dan kartu Papan `Jika`/`Cari`.<br>2) **Deret Elipsis (`...`)** (`ellipsis_series.rs`): Gauss aritmetika (naik/turun), geometri berhingga, dan pecahan teleskopik ($d \ge 1$).<br>3) **12 Trik Hitung Cepat TIU/UTBK/Sekolah** (`shortcuts/`): eksponen basis sama (termasuk `2^200+2^200`), selisih kuadrat, pemisalan berdekatan, kuadrat sempurna, distributif, kali 11, akhiran 5 & puluhan sama, nilai tengah, Nikhilam 100/1000, kompensasi 99/9-9-9-10, $\times/\div 5,25,125$, persen TIU/komutatif, akar bersarang ganda, dan blok digit $\sqrt{n}$/$\sqrt[3]{n}$ berdampingan dengan cara standar.<br>4) **Sektor Latihan (+2 topik baru, genap 20 topik):** `aljabar_hots` dan `hitung_cepat_tiu`, plus 8 templat baru (total 41) di tab `Templat` Keypad. | `crates/mathra-core/src/conditional/`, `crates/mathra-core/src/ellipsis_series.rs`, `crates/mathra-core/src/shortcuts/`, `crates/mathra-core/src/generator/topics/{aljabar_hots.rs, hitung_cepat_tiu.rs}`, `app/src/ui/{practiceSector.ts, keypadTemplates.ts}` |

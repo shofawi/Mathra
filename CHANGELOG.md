@@ -2,6 +2,25 @@
 
 Seluruh perubahan penting pada Mathra dicatat di berkas ini.
 
+## [0.3.1] - 2026-12-18 (Mathra-Cosmos-v0.3.1 · Cosmos Trickster)
+
+### Composer soal multi-baris yang lebih lega
+- Kotak soal di panel Keypad kini membentang penuh dengan dukungan zoom ukuran rumus (`A−` / `A+`) yang tersimpan otomatis serta tombol fokus layar penuh (`⤢`) supaya ekspresi panjang tetap enak dibaca.
+- Menambahkan tombol `+ Baris` untuk menulis sistem persamaan atau syarat ganda baris demi baris tanpa perlu menghafal pemisah titik koma `;`, serta tombol `+ Cari nilai` (hingga 8 target sekaligus) untuk soal bersyarat.
+- Panel huruf Latin dan Yunani bawaan (`⌨ abc`) memudahkan pengetikan variabel tanpa memunculkan keyboard sistem ganda di Android, sementara ketikan keyboard fisik di desktop tetap berjalan penuh.
+
+### Soal bersyarat `jika(...)` dan deret bertitik tiga (`...`)
+- Menambahkan penyelesaian langsung untuk soal bersyarat berbentuk `jika(syarat, target)`, baik dari tombol `+ Cari nilai` maupun ketikan manual. Soal seperti `jika(x + 1/x = 4, x^2 + 1/x^2)`, identitas simetris ($a + b$ dan $ab$), kelipatan blok aljabar, hingga rasio homogen dihitung langsung lewat identitas aljabar, lengkap dengan catatan domain kompleks $\mathbb{C}$ bila syaratnya tidak punya akar real (misalnya $x + \frac{1}{x} = 1$).
+- Soal bersyarat berantai dengan cabang akar $\pm$ dan penyaring syarat seperti `m > 0` (contoh: `jika(m^2 = 64 ; m > 0 ; m + m*n = 64, n^2)`) melacak setiap cabang sah dan menjelaskan cabang mana yang gugur. Bila salah satu persamaan hanya bisa diselesaikan secara numerik (seperti $x^4 = 50$), cabang tersebut otomatis memakai hampiran bersih 6 desimal dengan tanda $\approx$ tanpa memunculkan pecahan berpenyebut raksasa.
+- Kartu soal bersyarat di Papan Utama tampil rapi dalam dua bagian **`Jika`** dan **`Cari`**.
+- Menambahkan solver deret bertitik tiga (`...`, `…`, `\dots`, `\cdots`, `\ldots`) untuk deret aritmetika (pasangan ujung Gauss, naik maupun turun), deret geometri berhingga, dan deret pecahan teleskopik (termasuk selisih penyebut $d > 1$ seperti $\frac{1}{1 \cdot 3} + \frac{1}{3 \cdot 5} + \dots + \frac{1}{99 \cdot 101}$).
+
+### Trik hitung cepat TIU/UTBK dan 20 topik Sektor Latihan
+- Menambahkan 12 metode hitung cepat yang muncul di urutan pertama `Cara hitung` sambil tetap mempertahankan cara standar (`KABATAKU`, perkalian bersusun, penyederhanaan akar, dll.) di sampingnya: eksponen basis sama (`3^8 + 3^8 + 3^8` termasuk bentuk pangkat besar seperti `2^200 + 2^200` tanpa luapan memori), selisih dua kuadrat, pemisalan angka berdekatan (`2026 * 2024 - 2025^2`), kuadrat sempurna numerik, faktor distributif cantik, kali 11 dengan simpanan, puluhan sama satuan berjumlah 10 dan kuadrat akhiran 5, nilai tengah $(m - d)(m + d)$, Nikhilam dekat 100 dan 1000, kompensasi kali 99/999 serta pengurangan aturan 9-9-9-10, kompensasi $\times/\div 5, 25, 125$, persen istimewa dan komutatif TIU, akar bersarang ganda ($\sqrt{7 + 2\sqrt{10}}$), serta trik blok digit akar kuadrat dan akar kubik sempurna.
+- Parser dan evaluator kini mendukung langsung `cbrt(x)` dan `root(n, x)` (termasuk akar pangkat ganjil bilangan negatif seperti `cbrt(-17576) = -26` serta penolakan domain bersih untuk akar genap negatif seperti `root(4, -16)`).
+- Tab `Templat` di Keypad bertambah 8 pola baru (total 41 templat) untuk `jika(...)`, deret elipsis, dan trik cepat TIU/UTBK.
+- Sektor Latihan genap menjadi **20 topik** offline dengan tambahan **Aljabar Bersyarat & HOTS** (`aljabar_hots`) dan **Hitung Cepat TIU & UTBK** (`hitung_cepat_tiu`), lengkap dengan distraktor kesalahan umum, Mode Isian eksak, dan tombol `Buka di Papan ↗`.
+
 ## [0.3.0] - 2026-12-16 (Mathra-Cosmos-v0.3.0)
 
 ### Studio Grafik implisit dan arsiran pertidaksamaan 2D

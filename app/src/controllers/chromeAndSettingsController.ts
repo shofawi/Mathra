@@ -610,7 +610,7 @@ export function mountChromeAndSettingsController(ctx: AppContext): void {
             <div>
               <div class="about-title-row">
                 <h2 class="about-title">Mathra</h2>
-                <span class="about-ver-pill">v0.3.0 · Cosmos</span>
+                <span class="about-ver-pill">v0.3.1 · Cosmos Trickster</span>
               </div>
               <div class="about-tags">Gratis · Tanpa Iklan · Offline · Cepat</div>
             </div>

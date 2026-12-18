@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.3.0%20Cosmos-0284c7?style=flat-square" alt="Versi" /></a>
+  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.3.1%20Cosmos%20Trickster-0284c7?style=flat-square" alt="Versi" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-GPL--3.0-10b981?style=flat-square" alt="Lisensi GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Offline-100%25%20Lokal-f59e0b?style=flat-square" alt="Offline" />
@@ -43,9 +43,16 @@ Mathra dirancang sebagai ruang belajar matematika visual tempat pengguna bisa be
 | :---: | :---: | :---: | :---: |
 | <img src="preview/photo_51545.png" alt="Widget Vektor dan Geometri 2D" width="185" /> | <img src="preview/photo_51546.png" alt="Perkalian Pecahan Grid Luas" width="185" /> | <img src="preview/photo_51544.png" alt="Perkalian Bersusun Spotlight" width="185" /> | <img src="preview/photo_51541.png" alt="Katalog Rumus Mathra" width="185" /> |
 
-## Pembaruan v0.3.0 · Mathra-Cosmos-v0.3.0
+## Pembaruan v0.3.1 · Mathra-Cosmos-v0.3.1 (Cosmos Trickster)
 
 Lihat catatan lengkap seluruh versi di [CHANGELOG.md](CHANGELOG.md).
+
+- Composer soal multi-baris: kotak soal melebar penuh dengan zoom rumus (`A−` / `A+`), mode fokus (`⤢`), tombol `+ Baris` tanpa perlu mengetik `;`, tombol `+ Cari nilai` (hingga 8 target), serta panel huruf Latin dan Yunani bawaan (`⌨ abc`) yang mencegah keyboard ganda di Android.
+- Soal bersyarat `jika(...)` dan deret bertitik tiga (`...`): menyelesaikan bentuk resiprokal, simetris, blok aljabar, rasio homogen, hingga substitusi berantai $\pm$ dengan penyaring syarat (`m > 0`) dan kartu **`Jika` / `Cari`** di Papan Utama. Deret panjang bertitik tiga (`2018 + 2019 + ... + 2048`, geometri, dan teleskopik) dihitung langsung secara eksak.
+- Trik hitung cepat TIU/UTBK/Sekolah: 12 metode cepat (eksponen basis sama termasuk pangkat besar `2^200 + 2^200`, selisih kuadrat, pemisalan angka berdekatan, kali 11, akhiran 5, Nikhilam 100/1000, aturan 9-9-9-10, persen TIU, akar bersarang ganda, hingga blok digit akar kuadrat & `cbrt`/`root(n, x)`) tampil berdampingan dengan cara standar.
+- Sektor Latihan genap 20 topik: bertambah **Aljabar Bersyarat & HOTS** dan **Hitung Cepat TIU & UTBK**, ditambah 8 templat cepat baru (total 41 templat) di tab `Templat` Keypad.
+
+## Pembaruan v0.3.0 · Mathra-Cosmos-v0.3.0
 
 - Studio Grafik implisit dan arsiran pertidaksamaan 2D: kini bisa memplot persamaan implisit seperti lingkaran (`x^2 + y^2 = 25`), elips, hiperbola, parabola horizontal, garis vertikal, maupun arsiran pertidaksamaan 2D (`y <= 2x + 1`, `x^2 + y^2 < 9`) lengkap dengan preset cepat dan tombol `Plot di Grafik` langsung dari kartu Papan.
 - Solver eksak Irisan Kerucut 2D: mengubah bentuk umum $Ax^2 + Cy^2 + Dx + Ey + F = 0$ ke bentuk baku lewat melengkapkan kuadrat secara eksak untuk Lingkaran, Elips, Hiperbola, dan Parabola, lengkap dengan pusat/puncak, jari-jari, fokus, eksentrisitas, asimtot, direktriks, dan rincian `Dari mana?`.
