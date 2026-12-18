@@ -14,16 +14,21 @@ pub fn splitmix64(mut x: u64) -> u64 {
     z ^ (z >> 31)
 }
 
+/// Maximum JS lossless integer bound (`50-bit` safe seed range matching `generator_cmd.rs`).
+const MAX_JS_SAFE_SEED: u64 = 900_000_000_000_000;
+
 /// Derives a non-colliding retry seed from `(base_seed, attempt)`.
 ///
-/// For `attempt == 0`, returns `base_seed` mixed cleanly once; for `attempt > 0`,
-/// XORs with `attempt * GOLDEN_GAMMA` so `seed = 100` retrying never collides with `seed = 101`.
+/// For `attempt == 0`, returns `base_seed`; for `attempt > 0`, mixes with
+/// `attempt * GOLDEN_GAMMA` and folds into `1..=MAX_JS_SAFE_SEED` so `resolved_seed`
+/// always stays lossless across Rust <-> JavaScript IPC.
 #[must_use]
 pub fn derive_attempt_seed(base_seed: u64, attempt: u32) -> u64 {
     if attempt == 0 {
         base_seed
     } else {
-        splitmix64(base_seed ^ u64::from(attempt).wrapping_mul(GOLDEN_GAMMA))
+        (splitmix64(base_seed ^ u64::from(attempt).wrapping_mul(GOLDEN_GAMMA)) % MAX_JS_SAFE_SEED)
+            + 1
     }
 }
 

@@ -16,10 +16,12 @@ use std::collections::HashSet;
 
 use crate::expr::parse_expr;
 use crate::generator::seed::{MAX_RETRIES, SeededRng, derive_attempt_seed};
+use crate::generator::topics::aljabar_hots::AljabarHotsGenerator;
 use crate::generator::topics::barisan_deret::BarisanDeretGenerator;
 use crate::generator::topics::biner_bitwise::BinerBitwiseGenerator;
 use crate::generator::topics::eksponen_log::EksponenLogGenerator;
 use crate::generator::topics::fungsi_komposisi_invers::FungsiKomposisiInversGenerator;
+use crate::generator::topics::hitung_cepat_tiu::HitungCepatTiuGenerator;
 use crate::generator::topics::integral_dasar::IntegralDasarGenerator;
 use crate::generator::topics::kabataku::KabatakuGenerator;
 use crate::generator::topics::kombinatorika::KombinatorikaGenerator;
@@ -90,6 +92,8 @@ fn resolve_topic(topic_id: &str) -> Option<Box<dyn TopicGenerator>> {
         "trigonometri_dasar" => Some(Box::new(TrigonometriDasarGenerator)),
         "matriks_invers_eigen" => Some(Box::new(MatriksInversEigenGenerator)),
         "fungsi_komposisi_invers" => Some(Box::new(FungsiKomposisiInversGenerator)),
+        "aljabar_hots" => Some(Box::new(AljabarHotsGenerator)),
+        "hitung_cepat_tiu" => Some(Box::new(HitungCepatTiuGenerator)),
         _ => None,
     }
 }
@@ -116,6 +120,8 @@ pub fn list_generator_topics() -> Vec<GeneratorTopicInfo> {
         Box::new(TrigonometriDasarGenerator),
         Box::new(MatriksInversEigenGenerator),
         Box::new(FungsiKomposisiInversGenerator),
+        Box::new(AljabarHotsGenerator),
+        Box::new(HitungCepatTiuGenerator),
     ];
     all.into_iter()
         .map(|g| GeneratorTopicInfo {
@@ -516,12 +522,12 @@ mod tests {
     }
 
     #[test]
-    fn all_18_topics_1000_seed_stress_determinism_and_board_compat() {
+    fn all_20_topics_1000_seed_stress_determinism_and_board_compat() {
         let topics = list_generator_topics();
         assert_eq!(
             topics.len(),
-            18,
-            "expected 18 Wave 1 + Wave 2 + Wave 3 + Wave 4 + Wave 5 topics"
+            20,
+            "expected 20 topics across Wave 1 through Cosmos Trickster"
         );
 
         let empty_env = std::collections::BTreeMap::new();
@@ -754,6 +760,101 @@ mod tests {
                             "{tid} seed {seed} eval_func_comp_inv_str failed: {}",
                             q.board_expression
                         );
+                    }
+                    "aljabar_hots" => {
+                        assert!(
+                            crate::conditional::is_conditional_str(&q.board_expression),
+                            "{tid} seed {seed} not recognized by is_conditional_str: {}",
+                            q.board_expression
+                        );
+                        let cond = crate::conditional::eval_conditional_str(
+                            &q.board_expression,
+                            &empty_env,
+                        )
+                        .unwrap_or_else(|e| {
+                            panic!(
+                                "{tid} seed {seed} eval_conditional_str failed ({}): {e}",
+                                q.board_expression
+                            )
+                        });
+                        assert_eq!(
+                            cond.answer_values.len(),
+                            1,
+                            "{tid} seed {seed} expected single conditional answer ({}), got {:?}",
+                            q.board_expression,
+                            cond.answer_values
+                        );
+                        assert_eq!(
+                            CanonicalAnswer::Scalar(cond.answer_values[0].clone()),
+                            q.correct_canonical,
+                            "{tid} seed {seed} conditional board_expression mismatch: {}",
+                            q.board_expression
+                        );
+                    }
+                    "hitung_cepat_tiu" => {
+                        if crate::ellipsis_series::is_ellipsis_series_str(&q.board_expression) {
+                            let ser = crate::ellipsis_series::eval_ellipsis_series_str(
+                                &q.board_expression,
+                                &empty_env,
+                            )
+                            .unwrap_or_else(|e| {
+                                panic!(
+                                    "{tid} seed {seed} eval_ellipsis_series_str failed ({}): {e}",
+                                    q.board_expression
+                                )
+                            });
+                            assert_eq!(
+                                CanonicalAnswer::Scalar(ser.answer),
+                                q.correct_canonical,
+                                "{tid} seed {seed} ellipsis board_expression mismatch: {}",
+                                q.board_expression
+                            );
+                        } else if q.board_expression.starts_with("sqrt(") {
+                            let methods =
+                                crate::methods::available_methods(&q.board_expression, &empty_env);
+                            assert_eq!(
+                                methods.first().map(|m| m.id.as_str()),
+                                Some("shortcut_nested_radical"),
+                                "{tid} seed {seed} missing shortcut_nested_radical: {}",
+                                q.board_expression
+                            );
+                            let val = eval_str(&q.board_expression).unwrap_or_else(|e| {
+                                panic!(
+                                    "{tid} seed {seed} nested radical eval failed ({}): {e}",
+                                    q.board_expression
+                                )
+                            });
+                            let CanonicalAnswer::Scalar(ref expected_v) = q.correct_canonical else {
+                                panic!("{tid} seed {seed} expected scalar radical");
+                            };
+                            assert!(
+                                (val.to_f64() - expected_v.to_f64()).abs() < 1e-9,
+                                "{tid} seed {seed} nested radical numeric mismatch: {}",
+                                q.board_expression
+                            );
+                        } else {
+                            let val = eval_str(&q.board_expression).unwrap_or_else(|e| {
+                                panic!(
+                                    "{tid} seed {seed} eval_str failed ({}): {e}",
+                                    q.board_expression
+                                )
+                            });
+                            assert_eq!(
+                                CanonicalAnswer::Scalar(val),
+                                q.correct_canonical,
+                                "{tid} seed {seed} board_expression mismatch: {}",
+                                q.board_expression
+                            );
+                            let methods =
+                                crate::methods::available_methods(&q.board_expression, &empty_env);
+                            assert!(
+                                methods
+                                    .first()
+                                    .is_some_and(|m| crate::shortcuts::is_shortcut_method_id(&m.id)),
+                                "{tid} seed {seed} expected shortcut method first for {}",
+                                q.board_expression
+                            );
+                        }
                     }
                     other => panic!("unexpected topic id in list: {other}"),
                 }

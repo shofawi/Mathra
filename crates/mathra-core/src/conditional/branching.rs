@@ -14,8 +14,9 @@ use crate::system::{SystemSolution, is_system_str, solve_system_str};
 use super::{
     ConditionalEvalResult, MAX_ACTIVE_BRANCHES, MAX_CHAIN_DEPTH, ParsedConditional, RelOp,
     condition_to_latex, conditional_expr_to_latex, dedup_exact_values, exact_values_equal,
-    format_answer_set, format_substituted_latex, make_step, parse_clean, split_top_level_relation,
-    substitute_expr, unbound_vars,
+    format_answer_set_with_approx, format_approx_f64, format_conditional_val_latex,
+    format_substituted_latex, make_step, parse_clean, split_top_level_relation, substitute_expr,
+    unbound_vars,
 };
 
 #[derive(Debug, Clone)]
@@ -38,6 +39,7 @@ struct BranchState {
     bindings: BTreeMap<String, ExactValue>,
     remaining_eqs: Vec<EqCondition>,
     trace_notes: Vec<LinearStep>,
+    is_approx: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -107,6 +109,7 @@ pub(crate) fn solve_chained_branches(
         bindings: env.clone(),
         remaining_eqs: eqs,
         trace_notes: Vec::new(),
+        is_approx: env.values().any(|v| !v.is_exact()),
     }];
     let mut solved_branches: Vec<BranchState> = Vec::new();
     let mut pruned: Vec<PrunedBranch> = Vec::new();
@@ -120,14 +123,14 @@ pub(crate) fn solve_chained_branches(
         for mut branch in active {
             // 1. Apply any domain filter whose variables are already bound.
             if let Some(violation) = check_bound_filters(&filters, &branch.bindings) {
+                let b_tex = format_bindings_latex(&branch.bindings, env, branch.is_approx);
                 pruned.push(PrunedBranch {
-                    binding_latex: format_bindings_latex(&branch.bindings, env),
+                    binding_latex: b_tex.clone(),
                     reason_desc: format!(
-                        "Cabang ${}$ gugur karena syarat soal meminta ${}$.",
-                        format_bindings_latex(&branch.bindings, env),
+                        "Cabang ${b_tex}$ gugur karena syarat soal meminta ${}$.",
                         violation.latex
                     ),
-                    detail_left: format_bindings_latex(&branch.bindings, env),
+                    detail_left: b_tex,
                     detail_right: format!(r"\text{{melanggar }}\; {}", violation.latex),
                 });
                 continue;
@@ -148,7 +151,7 @@ pub(crate) fn solve_chained_branches(
                         (Ok(a), Ok(b)) if exact_values_equal(&a, &b) => {}
                         _ => {
                             consistent = false;
-                            let b_tex = format_bindings_latex(&branch.bindings, env);
+                            let b_tex = format_bindings_latex(&branch.bindings, env, branch.is_approx);
                             pruned.push(PrunedBranch {
                                 binding_latex: b_tex.clone(),
                                 reason_desc: format!(
@@ -205,28 +208,49 @@ pub(crate) fn solve_chained_branches(
                     format_substituted_latex(&eq.rhs, &branch.bindings)
                 );
 
-                match solve_single_var_roots(&eq_plain, &branch.bindings) {
-                    Ok(roots) if !roots.is_empty() => {
+                match solve_single_var_roots(&eq_plain, &branch.bindings, branch.is_approx) {
+                    Ok((roots, roots_approx)) if !roots.is_empty() => {
                         for root in roots {
                             if next_active.len() + solved_branches.len() >= MAX_ACTIVE_BRANCHES {
                                 return Err(MathError::ResourceLimitExceeded(format!(
                                     "Jumlah cabang melebihi batas aman ({MAX_ACTIVE_BRANCHES} cabang aktif)."
                                 )));
                             }
+                            let child_approx = branch.is_approx || roots_approx || !root.is_exact();
+                            let stored_root = if child_approx {
+                                ExactValue::from_f64_decimal(root.to_f64()).unwrap_or(root)
+                            } else {
+                                root
+                            };
+                            let val_tex = format_conditional_val_latex(&stored_root);
                             let mut child = branch.clone();
-                            child.bindings.insert(var.clone(), root.clone());
+                            child.is_approx = child_approx;
+                            child.bindings.insert(var.clone(), stored_root);
+                            let (note_desc, note_left, note_right) = if child_approx {
+                                (
+                                    format!("Dari ${sub_eq_latex}$ diperoleh hampiran numerik ${var} \\approx {val_tex}$."),
+                                    format!(r"{var} \approx {val_tex}"),
+                                    String::new(),
+                                )
+                            } else {
+                                (
+                                    format!("Dari ${sub_eq_latex}$ diperoleh ${var} = {val_tex}$."),
+                                    var.clone(),
+                                    val_tex,
+                                )
+                            };
                             child.trace_notes.push(make_step(
                                 LinearStepKind::CombineLikeTerms,
-                                format!("Dari ${sub_eq_latex}$ diperoleh ${var} = {}$.", root.to_latex()),
-                                var.clone(),
-                                root.to_latex(),
+                                note_desc,
+                                note_left,
+                                note_right,
                                 Vec::new(),
                             ));
                             next_active.push(child);
                         }
                     }
                     _ => {
-                        let b_tex = format_bindings_latex(&branch.bindings, env);
+                        let b_tex = format_bindings_latex(&branch.bindings, env, branch.is_approx);
                         let desc = if b_tex.is_empty() {
                             format!(
                                 "Persamaan ${sub_eq_latex}$ tidak memiliki akar bilangan real."
@@ -264,27 +288,39 @@ pub(crate) fn solve_chained_branches(
             if is_system_str(&sys_str) {
                 match solve_system_str(&sys_str, &branch.bindings) {
                     Ok(SystemSolution::Unique(sol_map)) => {
-                        let pairs_tex = sol_map
+                        let sys_approx = branch.is_approx || sol_map.values().any(|v| !v.is_exact());
+                        let rel = if sys_approx { r"\approx" } else { "=" };
+                        let mut stored_map = BTreeMap::new();
+                        for (k, v) in sol_map {
+                            let sv = if sys_approx {
+                                ExactValue::from_f64_decimal(v.to_f64()).unwrap_or(v)
+                            } else {
+                                v
+                            };
+                            stored_map.insert(k, sv);
+                        }
+                        let pairs_tex = stored_map
                             .iter()
-                            .map(|(k, v)| format!("{k} = {}", v.to_latex()))
+                            .map(|(k, v)| format!("{k} {rel} {}", format_conditional_val_latex(v)))
                             .collect::<Vec<_>>()
                             .join(r",\;\; ");
-                        for (k, v) in sol_map {
+                        for (k, v) in stored_map {
                             branch.bindings.insert(k, v);
                         }
+                        branch.is_approx = sys_approx;
                         branch.remaining_eqs.clear();
                         branch.trace_notes.push(make_step(
                             LinearStepKind::CombineLikeTerms,
                             "Selesaikan sistem persamaan linear yang tersisa.".to_string(),
-                            r"\text{Solusi sistem}".to_string(),
-                            pairs_tex,
+                            format!(r"\text{{Solusi sistem: }}\; {pairs_tex}"),
+                            String::new(),
                             Vec::new(),
                         ));
                         next_active.push(branch);
                         continue;
                     }
                     Ok(other) => {
-                        let b_tex = format_bindings_latex(&branch.bindings, env);
+                        let b_tex = format_bindings_latex(&branch.bindings, env, branch.is_approx);
                         pruned.push(PrunedBranch {
                             binding_latex: b_tex,
                             reason_desc: format!(
@@ -316,9 +352,9 @@ pub(crate) fn solve_chained_branches(
 
     // Final filter sweep on solved branches (in case a filter depended on variables solved at the end)
     let mut valid_evals: Vec<(BranchState, ExactValue)> = Vec::new();
-    for branch in solved_branches {
+    for mut branch in solved_branches {
         if let Some(violation) = check_bound_filters(&filters, &branch.bindings) {
-            let b_tex = format_bindings_latex(&branch.bindings, env);
+            let b_tex = format_bindings_latex(&branch.bindings, env, branch.is_approx);
             pruned.push(PrunedBranch {
                 binding_latex: b_tex.clone(),
                 reason_desc: format!(
@@ -338,9 +374,18 @@ pub(crate) fn solve_chained_branches(
             )));
         }
         match target_ast.eval(&branch.bindings) {
-            Ok(val) => valid_evals.push((branch, val)),
+            Ok(val) => {
+                if branch.is_approx || !val.is_exact() {
+                    branch.is_approx = true;
+                    let f = val.to_f64();
+                    let approx_val = ExactValue::from_f64_decimal(f).unwrap_or(val);
+                    valid_evals.push((branch, approx_val));
+                } else {
+                    valid_evals.push((branch, val));
+                }
+            }
             Err(e) => {
-                let b_tex = format_bindings_latex(&branch.bindings, env);
+                let b_tex = format_bindings_latex(&branch.bindings, env, branch.is_approx);
                 pruned.push(PrunedBranch {
                     binding_latex: b_tex.clone(),
                     reason_desc: format!(
@@ -361,10 +406,13 @@ pub(crate) fn solve_chained_branches(
         return Err(MathError::InvalidStepInput(reason));
     }
 
+    let any_approx = valid_evals.iter().any(|(b, v)| b.is_approx || !v.is_exact());
+
     // Build clean, humanized step trace
     if is_single_eq_no_filter && valid_evals.len() == 1 && pruned.is_empty() {
         let (branch, val) = &valid_evals[0];
-        let b_tex = format_bindings_latex(&branch.bindings, env);
+        let b_tex = format_bindings_latex(&branch.bindings, env, branch.is_approx);
+        let val_tex = format_conditional_val_latex(val);
         steps.push(make_step(
             LinearStepKind::MoveVariableTerm,
             "Selesaikan syarat persamaan untuk mendapatkan nilai variabelnya.".to_string(),
@@ -373,38 +421,66 @@ pub(crate) fn solve_chained_branches(
             branch.trace_notes.clone(),
         ));
         let sub_target = format_substituted_latex(&target_ast, &branch.bindings);
-        steps.push(make_step(
-            LinearStepKind::CombineLikeTerms,
-            format!("Masukkan nilai variabel ke bentuk target ${target_latex}$."),
-            target_latex.clone(),
-            format!("{sub_target} = {}", val.to_latex()),
-            Vec::new(),
-        ));
-        steps.push(make_step(
-            LinearStepKind::Conclude,
-            "Hitung hasil eksaknya.".to_string(),
-            target_latex.clone(),
-            val.to_latex(),
-            Vec::new(),
-        ));
+        if branch.is_approx {
+            steps.push(make_step(
+                LinearStepKind::CombineLikeTerms,
+                format!("Masukkan hampiran variabel ke bentuk target ${target_latex}$."),
+                format!(r"{target_latex} \approx {sub_target} \approx {val_tex}"),
+                String::new(),
+                Vec::new(),
+            ));
+            steps.push(make_step(
+                LinearStepKind::Conclude,
+                "Hitung nilai hampiran numeriknya (dibulatkan hingga 6 desimal).".to_string(),
+                format!(r"{target_latex} \approx {val_tex}"),
+                String::new(),
+                Vec::new(),
+            ));
+        } else {
+            steps.push(make_step(
+                LinearStepKind::CombineLikeTerms,
+                format!("Masukkan nilai variabel ke bentuk target ${target_latex}$."),
+                target_latex.clone(),
+                format!("{sub_target} = {val_tex}"),
+                Vec::new(),
+            ));
+            steps.push(make_step(
+                LinearStepKind::Conclude,
+                "Hitung hasil eksaknya.".to_string(),
+                target_latex.clone(),
+                val_tex,
+                Vec::new(),
+            ));
+        }
     } else {
         // Multi-branch or filtered trace
         let mut branch_sub_steps: Vec<LinearStep> = Vec::new();
         for (idx, (branch, val)) in valid_evals.iter().enumerate() {
-            let b_tex = format_bindings_latex(&branch.bindings, env);
+            let b_tex = format_bindings_latex(&branch.bindings, env, branch.is_approx);
             let sub_target = format_substituted_latex(&target_ast, &branch.bindings);
-            branch_sub_steps.push(make_step(
-                LinearStepKind::CombineLikeTerms,
-                format!("Cabang sah {}: untuk ${b_tex}$, substitusi ke target.", idx + 1),
-                target_latex.clone(),
-                format!("{sub_target} = {}", val.to_latex()),
-                Vec::new(),
-            ));
+            let val_tex = format_conditional_val_latex(val);
+            if branch.is_approx {
+                branch_sub_steps.push(make_step(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Cabang sah {} (hampiran numerik): untuk ${b_tex}$, substitusi ke target.", idx + 1),
+                    format!(r"{target_latex} \approx {sub_target} \approx {val_tex}"),
+                    String::new(),
+                    Vec::new(),
+                ));
+            } else {
+                branch_sub_steps.push(make_step(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Cabang sah {}: untuk ${b_tex}$, substitusi ke target.", idx + 1),
+                    target_latex.clone(),
+                    format!("{sub_target} = {val_tex}"),
+                    Vec::new(),
+                ));
+            }
         }
 
         let summary_bindings = valid_evals
             .iter()
-            .map(|(b, _)| format_bindings_latex(&b.bindings, env))
+            .map(|(b, _)| format_bindings_latex(&b.bindings, env, b.is_approx))
             .collect::<Vec<_>>()
             .join(r" \;\text{atau}\; ");
         steps.push(make_step(
@@ -417,8 +493,8 @@ pub(crate) fn solve_chained_branches(
                     valid_evals.len()
                 )
             },
-            r"\text{Cabang sah}".to_string(),
-            summary_bindings,
+            format!(r"\text{{Cabang sah: }}\; {summary_bindings}"),
+            String::new(),
             branch_sub_steps,
         ));
 
@@ -436,6 +512,17 @@ pub(crate) fn solve_chained_branches(
                 })
                 .collect();
             let first_reason = pruned[0].reason_desc.clone();
+            let pruned_summary = pruned
+                .iter()
+                .map(|p| {
+                    if p.binding_latex.is_empty() {
+                        r"\text{non-real}".to_string()
+                    } else {
+                        p.binding_latex.clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(r",\;\; ");
             steps.push(make_step(
                 LinearStepKind::MoveConstantTerm,
                 if pruned.len() == 1 {
@@ -443,44 +530,56 @@ pub(crate) fn solve_chained_branches(
                 } else {
                     format!("{} cabang lainnya gugur karena melanggar syarat atau non-real.", pruned.len())
                 },
-                r"\text{Cabang gugur}".to_string(),
-                pruned
-                    .iter()
-                    .map(|p| {
-                        if p.binding_latex.is_empty() {
-                            r"\text{non-real}".to_string()
-                        } else {
-                            p.binding_latex.clone()
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(r",\;\; "),
+                format!(r"\text{{Cabang gugur: }}\; {pruned_summary}"),
+                String::new(),
                 pruned_subs,
             ));
         }
     }
 
     let answers = dedup_exact_values(valid_evals.into_iter().map(|(_, v)| v).collect());
-    let (display, summary_latex) = format_answer_set(&target_latex, &answers);
+    let (display, summary_latex) = format_answer_set_with_approx(&target_latex, &answers, any_approx);
 
     if !(is_single_eq_no_filter && steps.last().is_some_and(|s| s.kind == LinearStepKind::Conclude)) {
-        let conclude_desc = if answers.len() == 1 {
+        let conclude_desc = if any_approx {
+            if answers.len() == 1 {
+                "Hasil hampiran numerik (hingga 6 desimal) dari cabang yang memenuhi syarat.".to_string()
+            } else {
+                "Semua kemungkinan hasil hampiran numerik (hingga 6 desimal) dari cabang yang sah.".to_string()
+            }
+        } else if answers.len() == 1 {
             "Hasil akhir eksak dari cabang yang memenuhi syarat.".to_string()
         } else {
             "Semua kemungkinan hasil eksak dari cabang yang sah.".to_string()
         };
         let rhs_ans = answers
             .iter()
-            .map(ExactValue::to_latex)
+            .map(|v| {
+                if any_approx {
+                    format_approx_f64(v.to_f64())
+                } else {
+                    v.to_latex()
+                }
+            })
             .collect::<Vec<_>>()
             .join(r" \;\text{atau}\; ");
-        steps.push(make_step(
-            LinearStepKind::Conclude,
-            conclude_desc,
-            target_latex,
-            rhs_ans,
-            Vec::new(),
-        ));
+        if any_approx {
+            steps.push(make_step(
+                LinearStepKind::Conclude,
+                conclude_desc,
+                format!(r"{target_latex} \approx {rhs_ans}"),
+                String::new(),
+                Vec::new(),
+            ));
+        } else {
+            steps.push(make_step(
+                LinearStepKind::Conclude,
+                conclude_desc,
+                target_latex,
+                rhs_ans,
+                Vec::new(),
+            ));
+        }
     }
 
     Ok(ConditionalEvalResult {
@@ -500,26 +599,49 @@ pub(crate) fn solve_chained_branches(
 fn solve_single_var_roots(
     eq_str: &str,
     env: &BTreeMap<String, ExactValue>,
-) -> Result<Vec<ExactValue>, MathError> {
+    branch_is_approx: bool,
+) -> Result<(Vec<ExactValue>, bool), MathError> {
     let outcome = solve_equation_str(eq_str, env)?;
-    let roots = match outcome {
+    let (roots, is_approx) = match outcome {
         EquationOutcome::Linear { trace } => match trace.solution {
-            LinearSolution::Unique(v) => vec![v],
-            _ => Vec::new(),
+            LinearSolution::Unique(v) => {
+                let approx = branch_is_approx || !v.is_exact();
+                (vec![v], approx)
+            }
+            _ => (Vec::new(), branch_is_approx),
         },
         EquationOutcome::Quadratic { roots, .. }
         | EquationOutcome::Polynomial { roots, .. }
-        | EquationOutcome::ExactRoots { roots, .. } => roots,
-        EquationOutcome::NumericRoots { roots, .. } => roots
-            .into_iter()
-            .filter_map(|f| ExactValue::from_f64_decimal(f).ok())
-            .collect(),
+        | EquationOutcome::ExactRoots { roots, .. } => {
+            let approx = branch_is_approx || roots.iter().any(|r| !r.is_exact());
+            (roots, approx)
+        }
+        EquationOutcome::NumericRoots { roots, .. } => (
+            roots
+                .into_iter()
+                .filter_map(|f| ExactValue::from_f64_decimal(f).ok())
+                .collect(),
+            true,
+        ),
         EquationOutcome::Periodic {
             principal_roots, ..
-        } => principal_roots,
-        EquationOutcome::TruthCheck { .. } | EquationOutcome::LinearRelation { .. } => Vec::new(),
+        } => {
+            let approx = branch_is_approx || principal_roots.iter().any(|r| !r.is_exact());
+            (principal_roots, approx)
+        }
+        EquationOutcome::TruthCheck { .. } | EquationOutcome::LinearRelation { .. } => {
+            (Vec::new(), branch_is_approx)
+        }
     };
-    Ok(dedup_exact_values(roots))
+    let normalized = if is_approx {
+        roots
+            .into_iter()
+            .filter_map(|r| ExactValue::from_f64_decimal(r.to_f64()).ok())
+            .collect()
+    } else {
+        roots
+    };
+    Ok((dedup_exact_values(normalized), is_approx))
 }
 
 fn check_bound_filters<'a>(
@@ -560,11 +682,13 @@ fn check_bound_filters<'a>(
 fn format_bindings_latex(
     bindings: &BTreeMap<String, ExactValue>,
     base_env: &BTreeMap<String, ExactValue>,
+    is_approx: bool,
 ) -> String {
+    let rel = if is_approx { r"\approx" } else { "=" };
     bindings
         .iter()
         .filter(|(k, _)| !base_env.contains_key(*k))
-        .map(|(k, v)| format!("{k} = {}", v.to_latex()))
+        .map(|(k, v)| format!("{k} {rel} {}", format_conditional_val_latex(v)))
         .collect::<Vec<_>>()
         .join(r",\; ")
 }
@@ -574,7 +698,10 @@ fn format_bindings_latex(
 fn expr_to_safe_plain(expr: &Expr) -> String {
     match expr {
         Expr::Literal(v) => {
-            let s = v.to_string();
+            let s = match v {
+                ExactValue::Decimal(_) => format!("{:.15}", v.to_f64()),
+                _ => v.to_string(),
+            };
             if v.is_negative() || matches!(v, ExactValue::Radical { .. }) || s.contains('/') {
                 format!("({s})")
             } else {

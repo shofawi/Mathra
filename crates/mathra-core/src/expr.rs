@@ -306,6 +306,8 @@ impl Expr {
                     .collect();
                 match (name.as_str(), rendered.as_slice()) {
                     ("sqrt", [a]) => format!(r"\sqrt{{{a}}}"),
+                    ("cbrt", [a]) => format!(r"\sqrt[3]{{{a}}}"),
+                    ("root", [n, a]) => format!(r"\sqrt[{n}]{{{a}}}"),
                     ("abs", [a]) => format!(r"\left|{a}\right|"),
                     ("det", [a]) => {
                         if matches!(args[0], Self::Matrix(_)) {
@@ -443,6 +445,8 @@ impl Expr {
                     .collect();
                 match (name.as_str(), rendered_args.as_slice()) {
                     ("sqrt", [a]) => format!(r"\sqrt{{{a}}}"),
+                    ("cbrt", [a]) => format!(r"\sqrt[3]{{{a}}}"),
+                    ("root", [n, a]) => format!(r"\sqrt[{n}]{{{a}}}"),
                     ("abs", [a]) => format!(r"\left|{a}\right|"),
                     ("det", [a]) => {
                         if matches!(args[0], Self::Matrix(_)) {
@@ -755,6 +759,24 @@ impl Expr {
                     }
                     return arg.ln() / base.ln();
                 }
+                if name == "root" && args.len() == 2 {
+                    let n = args[0].eval_f64(x_var, x_val, env);
+                    let a = args[1].eval_f64(x_var, x_val, env);
+                    if !n.is_finite() || n == 0.0 || !a.is_finite() {
+                        return f64::NAN;
+                    }
+                    if (n - 3.0).abs() < 1e-12 {
+                        return a.cbrt();
+                    }
+                    if a < 0.0 {
+                        let ni = n.round();
+                        if (n - ni).abs() < 1e-12 && (ni as i64) % 2 != 0 {
+                            return -(-a).powf(1.0 / n);
+                        }
+                        return f64::NAN;
+                    }
+                    return a.powf(1.0 / n);
+                }
                 if args.len() != 1 {
                     return f64::NAN;
                 }
@@ -762,6 +784,7 @@ impl Expr {
                 let is_deg = current_angle_unit() == AngleUnit::Deg;
                 match name.as_str() {
                     "sqrt" => a.sqrt(),
+                    "cbrt" => a.cbrt(),
                     "abs" => a.abs(),
                     "sin" => (if is_deg { a.to_radians() } else { a }).sin(),
                     "cos" => (if is_deg { a.to_radians() } else { a }).cos(),
@@ -844,6 +867,22 @@ fn eval_function(
         "sqrt" => {
             ensure_arity(name, 1, args.len())?;
             args[0].eval(env)?.checked_sqrt()
+        }
+        "cbrt" => {
+            ensure_arity(name, 1, args.len())?;
+            let exp = ExactValue::from_ratio(1, 3)?;
+            args[0].eval(env)?.checked_pow(&exp)
+        }
+        "root" => {
+            ensure_arity(name, 2, args.len())?;
+            let deg = exact_to_u64(&args[0].eval(env)?, name)?;
+            if deg < 2 || deg > 64 {
+                return Err(MathError::InvalidStepInput(format!(
+                    "derajat akar harus antara 2 sampai 64 (diterima {deg})"
+                )));
+            }
+            let exp = ExactValue::from_ratio(1, deg as i64)?;
+            args[1].eval(env)?.checked_pow(&exp)
         }
         "abs" => {
             ensure_arity(name, 1, args.len())?;
@@ -4238,6 +4277,8 @@ impl Parser {
 fn canonical_function_name(name: &str, followed_by_lparen: bool) -> Option<&'static str> {
     match name {
         "sqrt" => Some("sqrt"),
+        "cbrt" => Some("cbrt"),
+        "root" if followed_by_lparen => Some("root"),
         "abs" => Some("abs"),
         "det" => Some("det"),
         "transpose" => Some("transpose"),

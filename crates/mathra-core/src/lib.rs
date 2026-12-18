@@ -20,6 +20,7 @@ pub mod ode_num;
 pub mod plotter;
 pub mod radix;
 pub mod senior_high;
+pub mod shortcuts;
 pub mod stats;
 pub mod steps;
 pub mod system;
@@ -124,6 +125,7 @@ pub use senior_high::{
     is_func_comp_inv_expr_str, is_linear_prog_expr_str, is_prob_bayes_binom_expr_str,
     is_senior_high_direct_expr_str,
 };
+pub use shortcuts::{available_shortcut_methods, generate_shortcut_steps, is_shortcut_method_id};
 pub use stats::{
     HistogramBin, NormalProbResult, QuartileMethod, RegressionResult, StatsSummary, WelfordStats,
     build_histogram, compute_normal_probability, linear_regression, polynomial_regression,

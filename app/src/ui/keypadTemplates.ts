@@ -149,6 +149,42 @@ export const KEYPAD_CUSTOM_TEMPLATES: readonly KeypadTemplateItem[] = [
     pattern: "1/(1*2) + 1/(2*3) + ... + 1/(99*100)",
     keywords: ["deret", "teleskopik", "pecahan", "elipsis", "saling mencoret"],
   },
+  {
+    id: "tpl_shortcut_exp_same",
+    key: "eksponen_sama",
+    title: "Eksponen sama (3^8+3^8+3^8)",
+    level: "SMA",
+    hint: "Kelompokkan pangkat kembar tanpa menjumlahkan pangkat secara keliru",
+    pattern: "3^8 + 3^8 + 3^8",
+    keywords: ["trik cepat", "eksponen", "pangkat", "tiu", "utbk", "basis sama"],
+  },
+  {
+    id: "tpl_shortcut_diff_sq",
+    key: "selisih_kuadrat",
+    title: "Selisih kuadrat (2026^2-2025^2)",
+    level: "SMP",
+    hint: "Ubah a^2 - b^2 menjadi (a + b)(a - b) agar langsung ketemu",
+    pattern: "2026^2 - 2025^2",
+    keywords: ["trik cepat", "selisih kuadrat", "tiu", "utbk", "kuadrat"],
+  },
+  {
+    id: "tpl_shortcut_nested_rad",
+    key: "akar_ganda",
+    title: "Akar ganda √(7+2√10)",
+    level: "SMA",
+    hint: "Sederhanakan akar bersarang dengan pola p + q dan p × q",
+    pattern: "sqrt(7 + 2*sqrt(10))",
+    keywords: ["trik cepat", "akar ganda", "akar bersarang", "radikal", "utbk"],
+  },
+  {
+    id: "tpl_shortcut_pct_tiu",
+    key: "persen_tiu",
+    title: "Persen TIU (37,5% × 64)",
+    level: "SMP",
+    hint: "Ganti persen hafalan TIU seperti 37,5% menjadi pecahan 3/8",
+    pattern: "37.5% * 64",
+    keywords: ["trik cepat", "persen", "tiu", "pecahan istimewa", "cpns"],
+  },
 
   // SMP
   {

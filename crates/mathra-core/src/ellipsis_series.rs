@@ -561,6 +561,11 @@ fn try_solve_arithmetic(
     let ans = ExactValue::Rational(sn_r);
 
     let u1_tex = ExactValue::Rational(u1.clone()).to_latex();
+    let u1_sub_tex = if u1 < &RBig::ZERO {
+        format!(r"\left({u1_tex}\right)")
+    } else {
+        u1_tex.clone()
+    };
     let u2_tex = ExactValue::Rational(u2.clone()).to_latex();
     let un_tex = ExactValue::Rational(last.clone()).to_latex();
     let b_tex = ExactValue::Rational(b.clone()).to_latex();
@@ -577,7 +582,7 @@ fn try_solve_arithmetic(
         ),
         make_step(
             LinearStepKind::CombineLikeTerms,
-            format!("Cari beda antar suku yang berurutan: $b = {u2_tex} - {u1_tex} = {b_tex}$."),
+            format!("Cari beda antar suku yang berurutan: $b = {u2_tex} - {u1_sub_tex} = {b_tex}$."),
             "b".to_string(),
             b_tex.clone(),
             Vec::new(),
@@ -586,7 +591,7 @@ fn try_solve_arithmetic(
             LinearStepKind::MoveVariableTerm,
             format!("Hitung banyak suku $n$ memakai rumus $n = \\frac{{u_n - u_1}}{{b}} + 1$."),
             "n".to_string(),
-            format!(r"\frac{{{un_tex} - {u1_tex}}}{{{b_tex}}} + 1 = {n_tex}"),
+            format!(r"\frac{{{un_tex} - {u1_sub_tex}}}{{{b_tex}}} + 1 = {n_tex}"),
             vec![make_step(
                 LinearStepKind::DivideByCoefficient,
                 "Jangan lupa tambah $1$ karena suku pertama dan suku terakhir sama-sama ikut dihitung.".to_string(),
@@ -804,6 +809,24 @@ mod tests {
         // Gap d = 2: 1/(1*3) + 1/(3*5) + ... + 1/(9*11) = 1/2 * (1 - 1/11) = 5/11
         let gap2 = eval_ellipsis_series_str("1/(1*3) + 1/(3*5) + ... + 1/(9*11)", &env).unwrap();
         assert_eq!(gap2.answer, ExactValue::from_ratio(5, 11).unwrap());
+
+        // Gap d = 2 up to 99*101: 1/(1*3) + 1/(3*5) + ... + 1/(99*101) = 50/101
+        let gap2_big =
+            eval_ellipsis_series_str("1/(1*3) + 1/(3*5) + ... + 1/(99*101)", &env).unwrap();
+        assert_eq!(gap2_big.answer, ExactValue::from_ratio(50, 101).unwrap());
+        assert_eq!(gap2_big.answer.to_latex(), r"\frac{50}{101}");
+    }
+
+    #[test]
+    fn solves_decreasing_arithmetic_and_rejects_misaligned_geometric() {
+        let env = BTreeMap::new();
+        // Decreasing arithmetic: 100 + 98 + 96 + ... + 2 = 2550
+        let dec = eval_ellipsis_series_str("100 + 98 + 96 + ... + 2", &env).unwrap();
+        assert_eq!(dec.answer, ExactValue::from_int(2_550));
+        assert!(dec.summary_latex.contains("S_{50}"));
+
+        // Misaligned geometric: 2 + 4 + 8 + ... + 100 must fail cleanly
+        assert!(eval_ellipsis_series_str("2 + 4 + 8 + ... + 100", &env).is_err());
     }
 
     #[test]

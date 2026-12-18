@@ -218,6 +218,11 @@ pub fn eval_conditional_with_method(
             if let Some(res) = identities::try_solve_reciprocal_root_verify(&parsed, env) {
                 return Ok(res);
             }
+            if identities::is_nonreal_reciprocal(&parsed, env) {
+                return Err(MathError::InvalidStepInput(
+                    "Syarat resiprokal ini tidak memiliki akar bilangan real (|u + 1/u| >= 2 untuk u real), sehingga verifikasi substitusi akar real tidak berlaku.".to_string(),
+                ));
+            }
             branching::solve_chained_branches(&parsed, env)
         }
         _ => branching::solve_chained_branches(&parsed, env),
@@ -426,7 +431,7 @@ fn format_sub_prec(expr: &Expr, bindings: &BTreeMap<String, ExactValue>, parent_
         Expr::Literal(v) => v.to_latex(),
         Expr::Var(name) => {
             if let Some(val) = bindings.get(name) {
-                let s = val.to_latex();
+                let s = format_conditional_val_latex(val);
                 if val.is_negative() || matches!(val, ExactValue::Radical { .. }) {
                     format!(r"\left({s}\right)")
                 } else {
@@ -529,32 +534,84 @@ pub(crate) fn dedup_exact_values(values: Vec<ExactValue>) -> Vec<ExactValue> {
     out
 }
 
-/// Formats a list of 1+ exact answers into plain display text and KaTeX summary.
+/// Formats a finite `f64` cleanly to at most 6 decimal places without trailing zeros.
+pub(crate) fn format_approx_f64(x: f64) -> String {
+    let clean = if x.abs() < 1e-12 { 0.0 } else { x };
+    let s = format!("{clean:.6}");
+    let trimmed = s.trim_end_matches('0').trim_end_matches('.');
+    if trimmed == "-0" || trimmed.is_empty() {
+        "0".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// Formats an `ExactValue` cleanly for conditional steps: exact values keep full exact LaTeX,
+/// while inexact `Decimal` values stay clean 6-decimal approximations (no fake huge fractions).
+pub(crate) fn format_conditional_val_latex(val: &ExactValue) -> String {
+    match val {
+        ExactValue::Decimal(_) => format_approx_f64(val.to_f64()),
+        _ => val.to_latex(),
+    }
+}
+
+/// Formats a list of 1+ answers into plain display text and KaTeX summary (`=` or `\approx`).
 pub(crate) fn format_answer_set(target_latex: &str, answers: &[ExactValue]) -> (String, String) {
+    format_answer_set_with_approx(target_latex, answers, false)
+}
+
+pub(crate) fn format_answer_set_with_approx(
+    target_latex: &str,
+    answers: &[ExactValue],
+    is_approx: bool,
+) -> (String, String) {
     if answers.is_empty() {
         return (
             "Tidak ada nilai yang memenuhi syarat".to_string(),
             r"\text{Tidak ada nilai yang memenuhi syarat}".to_string(),
         );
     }
+    let approx = is_approx || answers.iter().any(|v| !v.is_exact());
+    let rel_tex = if approx { r"\approx" } else { "=" };
+    let fmt_plain = |v: &ExactValue| -> String {
+        if approx {
+            format_approx_f64(v.to_f64())
+        } else {
+            v.to_string()
+        }
+    };
+    let fmt_tex = |v: &ExactValue| -> String {
+        if approx {
+            format_approx_f64(v.to_f64())
+        } else {
+            v.to_latex()
+        }
+    };
     if answers.len() == 1 {
         let val = &answers[0];
-        return (
-            val.to_string(),
-            format!("{target_latex} = {}", val.to_latex()),
-        );
+        let disp = if approx {
+            format!("≈ {}", fmt_plain(val))
+        } else {
+            fmt_plain(val)
+        };
+        return (disp, format!("{target_latex} {rel_tex} {}", fmt_tex(val)));
     }
-    let display = answers
+    let display_body = answers
         .iter()
-        .map(ToString::to_string)
+        .map(fmt_plain)
         .collect::<Vec<_>>()
         .join(" atau ");
+    let display = if approx {
+        format!("≈ {display_body}")
+    } else {
+        display_body
+    };
     let rhs_latex = answers
         .iter()
-        .map(ExactValue::to_latex)
+        .map(fmt_tex)
         .collect::<Vec<_>>()
         .join(r" \;\text{atau}\; ");
-    (display, format!("{target_latex} = {rhs_latex}"))
+    (display, format!("{target_latex} {rel_tex} {rhs_latex}"))
 }
 
 /// Convenience helper for creating a flat `LinearStep` with optional `sub_steps`.

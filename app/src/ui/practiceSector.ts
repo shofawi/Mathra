@@ -294,6 +294,8 @@ export const DEFAULT_GENERATOR_TOPICS: GeneratorTopicInfo[] = [
   { topic_id: "barisan_deret", title: "Barisan & Deret", level: "sma" },
   { topic_id: "trigonometri_dasar", title: "Trigonometri Dasar", level: "sma" },
   { topic_id: "fungsi_komposisi_invers", title: "Komposisi & Invers Fungsi", level: "sma" },
+  { topic_id: "aljabar_hots", title: "Aljabar Bersyarat & HOTS", level: "sma" },
+  { topic_id: "hitung_cepat_tiu", title: "Hitung Cepat TIU & UTBK", level: "sma" },
   { topic_id: "matriks_invers_eigen", title: "Invers Matriks & Nilai Eigen", level: "kuliah" },
   { topic_id: "biner_bitwise", title: "Konversi Biner & Bitwise", level: "kuliah" },
 ];
@@ -317,6 +319,8 @@ const SHORT_TITLES: Record<string, string> = {
   barisan_deret: "Barisan & Deret",
   trigonometri_dasar: "Trigonometri",
   fungsi_komposisi_invers: "Komposisi & Invers",
+  aljabar_hots: "Aljabar HOTS",
+  hitung_cepat_tiu: "Hitung Cepat TIU",
   matriks_invers_eigen: "Invers & Eigen",
   biner_bitwise: "Biner & Bitwise",
 };
@@ -483,6 +487,24 @@ const ARCHETYPE_BY_TOPIC: Record<string, CosmicArchetypeStyle> = {
     secondary: "#ca8a04",
     glow: "rgba(253, 224, 71, 0.5)",
     ringColor: "#fef9c3",
+  },
+  aljabar_hots: {
+    visualType: "ai_planet",
+    variantLabel: "Planet AI",
+    massRank: 30,
+    primary: "#818cf8",
+    secondary: "#3730a3",
+    glow: "rgba(129, 140, 248, 0.48)",
+    ringColor: "#c7d2fe",
+  },
+  hitung_cepat_tiu: {
+    visualType: "rocky_planet",
+    variantLabel: "Planet Batu",
+    massRank: 10,
+    primary: "#fbbf24",
+    secondary: "#b45309",
+    glow: "rgba(251, 191, 36, 0.44)",
+    ringColor: "#fde68a",
   },
 };
 

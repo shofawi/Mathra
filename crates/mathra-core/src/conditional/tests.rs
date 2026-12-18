@@ -184,3 +184,86 @@ fn path_c_single_equation_fallback_and_branch_cap_guard() {
     );
     assert!(oom.is_err(), "branch explosion beyond 16 active branches must be rejected");
 }
+
+#[test]
+fn hardening_approx_branch_no_false_precision_no_double_equals_and_nonreal_reciprocal() {
+    let env = BTreeMap::new();
+
+    // 1. Numeric fallback branch (`x^4 = 50 ; a^2 * x = 45, x - a`):
+    //    MUST use `\approx`, MUST NOT produce fake huge rational denominators like `664787` / `3323935`,
+    //    and MUST NOT emit `Cabang sah =` double equals.
+    let approx = eval_conditional_str("jika(x^4 = 50 ; a^2 * x = 45, x - a)", &env)
+        .expect("numeric branch solve");
+    assert_eq!(approx.answer_values.len(), 2);
+    assert!(
+        approx.summary_latex.contains(r"\approx") && !approx.summary_latex.contains('='),
+        "approx summary must use \\approx without =: {}",
+        approx.summary_latex
+    );
+    for st in &approx.steps {
+        let joined = format!("{} {} {}", st.description, st.left_latex, st.right_latex);
+        assert!(
+            !joined.contains("664787") && !joined.contains("3323935") && !joined.contains(r"\frac"),
+            "false precision fraction leaked into approx branch step: {joined}"
+        );
+        assert!(
+            !(st.left_latex == r"\text{Cabang sah}" && !st.right_latex.is_empty()),
+            "Cabang sah must not split into left/right causing double `=`: {st:?}"
+        );
+        assert!(
+            !(st.left_latex == r"\text{Cabang gugur}" && !st.right_latex.is_empty()),
+            "Cabang gugur must not split into left/right causing double `=`: {st:?}"
+        );
+    }
+    // Check numeric accuracy against exact real roots x = 50^(1/4), a = ±sqrt(45 / 50^(1/4)).
+    let x_true = 50.0_f64.powf(0.25);
+    let a_true = (45.0 / x_true).sqrt();
+    let mut got: Vec<f64> = approx.answer_values.iter().map(ExactValue::to_f64).collect();
+    got.sort_by(|a, b| a.total_cmp(b));
+    let mut want = vec![x_true - a_true, x_true + a_true];
+    want.sort_by(|a, b| a.total_cmp(b));
+    assert!((got[0] - want[0]).abs() < 1e-6, "approx root 0 mismatch: {got:?} vs {want:?}");
+    assert!((got[1] - want[1]).abs() < 1e-6, "approx root 1 mismatch: {got:?} vs {want:?}");
+
+    // 2. Pure exact multi-branch (`x^2 + x^2 = 50 ; a^2 * x = 45, x - a`) stays exact with `=`
+    //    and uses `\text{Cabang sah: }` (no double `=`).
+    let exact = eval_conditional_str("jika(x^2 + x^2 = 50 ; a^2 * x = 45, x - a)", &env).unwrap();
+    assert!(exact.summary_latex.contains('=') && !exact.summary_latex.contains(r"\approx"));
+    assert!(
+        exact
+            .steps
+            .iter()
+            .any(|s| s.left_latex.starts_with(r"\text{Cabang sah: }") && s.right_latex.is_empty()),
+        "expected clean `Cabang sah: ...` single-side label"
+    );
+
+    // 3. Non-real reciprocal `jika(x + 1/x = 1, x^2 + 1/x^2)`:
+    //    `cond_identity` includes complex-domain note; `cond_reciprocal_verify` fails cleanly without panic.
+    let nr = eval_conditional_with_method("jika(x + 1/x = 1, x^2 + 1/x^2)", "cond_identity", &env)
+        .expect("cond_identity complex domain");
+    assert_eq!(nr.answer_values, vec![ExactValue::from_int(-1)]);
+    assert!(
+        nr.steps
+            .last()
+            .unwrap()
+            .description
+            .contains("kompleks"),
+        "expected complex-domain note on x + 1/x = 1"
+    );
+    assert!(
+        eval_conditional_with_method("jika(x + 1/x = 1, x^2 + 1/x^2)", "cond_reciprocal_verify", &env)
+            .is_err(),
+        "cond_reciprocal_verify must cleanly reject non-real reciprocal"
+    );
+
+    // 4. Fractional reciprocal `jika(x + 1/x = 5/2, x^2 + 1/x^2)` stays exact 17/4 with clean parens.
+    let frac = eval_conditional_str("jika(x + 1/x = 5/2, x^2 + 1/x^2)", &env).unwrap();
+    assert_eq!(frac.answer_values, vec![ExactValue::from_ratio(17, 4).unwrap()]);
+    assert!(frac.summary_latex.contains(r"\frac{17}{4}"));
+    assert!(
+        frac.steps
+            .iter()
+            .any(|s| s.right_latex.contains(r"\left(\frac{5}{2}\right)^2")),
+        "fractional k must be parenthesized before squaring"
+    );
+}

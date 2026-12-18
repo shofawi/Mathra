@@ -487,7 +487,7 @@ fn oracle_plug_back_inequalities() {
 }
 
 #[test]
-fn global_linear_step_invariants_across_all_domains_and_18_practice_topics() {
+fn global_linear_step_invariants_across_all_domains_and_20_practice_topics() {
     let env = BTreeMap::new();
 
     // 1. Wide solver corpus covering Waves 1-5 & all core domains
@@ -588,9 +588,9 @@ fn global_linear_step_invariants_across_all_domains_and_18_practice_topics() {
     }
     assert!(checked_methods >= 50, "expected >= 50 solver invocations, got {checked_methods}");
 
-    // 2. All 18 Sektor Latihan topics x 3 difficulties x 3 deterministic seeds -> board_expression steps
+    // 2. All 20 Sektor Latihan topics x 3 difficulties x 3 deterministic seeds -> board_expression steps
     let topics = list_generator_topics();
-    assert_eq!(topics.len(), 18);
+    assert_eq!(topics.len(), 20);
     for topic in &topics {
         for diff in [Difficulty::Easy, Difficulty::Medium, Difficulty::Hard] {
             for seed in [101u64, 2026u64, 99991u64] {
@@ -940,4 +940,196 @@ fn oracle_conditional_jika_and_ellipsis_series_exact_invariants() {
         brute_tele = brute_tele.checked_add(&term).unwrap();
     }
     assert_eq!(tele.answer, brute_tele);
+}
+
+#[test]
+fn oracle_shortcuts_match_standard_exact_eval_and_anti_oom() {
+    let env = BTreeMap::new();
+
+    // 1. All integer/rational shortcuts must agree bit-for-bit with `eval_str`.
+    for expr in [
+        "3^8 + 3^8 + 3^8",
+        "2^10 + 2^8",
+        "15^2 - 14^2",
+        "2026^2 - 2025^2",
+        "2026 * 2024 - 2025^2",
+        "47^2 + 2*47*3 + 3^2",
+        "37 * 64 + 37 * 36",
+        "68 * 11",
+        "35^2",
+        "43 * 47",
+        "48 * 52",
+        "97 * 96",
+        "104 * 106",
+        "47 * 99",
+        "10000 - 3478",
+        "84 * 25",
+        "360 / 5",
+        "37.5% * 64",
+        "16% * 25",
+        "sqrt(2916)",
+        "cbrt(17576)",
+    ] {
+        let methods = mathra_core::methods::available_methods(expr, &env);
+        let first = methods
+            .first()
+            .unwrap_or_else(|| panic!("no methods for `{expr}`"));
+        assert!(
+            mathra_core::is_shortcut_method_id(&first.id),
+            "expected shortcut first for `{expr}`, got {}",
+            first.id
+        );
+        let out = mathra_core::methods::generate_steps_by_method(expr, &first.id, &env)
+            .unwrap_or_else(|e| panic!("shortcut `{}` failed on `{expr}`: {e}", first.id));
+        let mathra_core::methods::MethodStepsOutput::StepsList { summary_latex, .. } = out else {
+            panic!("expected StepsList for `{expr}`");
+        };
+        let clean_ans = summary_latex
+            .rsplit('=')
+            .next()
+            .unwrap_or(&summary_latex)
+            .trim();
+        let sc_val = eval_str(clean_ans)
+            .unwrap_or_else(|e| panic!("shortcut summary `{clean_ans}` failed eval on `{expr}`: {e}"));
+        let std_val = eval_str(expr).unwrap();
+        assert_eq!(sc_val, std_val, "shortcut oracle mismatch on `{expr}`");
+    }
+
+    // 2. Huge exponent anti-OOM shortcut (`2^200 + 2^200` -> `2^{201}`).
+    let big_methods = mathra_core::methods::available_methods("2^200 + 2^200", &env);
+    assert_eq!(big_methods[0].id, "shortcut_exp_same_base");
+    let big_out =
+        mathra_core::methods::generate_steps_by_method("2^200 + 2^200", "shortcut_exp_same_base", &env)
+            .unwrap();
+    let mathra_core::methods::MethodStepsOutput::StepsList { summary_latex, .. } = big_out else {
+        panic!("expected StepsList for 2^200 + 2^200");
+    };
+    assert_eq!(summary_latex, "2^{201}");
+    assert_eq!(eval_str("2^200 + 2^200").unwrap(), eval_str("2^201").unwrap());
+
+    // 3. Nested double radicals numerically agree with `eval_str` to < 1e-12.
+    for expr in [
+        "sqrt(7 + 2*sqrt(10))",
+        "sqrt(7 - sqrt(40))",
+        "sqrt(6 + 2*sqrt(8))",
+    ] {
+        let methods = mathra_core::methods::available_methods(expr, &env);
+        assert_eq!(methods[0].id, "shortcut_nested_radical");
+        let out = mathra_core::methods::generate_steps_by_method(
+            expr,
+            "shortcut_nested_radical",
+            &env,
+        )
+        .unwrap();
+        let mathra_core::methods::MethodStepsOutput::StepsList { summary_latex, .. } = out else {
+            panic!("expected StepsList for `{expr}`");
+        };
+        let sc_f = eval_str(&summary_latex).unwrap().to_f64();
+        let std_f = eval_str(expr).unwrap().to_f64();
+        assert!(
+            (sc_f - std_f).abs() < 1e-12,
+            "nested radical oracle mismatch on `{expr}`: {sc_f} vs {std_f}"
+        );
+    }
+}
+
+#[test]
+fn oracle_v031_hardening_shortcuts_format_guard_approx_branch_and_ellipsis() {
+    let env = BTreeMap::new();
+
+    // 1. Every shortcut `summary_latex` MUST be a pure value (never contains `=`) and match exact eval.
+    for expr in [
+        "3^8 + 3^8 + 3^8",
+        "2^10 + 2^8",
+        "2^8 - 2^10",
+        "14^2 - 15^2",
+        "2025^2 - 2026 * 2024",
+        "41 * 49",
+        "10000 - 3470",
+        "10000 - 45",
+        "104 * 96",
+        "88 * 88",
+        "997 * 1004",
+        "99 * 11",
+        "995 * 11",
+        "37.5% * 64",
+        "16% * 25",
+        "16% * 75",
+        "sqrt(2025)",
+        "sqrt(1156)",
+        "sqrt(1296)",
+        "cbrt(-17576)",
+    ] {
+        let methods = mathra_core::methods::available_methods(expr, &env);
+        let shortcut_ids: Vec<&str> = methods
+            .iter()
+            .filter(|m| mathra_core::is_shortcut_method_id(&m.id))
+            .map(|m| m.id.as_str())
+            .collect();
+        assert!(!shortcut_ids.is_empty(), "expected >= 1 shortcut for `{expr}`");
+        let std_val = eval_str(expr).unwrap();
+        for sid in shortcut_ids {
+            let out = mathra_core::methods::generate_steps_by_method(expr, sid, &env).unwrap();
+            let mathra_core::methods::MethodStepsOutput::StepsList { summary_latex, .. } = out else {
+                panic!("expected StepsList for `{expr}` ({sid})");
+            };
+            assert!(
+                !summary_latex.contains('='),
+                "shortcut `{sid}` on `{expr}` leaked `=` into summary_latex: `{summary_latex}`"
+            );
+            assert_eq!(
+                eval_str(&summary_latex).unwrap(),
+                std_val,
+                "shortcut `{sid}` oracle mismatch on `{expr}`"
+            );
+        }
+    }
+
+    // 2. Huge mixed exponent (`2^200 + 2^198` -> `5 \cdot 2^{198}`) exact oracle check.
+    let huge_out = mathra_core::methods::generate_steps_by_method(
+        "2^200 + 2^198",
+        "shortcut_exp_same_base",
+        &env,
+    )
+    .unwrap();
+    let mathra_core::methods::MethodStepsOutput::StepsList { summary_latex, .. } = huge_out else {
+        panic!("expected StepsList for 2^200 + 2^198");
+    };
+    assert_eq!(summary_latex, r"5 \cdot 2^{198}");
+    assert!(!summary_latex.contains('='));
+    assert_eq!(eval_str("2^200 + 2^198").unwrap(), eval_str("5 * 2^198").unwrap());
+
+    // 3. Odd/even negative roots & non-square huge guard.
+    assert_eq!(eval_str("root(3, -27)").unwrap(), ExactValue::from_int(-3));
+    assert!(eval_str("root(4, -16)").is_err());
+
+    // 4. Approx `jika(...)` branch guard: no `664787`, no `Cabang sah =`, uses `\approx`.
+    let approx = mathra_core::eval_conditional_str("jika(x^4 = 50 ; a^2 * x = 45, x - a)", &env).unwrap();
+    assert!(approx.summary_latex.contains(r"\approx") && !approx.summary_latex.contains('='));
+    assert!(!approx.summary_latex.contains("664787"));
+    for st in &approx.steps {
+        assert!(!st.left_latex.contains("664787") && !st.right_latex.contains("664787"));
+        assert!(!(st.left_latex == r"\text{Cabang sah}" && !st.right_latex.is_empty()));
+    }
+
+    // 5. Fractional reciprocal & non-real reciprocal guard.
+    let frac = mathra_core::eval_conditional_str("jika(x + 1/x = 5/2, x^2 + 1/x^2)", &env).unwrap();
+    assert_eq!(frac.answer_values, vec![ExactValue::from_ratio(17, 4).unwrap()]);
+    assert!(mathra_core::eval_conditional_with_method(
+        "jika(x + 1/x = 1, x^2 + 1/x^2)",
+        "cond_reciprocal_verify",
+        &env,
+    )
+    .is_err());
+
+    // 6. Ellipsis series edge cases vs exact brute-force oracle.
+    let tele_d2 =
+        mathra_core::eval_ellipsis_series_str("1/(1*3) + 1/(3*5) + ... + 1/(99*101)", &env)
+            .unwrap();
+    assert_eq!(tele_d2.answer, ExactValue::from_ratio(50, 101).unwrap());
+    let dec_arith =
+        mathra_core::eval_ellipsis_series_str("100 + 98 + 96 + ... + 2", &env).unwrap();
+    let brute_dec: i64 = (2..=100).step_by(2).sum();
+    assert_eq!(dec_arith.answer, ExactValue::from_int(brute_dec));
+    assert!(mathra_core::eval_ellipsis_series_str("2 + 4 + 8 + ... + 100", &env).is_err());
 }

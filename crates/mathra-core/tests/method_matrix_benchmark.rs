@@ -432,7 +432,13 @@ fn benchmark_all_methods_cross_equivalence_and_permutations() {
         let src = format!("{a} / {b}");
         let t0 = Instant::now();
         let methods = available_methods(&src, &empty);
-        assert_eq!(methods.len(), 3, "expected 3 div methods on `{src}`");
+        assert!(
+            methods.len() >= 3
+                && methods.iter().any(|m| m.id == "div_porogapit_int")
+                && methods.iter().any(|m| m.id == "div_porogapit_dec")
+                && methods.iter().any(|m| m.id == "div_fraction_gcd"),
+            "expected >= 3 div methods (all standard div methods present) on `{src}`"
+        );
         let exact_ref = ExactValue::from_ratio(a, b).unwrap();
         for m in &methods {
             let out = generate_steps_by_method(&src, &m.id, &empty).unwrap();
@@ -461,7 +467,13 @@ fn benchmark_all_methods_cross_equivalence_and_permutations() {
         let src = format!("{a} * {b}");
         let t0 = Instant::now();
         let methods = available_methods(&src, &empty);
-        assert_eq!(methods.len(), 3, "expected 3 mul methods on `{src}`");
+        assert!(
+            methods.len() >= 3
+                && methods.iter().any(|m| m.id == "mul_bersusun")
+                && methods.iter().any(|m| m.id == "mul_lattice")
+                && methods.iter().any(|m| m.id == "mul_distributive"),
+            "expected >= 3 mul methods (all standard mul methods present) on `{src}`"
+        );
         let expected_str = (a * b).to_string();
         for m in &methods {
             let out = generate_steps_by_method(&src, &m.id, &empty).unwrap();

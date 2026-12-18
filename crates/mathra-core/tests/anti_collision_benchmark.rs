@@ -962,6 +962,44 @@ fn test_full_prefix_and_boundary_anti_collision_matrix() {
         );
     }
 
+    // 11) v0.3.1 Tahap 2B: shortcuts must coexist with standard methods and NEVER hijack
+    //     algebraic variable expressions, equations, matrices, radix, or `jika(...)`.
+    for (expr, expected_shortcut, expected_standard) in [
+        ("15^2 - 14^2", "shortcut_diff_squares", "expr_kabataku"),
+        ("3^8 + 3^8 + 3^8", "shortcut_exp_same_base", "expr_kabataku"),
+        ("68 * 11", "shortcut_mul_11", "mul_bersusun"),
+        ("37.5% * 64", "shortcut_percent_tiu", "pct_visual"),
+        ("sqrt(2916)", "shortcut_root_digit_block", "sqrt_simplify"),
+        ("sqrt(7 + 2*sqrt(10))", "shortcut_nested_radical", "expr_kabataku"),
+    ] {
+        let ms = available_methods(expr, &empty);
+        assert_eq!(
+            ms.first().map(|m| m.id.as_str()),
+            Some(expected_shortcut),
+            "expected shortcut `{expected_shortcut}` first for `{expr}`, got {:?}",
+            ms.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()
+        );
+        assert!(
+            ms.iter().any(|m| m.id == expected_standard),
+            "standard method `{expected_standard}` must coexist with shortcut on `{expr}`"
+        );
+    }
+
+    for non_shortcut in [
+        "x^2 - 9",
+        "x^2 - 14^2 = 0",
+        "jika(x + 1/x = 4, x^2 + 1/x^2)",
+        "0b1010 + 0b0101",
+        r"\begin{pmatrix}1 & 2 \\ 3 & 4\end{pmatrix}",
+    ] {
+        let ms = available_methods(non_shortcut, &empty);
+        assert!(
+            !ms.iter().any(|m| mathra_core::is_shortcut_method_id(&m.id)),
+            "shortcut unexpectedly hijacked `{non_shortcut}`: {:?}",
+            ms.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()
+        );
+    }
+
     assert!(
         failures.is_empty(),
         "Extended prefix anti-collision failures ({}):\n{}",

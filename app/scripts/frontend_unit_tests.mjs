@@ -2260,8 +2260,8 @@ test("practiceSector Fase B: Remnant SVGs, orbit stability rules, shortest-angle
 // ============================================================================
 
 test("practiceSector Fase C1: Wave 2 topics, Star/Asteroid SVGs, Nebula/Tersebar remnants, 3-ring order & Star-as-center", () => {
-  // 1. All 18 topics registered with proper Wave 2 + Wave 3 + Wave 4 + Wave 5 massRanks and archetypes
-  assert.equal(practiceMod.DEFAULT_GENERATOR_TOPICS.length, 18);
+  // 1. All 20 topics registered with proper Wave 2 + Wave 3 + Wave 4 + Wave 5 + Cosmos Trickster massRanks and archetypes
+  assert.equal(practiceMod.DEFAULT_GENERATOR_TOPICS.length, 20);
   assert.equal(practiceMod.getTopicArchetype("integral_dasar").visualType, "blue_giant");
   assert.equal(practiceMod.getTopicMassRank("integral_dasar"), 80);
   assert.equal(practiceMod.getTopicArchetype("matriks_det").visualType, "yellow_pulsar");
@@ -3717,12 +3717,16 @@ test("v0.3.0 tahap4: one-sided limit normalization, partial fractions/limit temp
     keypadTplMod.filterKeypadTemplates("limit sepihak", "Kuliah").length >= 2,
   );
 
-  // 3. 18 Sektor Latihan topics with valid archetypes, massRanks, matrix placeholder, and clean 16-node layout
-  assert.equal(practiceMod.DEFAULT_GENERATOR_TOPICS.length, 18);
+  // 3. 20 Sektor Latihan topics with valid archetypes, massRanks, matrix placeholder, and clean 16-node layout
+  assert.equal(practiceMod.DEFAULT_GENERATOR_TOPICS.length, 20);
   assert.equal(practiceMod.getTopicArchetype("fungsi_komposisi_invers").visualType, "ai_planet");
   assert.equal(practiceMod.getTopicMassRank("fungsi_komposisi_invers"), 30);
   assert.equal(practiceMod.getTopicArchetype("matriks_invers_eigen").visualType, "yellow_pulsar");
   assert.equal(practiceMod.getTopicMassRank("matriks_invers_eigen"), 65);
+  assert.equal(practiceMod.getTopicArchetype("aljabar_hots").visualType, "ai_planet");
+  assert.equal(practiceMod.getTopicMassRank("aljabar_hots"), 30);
+  assert.equal(practiceMod.getTopicArchetype("hitung_cepat_tiu").visualType, "rocky_planet");
+  assert.equal(practiceMod.getTopicMassRank("hitung_cepat_tiu"), 10);
   assert.ok(
     practiceMod
       .getExactInputPlaceholder({ kind: "scalar", value: { Matrix: [[1, 0], [0, 1]] } })
@@ -3959,10 +3963,19 @@ test("v0.3.1 tahap2a: Jika/Cari card parser, ellipsis normalization, and conditi
     false,
   );
 
-  // 3. New Keypad templates for jika(...) and ellipsis series exist
+  // 3. New Keypad templates for jika(...), ellipsis series, and TIU/UTBK shortcuts exist
   const tplIds = new Set(keypadTplMod.KEYPAD_CUSTOM_TEMPLATES.map((t) => t.id));
-  for (const id of ["tpl_jika_recip", "tpl_jika_chain", "tpl_ellipsis_gauss", "tpl_ellipsis_tele"]) {
-    assert.ok(tplIds.has(id), `Expected new Tahap 2A template: ${id}`);
+  for (const id of [
+    "tpl_jika_recip",
+    "tpl_jika_chain",
+    "tpl_ellipsis_gauss",
+    "tpl_ellipsis_tele",
+    "tpl_shortcut_exp_same",
+    "tpl_shortcut_diff_sq",
+    "tpl_shortcut_nested_rad",
+    "tpl_shortcut_pct_tiu",
+  ]) {
+    assert.ok(tplIds.has(id), `Expected new v0.3.1 template: ${id}`);
   }
 });
 

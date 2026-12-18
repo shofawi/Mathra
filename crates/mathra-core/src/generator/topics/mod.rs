@@ -1,7 +1,9 @@
+pub mod aljabar_hots;
 pub mod barisan_deret;
 pub mod biner_bitwise;
 pub mod eksponen_log;
 pub mod fungsi_komposisi_invers;
+pub mod hitung_cepat_tiu;
 pub mod integral_dasar;
 pub mod kabataku;
 pub mod kombinatorika;

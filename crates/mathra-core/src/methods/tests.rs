@@ -97,9 +97,13 @@ fn detects_and_generates_linear_div_mul_matrix_and_kabataku_methods() {
     assert_eq!(lin.len(), 2);
     assert!(generate_steps_by_method("20 + x + 10 = 90", "linear_balance", &env).is_ok());
 
-    // Division: porogapit int, porogapit dec, fraction GCD (visual!)
+    // Division: shortcut ÷ 5 coexists alongside porogapit int, porogapit dec, and fraction GCD (visual!)
     let div = available_methods("125 / 5", &env);
-    assert_eq!(div.len(), 3);
+    assert_eq!(div.len(), 4);
+    assert!(div.iter().any(|m| m.id == "shortcut_comp_pow2"));
+    assert!(div.iter().any(|m| m.id == "div_porogapit_int"));
+    assert!(div.iter().any(|m| m.id == "div_porogapit_dec"));
+    assert!(div.iter().any(|m| m.id == "div_fraction_gcd"));
     let gcd_out = generate_steps_by_method("125 / 5", "div_fraction_gcd", &env).unwrap();
     assert!(matches!(
         gcd_out,

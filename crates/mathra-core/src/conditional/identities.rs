@@ -206,6 +206,14 @@ fn match_reciprocal(
     Some((cond, target))
 }
 
+/// Returns `true` when `parsed` matches a reciprocal condition (`u + 1/u = k`) with no real roots (`|k| < 2`).
+pub(crate) fn is_nonreal_reciprocal(
+    parsed: &ParsedConditional,
+    env: &BTreeMap<String, ExactValue>,
+) -> bool {
+    match_reciprocal(parsed, env).is_some_and(|(rc, _)| !reciprocal_has_real_roots(&rc))
+}
+
 fn reciprocal_has_real_roots(rc: &ReciprocalCond) -> bool {
     // u + 1/u = k -> u^2 - ku + 1 = 0 -> D = k^2 - 4 >= 0
     // u - 1/u = k -> u^2 - ku - 1 = 0 -> D = k^2 + 4 > 0 (always real)
@@ -228,11 +236,15 @@ fn try_solve_reciprocal(
     let (rc, target) = match_reciprocal(parsed, env)?;
     let v = &rc.var;
     let k_tex = rc.k.to_latex();
-    let k_paren = if rc.k.is_negative() || matches!(rc.k, ExactValue::Radical { .. }) {
+    let k_needs_paren = rc.k.is_negative()
+        || matches!(rc.k, ExactValue::Radical { .. })
+        || matches!(&rc.k, ExactValue::Rational(r) if !r.denominator().is_one());
+    let k_paren = if k_needs_paren {
         format!(r"\left({k_tex}\right)")
     } else {
         k_tex.clone()
     };
+    let has_real_roots = reciprocal_has_real_roots(&rc);
     let sign_sym = if rc.is_plus { "+" } else { "-" };
     let base_lhs = format!(r"{v} {sign_sym} \frac{{1}}{{{v}}}");
     let two = ExactValue::from_int(2);
@@ -467,6 +479,23 @@ fn try_solve_reciprocal(
     };
 
     let raw_expr = format!("jika({}, {})", parsed.conditions.join(" ; "), parsed.target);
+    if !has_real_roots {
+        if let Some(last_step) = steps.last_mut() {
+            last_step.description = format!(
+                "{} Catatan domain: tidak ada bilangan real ${v}$ dengan $|{v} + \\frac{{1}}{{{v}}}| < 2$, jadi nilai ini berlaku pada domain bilangan kompleks $\\mathbb{{C}}$.",
+                last_step.description
+            );
+            last_step.sub_steps.push(make_step(
+                LinearStepKind::MoveConstantTerm,
+                format!(
+                    "Cek diskriminan persamaan kuadrat ${v}^2 - ({k_tex}){v} + 1 = 0$: $D = ({k_tex})^2 - 4 < 0$, sehingga ${v} \\notin \\mathbb{{R}}$."
+                ),
+                format!(r"\left|{v} + \frac{{1}}{{{v}}}\right| \ge 2 \;\; ({v} \in \mathbb{{R}})"),
+                format!(r"\text{{Domain: }} {v} \in \mathbb{{C}}"),
+                Vec::new(),
+            ));
+        }
+    }
     let answers = vec![answer];
     let (display, summary_latex) = format_answer_set(&target_latex, &answers);
     Some(ConditionalEvalResult {

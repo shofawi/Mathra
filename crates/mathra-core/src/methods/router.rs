@@ -887,6 +887,12 @@ pub fn available_methods(expression: &str, env: &BTreeMap<String, ExactValue>) -
                 });
             }
         }
+        // Prepend deterministic mental-math / algebraic shortcuts while keeping standard methods.
+        let mut sc = crate::shortcuts::available_shortcut_methods(&cleaned, &ast, env);
+        if !sc.is_empty() {
+            sc.append(&mut methods);
+            methods = sc;
+        }
     }
 
     methods
@@ -899,6 +905,10 @@ pub fn generate_steps_by_method(
     env: &BTreeMap<String, ExactValue>,
 ) -> Result<MethodStepsOutput, MathError> {
     let cleaned = sanitize_latex_decorations(expression);
+
+    if crate::shortcuts::is_shortcut_method_id(method_id) {
+        return crate::shortcuts::generate_shortcut_steps(&cleaned, method_id, env);
+    }
 
     match method_id {
         "cond_identity" | "cond_reciprocal_verify" | "cond_branch" => {
