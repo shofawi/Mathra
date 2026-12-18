@@ -1329,6 +1329,12 @@ async function runRealChromiumLayoutGuard(chromeBin) {
 
     await cdp("Page.enable");
     await cdp("Runtime.enable");
+    await cdp("Page.bringToFront");
+    try {
+      await cdp("Emulation.setFocusEmulationEnabled", { enabled: true });
+    } catch {
+      // Older Chromium builds may not expose setFocusEmulationEnabled; Page.bringToFront still applies.
+    }
     // Inject Tauri IPC bridge backed by live Rust export before page scripts execute
     const bootstrapScript = `
       window.__MATHRA_RUST_EXPORT__ = ${JSON.stringify({
@@ -1366,7 +1372,27 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         mobile: vp.mobile,
       });
       await cdp("Page.navigate", { url: baseUrl });
-      await new Promise((r) => setTimeout(r, 450));
+      // Wait for Vite bundle, appTemplate mount, and MathLive custom element shadow DOM to be ready.
+      const waitDeadline = Date.now() + 8000;
+      let pageReady = false;
+      while (Date.now() < waitDeadline) {
+        pageReady = await evalJs(`Boolean(
+          document.getElementById("composer-premise-0") &&
+          document.getElementById("math-input")?.shadowRoot?.querySelector(".ML__keyboard-sink")
+        )`);
+        if (pageReady) break;
+        await new Promise((r) => setTimeout(r, 80));
+      }
+      assert.ok(pageReady, `[${vp.name}] Timed out waiting for #math-input shadow DOM to mount`);
+      // Wait briefly for deferred first-launch welcome modal (if any), then dismiss it via its real OK button.
+      await new Promise((r) => setTimeout(r, 150));
+      await evalJs(`(async () => {
+        const okBtn = document.querySelector(".about-modal-backdrop [data-about-ok]");
+        if (okBtn) {
+          okBtn.click();
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        }
+      })()`);
 
       const metrics = await evalJs(`(async () => {
         const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -1452,9 +1478,22 @@ async function runRealChromiumLayoutGuard(chromeBin) {
           if (mf) mf.value = "";
           const wrap = document.querySelector("#composer-premise-0 .composer-mf-wrap");
           const r = wrap ? wrap.getBoundingClientRect() : null;
-          return r ? { x: Math.round(r.left + 16), y: Math.round(r.top + 10) } : null;
+          if (!r) return null;
+          const x = Math.round(r.left + 16);
+          const y = Math.round(r.top + 10);
+          const hit = document.elementFromPoint(x, y);
+          return {
+            x,
+            y,
+            hitDesc: hit ? (hit.tagName + (hit.id ? "#" + hit.id : "") + (hit.className ? "." + String(hit.className).trim().replace(/\\s+/g, ".") : "")) : "null",
+            hitInsideRow: Boolean(hit && document.getElementById("composer-premise-0")?.contains(hit)),
+          };
         })()`);
         assert.ok(boxInfo, `[${vp.name}] Composer primary box rect must exist`);
+        assert.ok(
+          boxInfo.hitInsideRow,
+          `[${vp.name}] Composer primary box at (${boxInfo.x},${boxInfo.y}) was occluded by ${boxInfo.hitDesc}`,
+        );
         // Click inside top padding of the 76px box to ensure wrapper click focuses <math-field>
         await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: boxInfo.x, y: boxInfo.y, button: "left", clickCount: 1 });
         await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: boxInfo.x, y: boxInfo.y, button: "left", clickCount: 1 });
@@ -1465,28 +1504,45 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         const row1Kbd = await evalJs(`(() => {
           const mf = document.getElementById("math-input");
           const sink = mf?.shadowRoot?.querySelector(".ML__keyboard-sink");
+          const active = document.activeElement;
           return {
             val: (mf?.value || "").replace(/\\s+/g, ""),
             readOnly: Boolean(mf?.readOnly),
             hostInputMode: mf?.getAttribute("inputmode"),
             sinkInputMode: sink?.getAttribute("inputmode") ?? null,
+            hasFocus: document.hasFocus(),
+            activeEl: active ? (active.tagName + (active.id ? "#" + active.id : "")) : "null",
+            shadowActive: mf?.shadowRoot?.activeElement?.className || null,
+            ksClasses: document.getElementById("keypad-sidebar")?.className || "",
           };
         })()`);
         assert.equal(row1Kbd.readOnly, false, `[${vp.name}] #math-input must not be readOnly`);
         assert.notEqual(row1Kbd.hostInputMode, "none", `[${vp.name}] Desktop #math-input must not set inputmode=none`);
         assert.notEqual(row1Kbd.sinkInputMode, "none", `[${vp.name}] Desktop ML__keyboard-sink must not keep inputmode=none`);
-        assert.ok(row1Kbd.val.includes("2x+5=11"), `[${vp.name}] Physical keyboard typing into #math-input failed; got: ${row1Kbd.val}`);
+        assert.ok(
+          row1Kbd.val.includes("2x+5=11"),
+          `[${vp.name}] Physical keyboard typing into #math-input failed; got: "${row1Kbd.val}" (hasFocus=${row1Kbd.hasFocus}, activeEl=${row1Kbd.activeEl}, shadowActive=${row1Kbd.shadowActive}, ksClasses="${row1Kbd.ksClasses}")`,
+        );
 
         // Click + Baris and type directly into row 2 without clicking again
         await evalJs(`document.getElementById("btn-composer-add-premise")?.click()`);
         await new Promise((r) => setTimeout(r, 80));
         await dispatchPhysicalString("x-y=1");
         await new Promise((r) => setTimeout(r, 60));
-        const row2Val = await evalJs(`(() => {
+        const row2Kbd = await evalJs(`(() => {
           const extra = document.querySelector("#composer-premises-extra math-field");
-          return (extra?.value || "").replace(/\\s+/g, "");
+          const active = document.activeElement;
+          return {
+            val: (extra?.value || "").replace(/\\s+/g, ""),
+            hasFocus: document.hasFocus(),
+            activeEl: active ? (active.tagName + (active.id ? "#" + active.id : "")) : "null",
+            shadowActive: extra?.shadowRoot?.activeElement?.className || null,
+          };
         })()`);
-        assert.ok(row2Val.includes("x-y=1"), `[${vp.name}] Physical keyboard typing into + Baris row failed; got: ${row2Val}`);
+        assert.ok(
+          row2Kbd.val.includes("x-y=1"),
+          `[${vp.name}] Physical keyboard typing into + Baris row failed; got: "${row2Kbd.val}" (hasFocus=${row2Kbd.hasFocus}, activeEl=${row2Kbd.activeEl}, shadowActive=${row2Kbd.shadowActive})`,
+        );
       }
 
       const metrics2 = await evalJs(`(async () => {
