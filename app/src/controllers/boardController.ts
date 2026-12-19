@@ -18,10 +18,20 @@ import {
 import {
   computeAutoTidyPositions,
   computeBoardBounds,
+  findFreeBoardSlot,
+  rectsOverlapWithGap,
+  type ScreenRect,
   type WorldRectItem,
 } from "../boardLayout";
 import { CARD_SHAPE_LABELS } from "../boardTheme";
 import { type BoardDrawMode, MathraCanvas3Layer } from "../canvas3Layer";
+import {
+  AUTO_PAN_DURATION_MS,
+  BOARD_BASE_SCALE_PX,
+  BOARD_ZOOM_STEP_FACTOR,
+  type SafeViewportInsets,
+  computeAutoFocusCamera,
+} from "../ui/boardCamera";
 import { isRectOutsideViewport } from "../ui/cosmicBackdrop";
 import {
   formatCardFragmentLatex,
@@ -241,16 +251,317 @@ export function mountBoardController(ctx: AppContext): void {
   });
 
   // Pemilih latar papan (Orbital, Blueprint, Sektor, Grid, Polos) dengan simpan otomatis.
+  const getSafeViewportInsets = (): SafeViewportInsets => {
+    const narrow = window.innerWidth <= 720;
+    const topbarEl = document.querySelector<HTMLElement>(".topbar");
+    const topHidden = document.body.classList.contains("is-topbar-autohide-on") &&
+      !document.body.classList.contains("is-topbar-peek");
+    const topH = topHidden ? 16 : Math.max(52, topbarEl?.offsetHeight || 52) + 12;
+    const bottomH = narrow ? 78 : 66;
+    const keypad = ctx.dom.keypadSidebar;
+    const keypadDockedOpen =
+      !narrow &&
+      keypad &&
+      !keypad.classList.contains("auto-hide") &&
+      (keypad.offsetWidth || 0) > 0;
+    const leftPad = keypadDockedOpen ? 24 : narrow ? 14 : 28;
+    const rightPad = narrow ? 14 : 28;
+    return { top: topH, right: rightPad, bottom: bottomH, left: leftPad };
+  };
+
+  const getBoardCardRectPx = (id: string, kind: "block" | "step"): ScreenRect | null => {
+    if (kind === "block") {
+      const b = ctx.state.latestSnapshot?.blocks.find((item) => item.id === id && item.on_board);
+      if (!b) return null;
+      const el = boardCardElMap.get(b.id);
+      const w = Math.max(el?.offsetWidth || 220, 140);
+      const h = Math.max(el?.offsetHeight || 110, 64);
+      return {
+        x: b.x * BOARD_BASE_SCALE_PX,
+        y: -b.y * BOARD_BASE_SCALE_PX,
+        w,
+        h,
+      };
+    }
+    const st = floatingSteps.find((item) => item.id === id);
+    if (!st) return null;
+    const el = document.querySelector<HTMLElement>(
+      `.step-float-card[data-step-id="${CSS.escape(st.id)}"]`,
+    );
+    const w = Math.max(el?.offsetWidth || 440, 280);
+    const h = Math.max(el?.offsetHeight || 340, 180);
+    return {
+      x: st.x * BOARD_BASE_SCALE_PX,
+      y: -st.y * BOARD_BASE_SCALE_PX,
+      w,
+      h,
+    };
+  };
+
+  const collectOccupiedBoardRectsPx = (excludeId?: string): ScreenRect[] => {
+    const rects: ScreenRect[] = [];
+    if (ctx.state.latestSnapshot) {
+      for (const b of ctx.state.latestSnapshot.blocks) {
+        if (!b.on_board || b.id === excludeId) continue;
+        const r = getBoardCardRectPx(b.id, "block");
+        if (r) rects.push(r);
+      }
+    }
+    for (const st of floatingSteps) {
+      if (st.id === excludeId || st.fullscreen) continue;
+      const r = getBoardCardRectPx(st.id, "step");
+      if (r) rects.push(r);
+    }
+    for (const w of boardWidgets) {
+      if (w.id === excludeId) continue;
+      const ww = Math.max(w.el?.offsetWidth || 320, 240);
+      const wh = Math.max(w.el?.offsetHeight || 240, 160);
+      rects.push({
+        x: w.x * BOARD_BASE_SCALE_PX,
+        y: -w.y * BOARD_BASE_SCALE_PX,
+        w: ww,
+        h: wh,
+      });
+    }
+    return rects;
+  };
+
+  const findFreeWorldPos = (
+    preferred: { x: number; y: number; wPx?: number; hPx?: number },
+    opts?: {
+      mode?: "default" | "child_right";
+      parentId?: string;
+      excludeId?: string;
+      extraOccupiedPx?: ScreenRect[];
+      gapPx?: number;
+    },
+  ): { x: number; y: number; rectPx: ScreenRect } => {
+    const wPx = preferred.wPx ?? 240;
+    const hPx = preferred.hPx ?? 120;
+    const prefRect: ScreenRect = {
+      x: preferred.x * BOARD_BASE_SCALE_PX,
+      y: -preferred.y * BOARD_BASE_SCALE_PX,
+      w: wPx,
+      h: hPx,
+    };
+    const occupied = collectOccupiedBoardRectsPx(opts?.excludeId);
+    if (opts?.extraOccupiedPx?.length) {
+      occupied.push(...opts.extraOccupiedPx);
+    }
+    const parentRect = opts?.parentId ? getBoardCardRectPx(opts.parentId, "block") : null;
+    const chosen = findFreeBoardSlot(prefRect, occupied, {
+      gap: opts?.gapPx ?? 28,
+      mode: opts?.mode ?? "default",
+      parentRect,
+    });
+    return {
+      x: chosen.x / BOARD_BASE_SCALE_PX,
+      y: -chosen.y / BOARD_BASE_SCALE_PX,
+      rectPx: chosen,
+    };
+  };
+
+  let latestPulseTimer: number | null = null;
+
+  const resolveLatestCardWorld = (): {
+    kind: "block" | "step";
+    id: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    el: HTMLElement | null;
+  } | null => {
+    const id = ctx.state.latestCardId;
+    const kind = ctx.state.latestCardKind;
+    if (!id || !kind) return null;
+    const rectPx = getBoardCardRectPx(id, kind);
+    if (!rectPx) return null;
+    const el =
+      kind === "block"
+        ? (boardCardElMap.get(id) ?? null)
+        : document.querySelector<HTMLElement>(`.step-float-card[data-step-id="${CSS.escape(id)}"]`);
+    return {
+      kind,
+      id,
+      x: rectPx.x / BOARD_BASE_SCALE_PX,
+      y: -rectPx.y / BOARD_BASE_SCALE_PX,
+      w: rectPx.w / BOARD_BASE_SCALE_PX,
+      h: rectPx.h / BOARD_BASE_SCALE_PX,
+      el,
+    };
+  };
+
+  const refreshLatestButtonState = () => {
+    const btnLatest = document.getElementById("btn-board-latest") as HTMLButtonElement | null;
+    const live = resolveLatestCardWorld();
+    if (!live && ctx.state.latestCardId) {
+      ctx.state.latestCardId = null;
+      ctx.state.latestCardKind = null;
+    }
+    if (btnLatest) {
+      btnLatest.disabled = !live;
+      btnLatest.classList.toggle("is-disabled", !live);
+      btnLatest.title = live
+        ? "Lompat ke kartu terbaru"
+        : "Belum ada kartu baru di papan";
+    }
+  };
+
+  const applyLatestBadgeToDom = (pulse = false) => {
+    spatialLayer.querySelectorAll<HTMLElement>(".is-latest-card").forEach((el) => {
+      el.classList.remove("is-latest-card", "is-just-created");
+    });
+    spatialLayer.querySelectorAll<HTMLElement>(".card-new-badge").forEach((b) => b.remove());
+
+    const live = resolveLatestCardWorld();
+    refreshLatestButtonState();
+    if (!live?.el) return;
+
+    live.el.classList.add("is-latest-card");
+    const badge = document.createElement("span");
+    badge.className = "card-new-badge";
+    badge.textContent = "Baru";
+    badge.setAttribute("aria-label", "Kartu terbaru");
+
+    if (live.kind === "block") {
+      const head = live.el.querySelector(".board-card-head");
+      const menuBtn = head?.querySelector(".card-menu-btn");
+      if (head && menuBtn && typeof head.insertBefore === "function") {
+        head.insertBefore(badge, menuBtn);
+      } else if (head) {
+        head.appendChild(badge);
+      } else {
+        live.el.appendChild(badge);
+      }
+    } else {
+      const titleWrap = live.el.querySelector(".step-float-title-wrap");
+      if (titleWrap) {
+        titleWrap.appendChild(badge);
+      } else {
+        live.el.appendChild(badge);
+      }
+    }
+
+    if (pulse) {
+      live.el.classList.add("is-just-created");
+      if (latestPulseTimer !== null) window.clearTimeout(latestPulseTimer);
+      latestPulseTimer = window.setTimeout(() => {
+        latestPulseTimer = null;
+        live.el?.classList.remove("is-just-created");
+      }, 2500);
+    }
+  };
+
+  const focusLatestBoardCard = (announce = false) => {
+    const live = resolveLatestCardWorld();
+    if (!live) {
+      if (announce) showToast("Belum ada kartu baru");
+      return;
+    }
+    ctx.actions.bringCardToFront(live.id, true);
+    const vp = ctx.state.canvas.getViewportSize();
+    const { target, needsMove } = computeAutoFocusCamera(
+      ctx.state.canvas.getCameraState(),
+      { x: live.x, y: live.y, w: live.w, h: live.h },
+      vp.width,
+      vp.height,
+      getSafeViewportInsets(),
+      true,
+    );
+    if (needsMove) {
+      ctx.state.canvas.animateCameraTo(target, AUTO_PAN_DURATION_MS);
+    }
+    if (announce) showToast("Fokus ke kartu terbaru");
+  };
+
+  const markLatestBoardCard = (
+    kind: "block" | "step",
+    id: string,
+    opts?: { autoPan?: boolean; forceCenter?: boolean },
+  ) => {
+    ctx.state.latestCardId = id;
+    ctx.state.latestCardKind = kind;
+    ctx.actions.bringCardToFront(id, false);
+    applyLatestBadgeToDom(true);
+    if (opts?.autoPan === false) return;
+    const live = resolveLatestCardWorld();
+    if (!live) return;
+    const vp = ctx.state.canvas.getViewportSize();
+    const { target, needsMove } = computeAutoFocusCamera(
+      ctx.state.canvas.getCameraState(),
+      { x: live.x, y: live.y, w: live.w, h: live.h },
+      vp.width,
+      vp.height,
+      getSafeViewportInsets(),
+      Boolean(opts?.forceCenter),
+    );
+    if (needsMove) {
+      ctx.state.canvas.animateCameraTo(target, AUTO_PAN_DURATION_MS);
+    }
+  };
+
+  const nudgeStepCardPostLayout = (stepId: string) => {
+    const st = floatingSteps.find((item) => item.id === stepId);
+    if (!st || st.fullscreen) return;
+    const el = document.querySelector<HTMLElement>(
+      `.step-float-card[data-step-id="${CSS.escape(st.id)}"]`,
+    );
+    if (!el) return;
+    const actualW = Math.max(el.offsetWidth || 440, 280);
+    const actualH = Math.max(el.offsetHeight || 340, 180);
+    const curRect: ScreenRect = {
+      x: st.x * BOARD_BASE_SCALE_PX,
+      y: -st.y * BOARD_BASE_SCALE_PX,
+      w: actualW,
+      h: actualH,
+    };
+    const others = collectOccupiedBoardRectsPx(stepId);
+    if (!others.some((o) => rectsOverlapWithGap(curRect, o, 24))) {
+      return;
+    }
+    const parentRect = st.sourceBlockId ? getBoardCardRectPx(st.sourceBlockId, "block") : null;
+    const nextSlot = findFreeBoardSlot(curRect, others, {
+      gap: 28,
+      mode: parentRect ? "child_right" : "default",
+      parentRect,
+    });
+    st.x = nextSlot.x / BOARD_BASE_SCALE_PX;
+    st.y = -nextSlot.y / BOARD_BASE_SCALE_PX;
+    const sx = ctx.state.canvas.worldToScreenX(st.x);
+    const sy = ctx.state.canvas.worldToScreenY(st.y);
+    ctx.actions.positionWorldCard(el, sx, sy, ctx.actions.getCardZoom(), false);
+    ctx.actions.syncStepCardThemesAndBranches();
+    if (ctx.state.latestCardId === stepId) {
+      const vp = ctx.state.canvas.getViewportSize();
+      const { target, needsMove } = computeAutoFocusCamera(
+        ctx.state.canvas.getCameraState(),
+        {
+          x: st.x,
+          y: st.y,
+          w: actualW / BOARD_BASE_SCALE_PX,
+          h: actualH / BOARD_BASE_SCALE_PX,
+        },
+        vp.width,
+        vp.height,
+        getSafeViewportInsets(),
+        false,
+      );
+      if (needsMove) {
+        ctx.state.canvas.animateCameraTo(target, AUTO_PAN_DURATION_MS);
+      }
+    }
+  };
+
   const collectWorldCardRects = (): WorldRectItem[] => {
-    const scalePx = Math.max(12, ctx.state.canvas.getZoomFactor() * 56);
-    const z = ctx.actions.getCardZoom();
+    const scalePx = BOARD_BASE_SCALE_PX;
     const items: WorldRectItem[] = [];
     if (ctx.state.latestSnapshot) {
       for (const b of ctx.state.latestSnapshot.blocks) {
         if (!b.on_board) continue;
         const el = boardCardElMap.get(b.id);
-        const wPx = el ? Math.max(el.offsetWidth * z, 110) : 160;
-        const hPx = el ? Math.max(el.offsetHeight * z, 54) : 72;
+        const wPx = el ? Math.max(el.offsetWidth, 120) : 180;
+        const hPx = el ? Math.max(el.offsetHeight, 56) : 84;
         items.push({ id: b.id, x: b.x, y: b.y, w: wPx / scalePx, h: hPx / scalePx });
       }
     }
@@ -258,13 +569,13 @@ export function mountBoardController(ctx: AppContext): void {
       const el = document.querySelector<HTMLElement>(
         `.step-float-card[data-step-id="${CSS.escape(st.id)}"]`,
       );
-      const wPx = el ? Math.max(el.offsetWidth * z, 280) : 340;
-      const hPx = el ? Math.max(el.offsetHeight * z, 180) : 260;
+      const wPx = el ? Math.max(el.offsetWidth, 280) : 360;
+      const hPx = el ? Math.max(el.offsetHeight, 180) : 280;
       items.push({ id: st.id, x: st.x, y: st.y, w: wPx / scalePx, h: hPx / scalePx });
     }
     for (const w of boardWidgets) {
-      const wPx = w.el ? Math.max(w.el.offsetWidth * z, 260) : 320;
-      const hPx = w.el ? Math.max(w.el.offsetHeight * z, 180) : 240;
+      const wPx = w.el ? Math.max(w.el.offsetWidth, 260) : 320;
+      const hPx = w.el ? Math.max(w.el.offsetHeight, 180) : 240;
       items.push({ id: w.id, x: w.x, y: w.y, w: wPx / scalePx, h: hPx / scalePx });
     }
     return items;
@@ -278,8 +589,8 @@ export function mountBoardController(ctx: AppContext): void {
       if (announce) showToast("Papan kosong, kembali ke tengah");
       return;
     }
-    const pad = window.innerWidth <= 720 ? 24 : 56;
-    ctx.state.canvas.fitWorldBounds(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY, pad);
+    const insets = getSafeViewportInsets();
+    ctx.state.canvas.fitWorldBounds(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY, insets);
     if (announce) showToast("Semua kartu dipaskan ke layar");
   };
 
@@ -345,17 +656,37 @@ export function mountBoardController(ctx: AppContext): void {
     showToast("Susunan kartu dirapikan");
   };
 
-  document.getElementById("btn-zoom-in")?.addEventListener("click", () => ctx.state.canvas.zoomBy(1.25));
-  document.getElementById("btn-zoom-out")?.addEventListener("click", () => ctx.state.canvas.zoomBy(0.8));
+  document.getElementById("btn-zoom-in")?.addEventListener("click", () =>
+    ctx.state.canvas.zoomBy(BOARD_ZOOM_STEP_FACTOR),
+  );
+  document.getElementById("btn-zoom-out")?.addEventListener("click", () =>
+    ctx.state.canvas.zoomBy(1 / BOARD_ZOOM_STEP_FACTOR),
+  );
   document.getElementById("btn-reset-view")?.addEventListener("click", () => {
-    const pct = Math.round(ctx.state.canvas.getZoomFactor() * 100);
-    if (Math.abs(pct - 100) <= 2) {
-      ctx.state.canvas.resetView();
-    } else {
-      ctx.state.canvas.setZoomFactor(1);
+    ctx.state.canvas.setZoomFactor(1);
+    const items = collectWorldCardRects();
+    if (items.length === 0) return;
+    const vp = ctx.state.canvas.getViewportSize();
+    const z = ctx.actions.getCardZoom();
+    const anyVisible = items.some((it) => {
+      const sx = ctx.state.canvas.worldToScreenX(it.x);
+      const sy = ctx.state.canvas.worldToScreenY(it.y);
+      const w = it.w * BOARD_BASE_SCALE_PX * z;
+      const h = it.h * BOARD_BASE_SCALE_PX * z;
+      return sx + w > 16 && sx < vp.width - 16 && sy + h > 16 && sy < vp.height - 16;
+    });
+    if (!anyVisible) {
+      const live = resolveLatestCardWorld();
+      if (live) {
+        ctx.state.canvas.centerOnWorld(live.x + live.w * 0.5, live.y - live.h * 0.5);
+      } else {
+        const first = items[0];
+        ctx.state.canvas.centerOnWorld(first.x + first.w * 0.5, first.y - first.h * 0.5);
+      }
     }
   });
   document.getElementById("btn-board-fit")?.addEventListener("click", () => fitAllToBoard(true));
+  document.getElementById("btn-board-latest")?.addEventListener("click", () => focusLatestBoardCard(true));
   document.getElementById("btn-board-tidy")?.addEventListener("click", () => {
     void tidyBoardLayout();
   });
@@ -374,6 +705,9 @@ export function mountBoardController(ctx: AppContext): void {
       floatingSteps.length = 0;
       for (const w of boardWidgets) w.onDestroy?.();
       boardWidgets.length = 0;
+      ctx.state.latestCardId = null;
+      ctx.state.latestCardKind = null;
+      refreshLatestButtonState();
       ctx.actions.renderFloatingSteps();
       ctx.actions.syncBoardWidgetsDom();
       const next = await clearBoard();
@@ -775,6 +1109,7 @@ export function mountBoardController(ctx: AppContext): void {
     for (const id of Array.from(prevCardShapeMap.keys())) {
       if (!seenIds.has(id)) prevCardShapeMap.delete(id);
     }
+    applyLatestBadgeToDom(false);
     ctx.actions.syncStepCardThemesAndBranches();
     requestAnimationFrame(() => ctx.actions.syncStepCardThemesAndBranches());
   };
@@ -1059,8 +1394,15 @@ export function mountBoardController(ctx: AppContext): void {
   ctx.actions.setPenUiMode = setPenUiMode;
   ctx.actions.fitAllToBoard = fitAllToBoard;
   ctx.actions.tidyBoardLayout = tidyBoardLayout;
+  ctx.actions.getSafeViewportInsets = getSafeViewportInsets;
+  ctx.actions.findFreeWorldPos = findFreeWorldPos;
+  ctx.actions.markLatestBoardCard = markLatestBoardCard;
+  ctx.actions.focusLatestBoardCard = focusLatestBoardCard;
+  ctx.actions.nudgeStepCardPostLayout = nudgeStepCardPostLayout;
+  ctx.actions.refreshLatestButtonState = refreshLatestButtonState;
   ctx.actions.performClearAllBoard = performClearAllBoard;
   ctx.actions.renderBoard = renderBoard;
   ctx.actions.openSaveLoadModal = openSaveLoadModal;
+  refreshLatestButtonState();
 
 }

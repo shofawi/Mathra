@@ -14,6 +14,29 @@ import {
   sampleImplicitGraphs,
 } from "./bridge";
 import { classifyGraphExpression, drawImplicitGraphSamples } from "./graph/implicitPlot";
+import {
+  drawBoardBranchLinkOnCtx,
+  drawBoardStrokeOnCtx,
+  drawCartesianVectorArrow,
+  filterStrokesNotNearScreen,
+} from "./ui/boardInkRenderer";
+import {
+  AUTO_PAN_DURATION_MS,
+  BOARD_BASE_SCALE_PX,
+  type CameraState,
+  PinchPanTracker,
+  type SafeViewportInsets,
+  bindBoardWheelAndPinchBridge,
+  computeFitWorldBoundsCamera,
+  createBoardCamera,
+  getCameraZoomFactor,
+  interpolateCamera,
+  panCameraBy,
+  screenToWorld,
+  setCameraZoomAnchored,
+  worldToScreen,
+  zoomCameraAnchored,
+} from "./ui/boardCamera";
 
 export type { BoardBackgroundStyle };
 export type CanvasTheme = "light" | "dark";
@@ -71,6 +94,7 @@ export interface CanvasCallbacks {
   onViewportTransform?: (isInteractive?: boolean) => void;
   onStrokesChange?: () => void;
   onImplicitSamples?: (curves: CurveItem[], samples: (ImplicitGraphSampleDto | null)[]) => void;
+  onPinchStart?: () => void;
 }
 
 /**
@@ -95,10 +119,28 @@ export class MathraCanvas3Layer {
   private height = 600;
   private dpr = 1;
 
-  // World-space origin in CSS pixels and scale in pixels per world unit.
-  private originX = 400;
-  private originY = 300;
-  private scale = 56;
+  // Unified camera state (`originX`, `originY`, `scale`, zoom clamps `[0.35, 2.20]` on board).
+  private cam: CameraState;
+  private cameraAnimRafId: number | null = null;
+
+  private get originX(): number {
+    return this.cam.originX;
+  }
+  private set originX(v: number) {
+    this.cam.originX = v;
+  }
+  private get originY(): number {
+    return this.cam.originY;
+  }
+  private set originY(v: number) {
+    this.cam.originY = v;
+  }
+  private get scale(): number {
+    return this.cam.scale;
+  }
+  private set scale(v: number) {
+    this.cam.scale = v;
+  }
 
   private curves: CurveItem[] = [];
   private params: Record<string, number> = {};
@@ -136,22 +178,14 @@ export class MathraCanvas3Layer {
   private latestVisibleCurves: CurveItem[] = [];
   private branchLinks: BoardBranchLink[] = [];
 
-  // Multi-touch & pointer drag tracking.
-  private activePointers = new Map<number, { x: number; y: number }>();
+  // Multi-touch & pointer drag tracking (delegated to PinchPanTracker).
+  private pointerTracker = new PinchPanTracker();
   private draggingPoint: DragPoint | null = null;
-  private wheelRafId: number | null = null;
-  private pendingWheelFactor = 1;
-  private pendingWheelX = 0;
-  private pendingWheelY = 0;
   private layer2DrawnInFrame = false;
   private isTracing = false;
-  private isPanning = false;
   private pointerMoved = false;
-  private panStartX = 0;
-  private panStartY = 0;
-  private panOriginX = 0;
-  private panOriginY = 0;
-  private lastPinchDist = 0;
+  private downStartX = 0;
+  private downStartY = 0;
 
   private rafActivePending = false;
   private viewportFetchPending = false;
@@ -162,6 +196,7 @@ export class MathraCanvas3Layer {
     this.container = container;
     this.callbacks = callbacks;
     this.boardOnly = callbacks.boardOnly ?? false;
+    this.cam = createBoardCamera(this.width, this.height, this.boardOnly);
 
     this.gridCanvas = this.makeLayerCanvas("layer-grid");
     this.curvesCanvas = this.makeLayerCanvas("layer-curves");
@@ -325,38 +360,25 @@ export class MathraCanvas3Layer {
     return this.points;
   }
 
-  public resetView(): void {
-    this.originX = this.width * 0.5;
-    this.originY = this.height * 0.55;
-    this.scale = Math.min(this.width, this.height) < 500 ? 42 : 56;
-    this.callbacks.onViewportTransform?.();
-    this.scheduleViewportSync();
+  public getCameraState(): CameraState {
+    return { ...this.cam };
   }
 
-  /** Centers the board camera onto a world coordinate `(wx, wy)` (used by Kartu jump-to-card). */
-  public centerOnWorld(wx: number, wy: number): void {
-    this.originX = this.width * 0.42 - wx * this.scale;
-    this.originY = this.height * 0.42 + wy * this.scale;
-    this.callbacks.onViewportTransform?.();
-    this.drawLayer1Grid();
-    if (!this.boardOnly && this.showCartesian) {
-      this.drawLayer2Curves(this.latestVisibleCurves);
-      this.drawLayer3Active();
+  public getViewportSize(): { width: number; height: number } {
+    return { width: this.width, height: this.height };
+  }
+
+  public cancelCameraAnimation(): void {
+    if (this.cameraAnimRafId !== null) {
+      if (typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(this.cameraAnimRafId);
+      }
+      this.cameraAnimRafId = null;
     }
-    this.scheduleViewportSync();
   }
 
-  public zoomBy(
-    factor: number,
-    cx = this.width * 0.5,
-    cy = this.height * 0.5,
-    isInteractive = false,
-  ): void {
-    const worldX = this.screenToWorldX(cx);
-    const worldY = this.screenToWorldY(cy);
-    this.scale = Math.max(8, Math.min(480, this.scale * factor));
-    this.originX = cx - worldX * this.scale;
-    this.originY = cy + worldY * this.scale;
+  private applyCameraState(next: CameraState, isInteractive = false): void {
+    this.cam = next;
     this.layer2DrawnInFrame = false;
     this.callbacks.onViewportTransform?.(isInteractive);
     this.drawLayer1Grid();
@@ -373,70 +395,129 @@ export class MathraCanvas3Layer {
     this.scheduleViewportSync(isInteractive);
   }
 
+  public animateCameraTo(target: CameraState, durationMs = AUTO_PAN_DURATION_MS): void {
+    this.cancelCameraAnimation();
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (
+      reduced ||
+      durationMs <= 0 ||
+      typeof requestAnimationFrame !== "function" ||
+      typeof cancelAnimationFrame !== "function"
+    ) {
+      this.applyCameraState(target, false);
+      return;
+    }
+    const startCam = this.getCameraState();
+    const startTs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const tick = (now: number) => {
+      const elapsed = Math.max(0, now - startTs);
+      const t = Math.min(1, elapsed / durationMs);
+      const frameCam = interpolateCamera(startCam, target, t);
+      if (t >= 1) {
+        this.cameraAnimRafId = null;
+        this.applyCameraState(target, false);
+      } else {
+        this.applyCameraState(frameCam, true);
+        this.cameraAnimRafId = requestAnimationFrame(tick);
+      }
+    };
+    this.cameraAnimRafId = requestAnimationFrame(tick);
+  }
+
+  public resetView(): void {
+    this.cancelCameraAnimation();
+    this.cam = createBoardCamera(this.width, this.height, this.boardOnly);
+    this.applyCameraState(this.cam, false);
+  }
+
+  /** Centers the board camera onto a world coordinate `(wx, wy)` (used by Kartu jump-to-card). */
+  public centerOnWorld(wx: number, wy: number): void {
+    this.cancelCameraAnimation();
+    this.applyCameraState(
+      {
+        ...this.cam,
+        originX: this.width * 0.42 - wx * this.scale,
+        originY: this.height * 0.42 + wy * this.scale,
+      },
+      false,
+    );
+  }
+
+  public panBy(dx: number, dy: number, isInteractive = false): void {
+    this.cancelCameraAnimation();
+    this.applyCameraState(panCameraBy(this.cam, dx, dy), isInteractive);
+  }
+
+  public zoomBy(
+    factor: number,
+    cx = this.width * 0.5,
+    cy = this.height * 0.5,
+    isInteractive = false,
+  ): void {
+    this.cancelCameraAnimation();
+    this.applyCameraState(zoomCameraAnchored(this.cam, factor, cx, cy), isInteractive);
+  }
+
   public getZoomFactor(): number {
-    return this.scale / 56;
+    return getCameraZoomFactor(this.cam);
   }
 
   /** Sets the board zoom factor directly (e.g. `1.0` for 100%) anchored around the viewport center. */
   public setZoomFactor(factor: number): void {
-    const cx = this.width * 0.5;
-    const cy = this.height * 0.5;
-    const worldX = this.screenToWorldX(cx);
-    const worldY = this.screenToWorldY(cy);
-    this.scale = Math.max(8, Math.min(480, factor * 56));
-    this.originX = cx - worldX * this.scale;
-    this.originY = cy + worldY * this.scale;
-    this.callbacks.onViewportTransform?.();
-    this.drawLayer1Grid();
-    if (!this.boardOnly && this.showCartesian) {
-      this.drawLayer2Curves(this.latestVisibleCurves);
-      this.drawLayer3Active();
-    }
-    this.scheduleViewportSync();
+    this.cancelCameraAnimation();
+    this.applyCameraState(
+      setCameraZoomAnchored(this.cam, factor, this.width * 0.5, this.height * 0.5),
+      false,
+    );
   }
 
-  /** Fits the camera smoothly around a world bounding box with comfortable padding on desktop & mobile. */
+  /** Fits the camera smoothly around a world bounding box with safe insets on desktop & mobile. */
   public fitWorldBounds(
     minX: number,
     minY: number,
     maxX: number,
     maxY: number,
-    padPx = 56,
+    padPxOrInsets: number | SafeViewportInsets = 56,
   ): void {
-    const usableW = Math.max(120, this.width - padPx * 2);
-    const usableH = Math.max(120, this.height - padPx * 2 - 48);
-    const worldW = Math.max(1, maxX - minX);
-    const worldH = Math.max(1, maxY - minY);
-    const targetScale = Math.max(22, Math.min(72, Math.min(usableW / worldW, usableH / worldH)));
-    const cxWorld = (minX + maxX) * 0.5;
-    const cyWorld = (minY + maxY) * 0.5;
-    this.scale = targetScale;
-    this.originX = this.width * 0.5 - cxWorld * this.scale;
-    this.originY = this.height * 0.5 + cyWorld * this.scale + 8;
-    this.callbacks.onViewportTransform?.();
-    this.drawLayer1Grid();
-    if (!this.boardOnly && this.showCartesian) {
-      this.drawLayer2Curves(this.latestVisibleCurves);
-      this.drawLayer3Active();
-    }
-    this.scheduleViewportSync();
+    this.cancelCameraAnimation();
+    const insets: SafeViewportInsets =
+      typeof padPxOrInsets === "number"
+        ? {
+            top: padPxOrInsets + 16,
+            right: padPxOrInsets,
+            bottom: padPxOrInsets + 32,
+            left: padPxOrInsets,
+          }
+        : padPxOrInsets;
+    const nextCam = computeFitWorldBoundsCamera(
+      this.cam,
+      { minX, minY, maxX, maxY },
+      this.width,
+      this.height,
+      insets,
+      this.boardOnly ? 1.28 : 72 / BOARD_BASE_SCALE_PX,
+    );
+    this.applyCameraState(nextCam, false);
   }
 
   public worldToScreenX(wx: number): number {
-    return this.originX + wx * this.scale;
+    return worldToScreen(this.cam, wx, 0).x;
   }
 
   /** Screen Y is inverted from Cartesian Y: yScreen = originY - (yWorld * scale). */
   public worldToScreenY(wy: number): number {
-    return this.originY - wy * this.scale;
+    return worldToScreen(this.cam, 0, wy).y;
   }
 
   public screenToWorldX(sx: number): number {
-    return (sx - this.originX) / this.scale;
+    return screenToWorld(this.cam, sx, 0).x;
   }
 
   public screenToWorldY(sy: number): number {
-    return (this.originY - sy) / this.scale;
+    return screenToWorld(this.cam, 0, sy).y;
   }
 
   public resize(centerOrigin: boolean): void {
@@ -460,9 +541,7 @@ export class MathraCanvas3Layer {
     }
 
     if (centerOrigin) {
-      this.originX = w * 0.5;
-      this.originY = h * 0.55;
-      this.scale = Math.min(w, h) < 500 ? 42 : 56;
+      this.cam = createBoardCamera(w, h, this.boardOnly);
     } else {
       this.originX += (w - prevW) * 0.5;
       this.originY += (h - prevH) * 0.5;
@@ -482,28 +561,33 @@ export class MathraCanvas3Layer {
     const el = this.activeCanvas;
 
     el.addEventListener("pointerdown", (e) => {
+      this.cancelCameraAnimation();
       el.setPointerCapture(e.pointerId);
       const pt = this.localPoint(e);
-      this.activePointers.set(e.pointerId, pt);
+      const isPenAction = this.boardOnly && this.drawMode !== "off" && e.button !== 1;
+      const isGraphTrace = !this.boardOnly && this.showCartesian && this.traceMode;
+      const hit =
+        !this.boardOnly && this.showCartesian && this.showPointsAB && !isGraphTrace
+          ? this.hitTestPoint(pt.x, pt.y)
+          : null;
+      const allowPan = !isPenAction && !isGraphTrace && !hit;
+      const mode = this.pointerTracker.pointerDown(e.pointerId, pt.x, pt.y, this.cam, allowPan);
 
-      if (this.activePointers.size === 2) {
+      if (mode === "pinch") {
         this.draggingPoint = null;
         this.isTracing = false;
-        this.isPanning = false;
         this.activeStroke = null;
         this.isErasing = false;
         this.clearLayer3Active();
-        this.lastPinchDist = this.pinchDistance();
+        this.callbacks.onPinchStart?.();
         return;
       }
 
       this.pointerMoved = false;
-      this.panStartX = pt.x;
-      this.panStartY = pt.y;
+      this.downStartX = pt.x;
+      this.downStartY = pt.y;
 
-      // Board freehand pen / highlighter / eraser mode (left mouse / 1-finger touch; middle click still pans).
-      if (this.boardOnly && this.drawMode !== "off" && e.button !== 1) {
-        this.isPanning = false;
+      if (isPenAction) {
         if (this.drawMode === "eraser") {
           this.isErasing = true;
           this.eraseStrokesNearScreen(pt.x, pt.y);
@@ -514,7 +598,7 @@ export class MathraCanvas3Layer {
         const basePx = this.drawMode === "highlighter" ? 16 : this.drawWidthPx;
         this.activeStroke = {
           id: `stk_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-          tool: this.drawMode,
+          tool: this.drawMode as "pen" | "highlighter",
           color: this.drawColor,
           width: basePx / Math.max(16, this.scale),
           points: [
@@ -528,49 +612,35 @@ export class MathraCanvas3Layer {
         return;
       }
 
-      // In Trace mode, single-finger drag smoothly traces curves & key points!
-      if (!this.boardOnly && this.showCartesian && this.traceMode) {
+      if (isGraphTrace) {
         this.draggingPoint = null;
-        this.isPanning = false;
         this.isTracing = true;
         this.updateTraceAtScreen(pt.x, pt.y, true);
         return;
       }
 
-      // Check 26px touch-friendly hit radius around draggable points A and B (only on Grafik tab).
-      const hit =
-        !this.boardOnly && this.showCartesian && this.showPointsAB
-          ? this.hitTestPoint(pt.x, pt.y)
-          : null;
       if (hit) {
         this.draggingPoint = hit;
         this.isTracing = false;
-        this.isPanning = false;
       } else {
         this.draggingPoint = null;
         this.isTracing = false;
-        this.isPanning = true;
-        this.panOriginX = this.originX;
-        this.panOriginY = this.originY;
       }
     });
 
     el.addEventListener("pointermove", (e) => {
-      if (!this.activePointers.has(e.pointerId)) return;
+      if (!this.pointerTracker.hasPointer(e.pointerId)) return;
       const pt = this.localPoint(e);
-      this.activePointers.set(e.pointerId, pt);
 
-      if (Math.hypot(pt.x - this.panStartX, pt.y - this.panStartY) > 5) {
+      if (Math.hypot(pt.x - this.downStartX, pt.y - this.downStartY) > 5) {
         this.pointerMoved = true;
       }
 
-      if (this.activePointers.size === 2) {
-        const dist = this.pinchDistance();
-        if (this.lastPinchDist > 10 && dist > 10) {
-          const mid = this.pinchMidpoint();
-          this.zoomBy(dist / this.lastPinchDist, mid.x, mid.y);
+      if (this.pointerTracker.pointerCount >= 2) {
+        const res = this.pointerTracker.pointerMove(e.pointerId, pt.x, pt.y, this.cam);
+        if (res.changed) {
+          this.applyCameraState(res.cam, true);
         }
-        this.lastPinchDist = dist;
         return;
       }
 
@@ -607,26 +677,15 @@ export class MathraCanvas3Layer {
         if (wx !== this.draggingPoint.x || wy !== this.draggingPoint.y) {
           this.draggingPoint.x = wx;
           this.draggingPoint.y = wy;
-          // ONLY Layer 3 redraws during point drag (Layers 1 & 2 stay untouched!).
           this.scheduleActiveRedraw();
           void this.refreshGeometryHud();
         }
-      } else if (this.isPanning) {
-        this.originX = this.panOriginX + (pt.x - this.panStartX);
-        this.originY = this.panOriginY + (pt.y - this.panStartY);
-        // Jaga posisi kartu dan grid tetap sinkron tanpa menggambar ulang Layer 2 dua kali.
-        this.layer2DrawnInFrame = false;
-        this.callbacks.onViewportTransform?.(true);
-        this.drawLayer1Grid();
-        if (this.boardOnly) {
-          if (!this.layer2DrawnInFrame) {
-            this.drawLayer2Strokes();
-          }
-        } else if (this.showCartesian) {
-          this.drawLayer2Curves(this.latestVisibleCurves);
-          this.drawLayer3Active();
-          this.scheduleViewportSync(true);
-        }
+        return;
+      }
+
+      const res = this.pointerTracker.pointerMove(e.pointerId, pt.x, pt.y, this.cam);
+      if (res.changed) {
+        this.applyCameraState(res.cam, true);
       }
     });
 
@@ -636,14 +695,13 @@ export class MathraCanvas3Layer {
         !this.pointerMoved &&
         !this.draggingPoint &&
         !this.isTracing &&
-        this.activePointers.size === 1;
-      const tapPt = this.activePointers.get(e.pointerId);
+        this.pointerTracker.pointerCount === 1;
+      const tapPt = this.pointerTracker.getPointer(e.pointerId);
 
-      this.activePointers.delete(e.pointerId);
-      if (this.activePointers.size < 2) {
-        this.lastPinchDist = 0;
-      }
-      if (this.activePointers.size === 0) {
+      const allowRemainingPan = !(this.boardOnly && this.drawMode !== "off");
+      this.pointerTracker.pointerUp(e.pointerId, this.cam, allowRemainingPan);
+
+      if (this.pointerTracker.pointerCount === 0) {
         if (this.boardOnly && this.activeStroke) {
           if (this.activeStroke.points.length >= 2) {
             this.strokes.push(this.activeStroke);
@@ -656,10 +714,8 @@ export class MathraCanvas3Layer {
         this.isErasing = false;
         this.draggingPoint = null;
         this.isTracing = false;
-        this.isPanning = false;
       }
 
-      // Quick tap on a curve or key point shows its coordinates even when Trace mode is off!
       if (wasTap && tapPt && !this.boardOnly && this.showCartesian) {
         this.updateTraceAtScreen(tapPt.x, tapPt.y, false);
       }
@@ -668,30 +724,20 @@ export class MathraCanvas3Layer {
     el.addEventListener("pointerup", endPointer);
     el.addEventListener("pointercancel", endPointer);
 
-    el.addEventListener(
-      "wheel",
-      (e) => {
-        e.preventDefault();
-        const pt = this.localPoint(e);
-        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-        this.pendingWheelFactor *= factor;
-        this.pendingWheelX = pt.x;
-        this.pendingWheelY = pt.y;
-        if (this.wheelRafId === null) {
-          this.wheelRafId = requestAnimationFrame(() => {
-            this.wheelRafId = null;
-            const f = this.pendingWheelFactor;
-            const cx = this.pendingWheelX;
-            const cy = this.pendingWheelY;
-            this.pendingWheelFactor = 1;
-            if (Math.abs(f - 1) > 1e-6) {
-              this.zoomBy(f, cx, cy, true);
-            }
-          });
-        }
+    bindBoardWheelAndPinchBridge({
+      container: this.container,
+      activeCanvas: this.activeCanvas,
+      boardOnly: this.boardOnly,
+      getCamera: () => this.cam,
+      setCamera: (next, interactive) => this.applyCameraState(next, interactive),
+      cancelAnimation: () => this.cancelCameraAnimation(),
+      onUserZoom: (factor, cx, cy, interactive) => this.zoomBy(factor, cx, cy, interactive),
+      onUserPan: (dx, dy, interactive) => this.panBy(dx, dy, interactive),
+      onPinchStart: () => {
+        this.pointerTracker.reset();
+        this.callbacks.onPinchStart?.();
       },
-      { passive: false },
-    );
+    });
   }
 
   private localPoint(e: MouseEvent | PointerEvent): { x: number; y: number } {
@@ -708,20 +754,6 @@ export class MathraCanvas3Layer {
       }
     }
     return null;
-  }
-
-  private pinchDistance(): number {
-    const pts = Array.from(this.activePointers.values());
-    if (pts.length < 2) return 0;
-    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-  }
-
-  private pinchMidpoint(): { x: number; y: number } {
-    const pts = Array.from(this.activePointers.values());
-    return {
-      x: 0.5 * (pts[0].x + pts[1].x),
-      y: 0.5 * (pts[0].y + pts[1].y),
-    };
   }
 
   /** Syncs Layer 1 (Grid) + Layer 2 (Binary + Implicit Curves) + Layer 3 (Active) after viewport/curve change. */
@@ -1315,109 +1347,7 @@ export class MathraCanvas3Layer {
     color: string,
     width: number,
   ): void {
-    const angle = Math.atan2(y1 - y0, x1 - x0);
-    const len = Math.hypot(x1 - x0, y1 - y0);
-    if (len < 3) return;
-    const head = Math.min(11, len * 0.35);
-
-    ctx.strokeStyle = color;
-    ctx.fillStyle = color;
-    ctx.lineWidth = width;
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x1 - head * 0.7 * Math.cos(angle), y1 - head * 0.7 * Math.sin(angle));
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x1 - head * Math.cos(angle - Math.PI / 6), y1 - head * Math.sin(angle - Math.PI / 6));
-    ctx.lineTo(x1 - head * Math.cos(angle + Math.PI / 6), y1 - head * Math.sin(angle + Math.PI / 6));
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  private drawStrokeOnCtx(ctx: CanvasRenderingContext2D, stroke: BoardStroke): void {
-    const pts = stroke.points;
-    if (pts.length < 2) return;
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.strokeStyle = stroke.color;
-    ctx.globalAlpha = stroke.tool === "highlighter" ? 0.28 : 0.94;
-    ctx.lineWidth = Math.max(1.5, Math.min(48, stroke.width * this.scale));
-    ctx.beginPath();
-    const x0 = this.worldToScreenX(pts[0][0]);
-    const y0 = this.worldToScreenY(pts[0][1]);
-    ctx.moveTo(x0, y0);
-    if (pts.length === 2) {
-      ctx.lineTo(this.worldToScreenX(pts[1][0]), this.worldToScreenY(pts[1][1]));
-    } else {
-      for (let i = 1; i < pts.length - 1; i++) {
-        const cx = this.worldToScreenX(pts[i][0]);
-        const cy = this.worldToScreenY(pts[i][1]);
-        const nx = this.worldToScreenX(pts[i + 1][0]);
-        const ny = this.worldToScreenY(pts[i + 1][1]);
-        ctx.quadraticCurveTo(cx, cy, (cx + nx) * 0.5, (cy + ny) * 0.5);
-      }
-      const last = pts[pts.length - 1];
-      ctx.lineTo(this.worldToScreenX(last[0]), this.worldToScreenY(last[1]));
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  private drawBranchLinkOnCtx(ctx: CanvasRenderingContext2D, link: BoardBranchLink): void {
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-
-    const traceBezier = () => {
-      ctx.beginPath();
-      ctx.moveTo(link.x1, link.y1);
-      ctx.bezierCurveTo(link.cx1, link.cy1, link.cx2, link.cy2, link.x2, link.y2);
-    };
-
-    // 1. Soft outer ambient aura
-    ctx.strokeStyle = link.glow;
-    ctx.lineWidth = 7.5;
-    ctx.globalAlpha = 0.65;
-    traceBezier();
-    ctx.stroke();
-
-    // 2. Mid-halo sheen
-    ctx.strokeStyle = link.color;
-    ctx.lineWidth = 3.2;
-    ctx.globalAlpha = 0.34;
-    traceBezier();
-    ctx.stroke();
-
-    // 3. Crisp luminous filament core
-    ctx.strokeStyle = link.color;
-    ctx.lineWidth = 1.65;
-    ctx.globalAlpha = 0.92;
-    traceBezier();
-    ctx.stroke();
-
-    // 4. Subtle anchor nodes at source and destination card ports
-    const endpoints: [number, number][] = [
-      [link.x1, link.y1],
-      [link.x2, link.y2],
-    ];
-    for (const [px, py] of endpoints) {
-      ctx.fillStyle = link.glow;
-      ctx.globalAlpha = 0.85;
-      ctx.beginPath();
-      ctx.arc(px, py, 5.2, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = link.color;
-      ctx.globalAlpha = 0.96;
-      ctx.beginPath();
-      ctx.arc(px, py, 2.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.restore();
+    drawCartesianVectorArrow(ctx, x0, y0, x1, y1, color, width);
   }
 
   private drawLayer2Strokes(): void {
@@ -1426,10 +1356,10 @@ export class MathraCanvas3Layer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
     for (const link of this.branchLinks) {
-      this.drawBranchLinkOnCtx(ctx, link);
+      drawBoardBranchLinkOnCtx(ctx, link);
     }
     for (const s of this.strokes) {
-      this.drawStrokeOnCtx(ctx, s);
+      drawBoardStrokeOnCtx(ctx, s, this.cam);
     }
   }
 
@@ -1439,7 +1369,7 @@ export class MathraCanvas3Layer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
     if (this.activeStroke) {
-      this.drawStrokeOnCtx(ctx, this.activeStroke);
+      drawBoardStrokeOnCtx(ctx, this.activeStroke, this.cam);
     }
   }
 
@@ -1451,28 +1381,8 @@ export class MathraCanvas3Layer {
   }
 
   private eraseStrokesNearScreen(sx: number, sy: number): void {
-    const tol = 16;
-    const distToSeg = (px: number, py: number, x1: number, y1: number, x2: number, y2: number) => {
-      const dx = x2 - x1;
-      const dy = y2 - y1;
-      const l2 = dx * dx + dy * dy;
-      if (l2 < 1e-6) return Math.hypot(px - x1, py - y1);
-      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2));
-      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
-    };
     const before = this.strokes.length;
-    this.strokes = this.strokes.filter((stroke) => {
-      for (let i = 0; i < stroke.points.length - 1; i++) {
-        const x1 = this.worldToScreenX(stroke.points[i][0]);
-        const y1 = this.worldToScreenY(stroke.points[i][1]);
-        const x2 = this.worldToScreenX(stroke.points[i + 1][0]);
-        const y2 = this.worldToScreenY(stroke.points[i + 1][1]);
-        if (distToSeg(sx, sy, x1, y1, x2, y2) <= tol) {
-          return false;
-        }
-      }
-      return true;
-    });
+    this.strokes = filterStrokesNotNearScreen(this.strokes, sx, sy, this.cam, 16);
     if (this.strokes.length !== before) {
       this.drawLayer2Strokes();
       this.callbacks.onStrokesChange?.();

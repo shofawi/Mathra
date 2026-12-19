@@ -8,6 +8,7 @@ import {
   inspectBlockActions,
   listBlockMethods,
   loadStarterExamples,
+  moveBoardBlock,
   removeBoardBlock,
   splitBoardBlock,
   upsertBoardBlock,
@@ -298,14 +299,20 @@ export function mountCardContextMenuController(ctx: AppContext): void {
       });
       addAction("Duplikat catatan", async () => {
         try {
+          const dupId = `note_${Date.now()}`;
+          const slot = ctx.actions.findFreeWorldPos(
+            { x: block.x + 1.0, y: block.y - 0.8, wPx: 250, hPx: 120 },
+            { parentId: block.id, mode: "child_right", gapPx: 28 },
+          );
           const next = await upsertBoardBlock({
             ...block,
-            id: `note_${Date.now()}`,
-            x: block.x + 1.0,
-            y: block.y - 0.8,
+            id: dupId,
+            x: slot.x,
+            y: slot.y,
           });
           ctx.actions.renderBoard(next);
           ctx.state.canvas.scheduleViewportSync();
+          ctx.actions.markLatestBoardCard("block", dupId);
           showToast("Catatan diduplikat");
         } catch (err) {
           boardErrEl.textContent = String(err);
@@ -367,10 +374,15 @@ export function mountCardContextMenuController(ctx: AppContext): void {
 
     addAction("Duplikat kartu", async () => {
       try {
+        const dupId = `dup_${Date.now()}`;
+        const slot = ctx.actions.findFreeWorldPos(
+          { x: block.x + 4.4, y: block.y, wPx: 250, hPx: 120 },
+          { parentId: block.id, mode: "child_right", gapPx: 28 },
+        );
         const next = await upsertBoardBlock({
-          id: `dup_${Date.now()}`,
-          x: block.x + 1.1,
-          y: block.y - 0.9,
+          id: dupId,
+          x: slot.x,
+          y: slot.y,
           label: null,
           title: block.title ?? null,
           color_tag: block.color_tag ?? null,
@@ -381,6 +393,7 @@ export function mountCardContextMenuController(ctx: AppContext): void {
         });
         ctx.actions.renderBoard(next);
         ctx.state.canvas.scheduleViewportSync();
+        ctx.actions.markLatestBoardCard("block", dupId);
         showToast("Kartu diduplikat");
       } catch (err) {
         boardErrEl.textContent = String(err);
@@ -405,9 +418,21 @@ export function mountCardContextMenuController(ctx: AppContext): void {
     if (!block.is_answer && ev?.ok && ev.status !== "multi_var" && ev.status !== "function_x") {
       addAction("Tampilkan jawaban", async () => {
         try {
-          const next = await generateAnswerBlock(block.id, `ans_${Date.now()}`);
+          const ansId = `ans_${Date.now()}`;
+          let next = await generateAnswerBlock(block.id, ansId);
+          const created = next.blocks.find((b) => b.id === ansId);
+          if (created) {
+            const slot = ctx.actions.findFreeWorldPos(
+              { x: created.x, y: created.y, wPx: 230, hPx: 108 },
+              { excludeId: ansId, parentId: block.id, mode: "child_right", gapPx: 28 },
+            );
+            if (Math.abs(slot.x - created.x) > 0.02 || Math.abs(slot.y - created.y) > 0.02) {
+              next = await moveBoardBlock(ansId, slot.x, slot.y, true);
+            }
+          }
           ctx.actions.renderBoard(next);
           ctx.state.canvas.scheduleViewportSync();
+          ctx.actions.markLatestBoardCard("block", ansId);
         } catch (err) {
           boardErrEl.textContent = String(err);
         }
@@ -937,19 +962,30 @@ export function mountCardContextMenuController(ctx: AppContext): void {
             }
 
             const narrowMobile = window.innerWidth <= 720;
-            const stepX = narrowMobile
-              ? ctx.state.canvas.screenToWorldX(10)
-              : block.x + 4.4 + sameSourceCount * 0.6;
-            const stepY = narrowMobile
-              ? ctx.state.canvas.screenToWorldY(56 + sameSourceCount * 24)
-              : block.y - sameSourceCount * 1.1;
+            const estW = narrowMobile ? Math.min(340, Math.max(280, window.innerWidth - 28)) : 450;
+            const estH = 360;
+            const prefX = narrowMobile
+              ? block.x
+              : block.x + 5.2 + sameSourceCount * 0.4;
+            const prefY = narrowMobile
+              ? block.y - 2.6 - sameSourceCount * 0.5
+              : block.y - sameSourceCount * 0.8;
+            const freeSlot = ctx.actions.findFreeWorldPos(
+              { x: prefX, y: prefY, wPx: estW, hPx: estH },
+              {
+                mode: "child_right",
+                parentId: block.id,
+                gapPx: 28,
+              },
+            );
+            const newStepId = `step_${Date.now()}`;
 
             floatingSteps.push({
-              id: `step_${Date.now()}`,
+              id: newStepId,
               sourceBlockId: block.id,
               title,
-              x: stepX,
-              y: stepY,
+              x: freeSlot.x,
+              y: freeSlot.y,
               bodyHtml,
               summaryText,
               fullStepsText,
@@ -957,6 +993,8 @@ export function mountCardContextMenuController(ctx: AppContext): void {
               playerCaptions,
             });
             ctx.actions.renderFloatingSteps();
+            ctx.actions.markLatestBoardCard("step", newStepId);
+            requestAnimationFrame(() => ctx.actions.nudgeStepCardPostLayout(newStepId));
           } catch (err) {
             boardErrEl.textContent = String(err);
           }
@@ -1004,9 +1042,21 @@ export function mountCardContextMenuController(ctx: AppContext): void {
     if (actions.can_split) {
       addActionTo(copySub, "Pecah kartu", async () => {
         try {
-          const next = await splitBoardBlock(block.id, `spl_${Date.now()}`);
+          const splId = `spl_${Date.now()}`;
+          let next = await splitBoardBlock(block.id, splId);
+          const created = next.blocks.find((b) => b.id === splId);
+          if (created) {
+            const slot = ctx.actions.findFreeWorldPos(
+              { x: created.x, y: created.y, wPx: 230, hPx: 108 },
+              { excludeId: splId, parentId: block.id, mode: "child_right", gapPx: 28 },
+            );
+            if (Math.abs(slot.x - created.x) > 0.02 || Math.abs(slot.y - created.y) > 0.02) {
+              next = await moveBoardBlock(splId, slot.x, slot.y, true);
+            }
+          }
           ctx.actions.renderBoard(next);
           ctx.state.canvas.scheduleViewportSync();
+          ctx.actions.markLatestBoardCard("block", splId);
         } catch (err) {
           boardErrEl.textContent = String(err);
         }
@@ -1122,10 +1172,15 @@ export function mountCardContextMenuController(ctx: AppContext): void {
         const expr = (qmf.value ?? "").trim();
         ctx.actions.closeOverlay();
         if (!expr) return;
+        const newId = `blk_${Date.now()}`;
+        const slot = ctx.actions.findFreeWorldPos(
+          { x: dropWorldX, y: dropWorldY, wPx: 240, hPx: 115 },
+          { gapPx: 28 },
+        );
         const next = await upsertBoardBlock({
-          id: `blk_${Date.now()}`,
-          x: dropWorldX,
-          y: dropWorldY,
+          id: newId,
+          x: slot.x,
+          y: slot.y,
           label: null,
           expression: expr,
           history_trail: [],
@@ -1133,6 +1188,7 @@ export function mountCardContextMenuController(ctx: AppContext): void {
           is_answer: false,
         });
         ctx.actions.renderBoard(next);
+        ctx.actions.markLatestBoardCard("block", newId);
       };
 
       pop.querySelector("[data-qkbd]")!.addEventListener("click", () => {
@@ -1167,10 +1223,15 @@ export function mountCardContextMenuController(ctx: AppContext): void {
           return;
         }
         if (decision.kind === "note") {
+          const newNoteId = `note_${Date.now()}`;
+          const slot = ctx.actions.findFreeWorldPos(
+            { x: dropWorldX, y: dropWorldY, wPx: 250, hPx: 120 },
+            { gapPx: 28 },
+          );
           const next = await upsertBoardBlock({
-            id: `note_${Date.now()}`,
-            x: dropWorldX,
-            y: dropWorldY,
+            id: newNoteId,
+            x: slot.x,
+            y: slot.y,
             label: null,
             expression: decision.text,
             history_trail: [],
@@ -1181,6 +1242,7 @@ export function mountCardContextMenuController(ctx: AppContext): void {
           });
           ctx.actions.renderBoard(next);
           ctx.state.canvas.scheduleViewportSync();
+          ctx.actions.markLatestBoardCard("block", newNoteId);
           showToast("Ditempel sebagai kartu catatan");
           return;
         }
@@ -1189,10 +1251,15 @@ export function mountCardContextMenuController(ctx: AppContext): void {
           showToast("Teks terlalu panjang untuk satu kartu");
           return;
         }
+        const newPstId = `pst_${Date.now()}`;
+        const slot = ctx.actions.findFreeWorldPos(
+          { x: dropWorldX, y: dropWorldY, wPx: 245, hPx: 118 },
+          { gapPx: 28 },
+        );
         const next = await upsertBoardBlock({
-          id: `pst_${Date.now()}`,
-          x: dropWorldX,
-          y: dropWorldY,
+          id: newPstId,
+          x: slot.x,
+          y: slot.y,
           label: null,
           expression: text,
           history_trail: [],
@@ -1201,6 +1268,7 @@ export function mountCardContextMenuController(ctx: AppContext): void {
         });
         ctx.actions.renderBoard(next);
         ctx.state.canvas.scheduleViewportSync();
+        ctx.actions.markLatestBoardCard("block", newPstId);
         showToast("Ditempel di papan");
       })();
     });

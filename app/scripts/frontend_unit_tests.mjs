@@ -53,6 +53,7 @@ const appTplMod = await bundleModule("src/ui/appTemplate.ts", "appTemplate.mjs")
 const implicitPlotMod = await bundleModule("src/graph/implicitPlot.ts", "implicitPlot.mjs");
 const bridgeMod = await bundleModule("src/bridge.ts", "bridge.mjs");
 const composerModelMod = await bundleModule("src/ui/composerModel.ts", "composerModel.mjs");
+const boardCameraMod = await bundleModule("src/ui/boardCamera.ts", "boardCamera.mjs");
 
 function assertCleanSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.includes("<svg") && svg.includes("</svg>"), `${label}: missing <svg>...</svg>`);
@@ -4055,6 +4056,188 @@ test("v0.3.1 tahap2a: Jika/Cari card parser, ellipsis normalization, and conditi
     "tpl_shortcut_pct_tiu",
   ]) {
     assert.ok(tplIds.has(id), `Expected new v0.3.1 template: ${id}`);
+  }
+});
+
+test("boardCamera: anchored zoom 1:1 invariant, 35%-220% clamp, extreme deltaY cap, pinch anti-teleport, and scroll-lock cooldown", () => {
+  const {
+    BOARD_MIN_ZOOM,
+    BOARD_MAX_ZOOM,
+    createBoardCamera,
+    getCameraZoomFactor,
+    worldToScreen,
+    screenToWorld,
+    zoomCameraAnchored,
+    computeNormalizedWheelZoomFactor,
+    classifyBoardWheelAction,
+    PinchPanTracker,
+    computeAutoFocusCamera,
+  } = boardCameraMod;
+
+  // 1. Cursor-anchor invariant across arbitrary screen anchors & zoom factors
+  let cam = createBoardCamera(1280, 800, true);
+  const anchors = [
+    [240, 180],
+    [640, 400],
+    [980, 520],
+    [120, 650],
+  ];
+  for (const [ax, ay] of anchors) {
+    for (const factor of [1.18, 0.85, 1.09, 0.91]) {
+      const worldBefore = screenToWorld(cam, ax, ay);
+      const next = zoomCameraAnchored(cam, factor, ax, ay);
+      const screenAfter = worldToScreen(next, worldBefore.x, worldBefore.y);
+      assert.ok(
+        Math.abs(screenAfter.x - ax) < 1e-8 && Math.abs(screenAfter.y - ay) < 1e-8,
+        `Anchored zoom drifted at (${ax},${ay}) factor=${factor}: got (${screenAfter.x},${screenAfter.y})`,
+      );
+      cam = next;
+    }
+  }
+
+  // 2. Strict clamping to 35% - 220%
+  let zoomedIn = createBoardCamera(1280, 800, true);
+  for (let i = 0; i < 40; i++) zoomedIn = zoomCameraAnchored(zoomedIn, 1.25, 640, 400);
+  assert.ok(Math.abs(getCameraZoomFactor(zoomedIn) - BOARD_MAX_ZOOM) < 1e-9);
+
+  let zoomedOut = createBoardCamera(1280, 800, true);
+  for (let i = 0; i < 40; i++) zoomedOut = zoomCameraAnchored(zoomedOut, 0.75, 640, 400);
+  assert.ok(Math.abs(getCameraZoomFactor(zoomedOut) - BOARD_MIN_ZOOM) < 1e-9);
+
+  // 3. Extreme deltaY resistance (deltaY = ±2000 must never jump > 10% per tick)
+  const fExtremeOut = computeNormalizedWheelZoomFactor(2000, 0);
+  const fExtremeIn = computeNormalizedWheelZoomFactor(-2000, 0);
+  assert.ok(fExtremeOut >= 1 / 1.1001 && fExtremeOut < 1, `deltaY=2000 jumped too far: ${fExtremeOut}`);
+  assert.ok(fExtremeIn <= 1.1001 && fExtremeIn > 1, `deltaY=-2000 jumped too far: ${fExtremeIn}`);
+  const fLineMode = computeNormalizedWheelZoomFactor(-3, 1);
+  assert.ok(fLineMode > 1 && fLineMode <= 1.1001, `line-mode wheel factor out of bounds: ${fLineMode}`);
+
+  // 4. Figma wheel dispatch + 200ms scrollable-card cooldown
+  const lock = { lockedUntilMs: 0 };
+  const cardCtxScrolling = { isScrollableCard: true, canScrollInDir: true, atBoundary: false };
+  const cardCtxBoundary = { isScrollableCard: true, canScrollInDir: false, atBoundary: true };
+  const emptyCtx = { isScrollableCard: false, canScrollInDir: false, atBoundary: false };
+
+  assert.equal(
+    classifyBoardWheelAction({ deltaX: 0, deltaY: 40 }, cardCtxScrolling, lock, 1000).kind,
+    "card_scroll",
+  );
+  // Touchpad inertia hits card boundary 50ms later -> ignored, never throws the board
+  assert.equal(
+    classifyBoardWheelAction({ deltaX: 0, deltaY: 40 }, cardCtxBoundary, lock, 1050).kind,
+    "cooldown_ignore",
+  );
+  // Leaving card 100ms later during cooldown -> still locked
+  assert.equal(
+    classifyBoardWheelAction({ deltaX: 0, deltaY: 40 }, emptyCtx, lock, 1150).kind,
+    "cooldown_ignore",
+  );
+  // After 200ms cooldown expires -> plain scroll pans the board 2D
+  const panAct = classifyBoardWheelAction({ deltaX: 12, deltaY: 30 }, emptyCtx, lock, 1300);
+  assert.equal(panAct.kind, "pan");
+  assert.equal(panAct.dx, -12);
+  assert.equal(panAct.dy, -30);
+  // Shift + vertical scroll pans horizontally
+  const shiftPan = classifyBoardWheelAction({ deltaX: 0, deltaY: 40, shiftKey: true }, emptyCtx, lock, 1320);
+  assert.equal(shiftPan.kind, "pan");
+  assert.equal(shiftPan.dx, -40);
+  assert.equal(shiftPan.dy, 0);
+  // Ctrl + scroll zooms even inside cooldown
+  const zoomAct = classifyBoardWheelAction({ deltaX: 0, deltaY: -2000, ctrlKey: true }, cardCtxScrolling, lock, 1050);
+  assert.equal(zoomAct.kind, "zoom");
+  assert.ok(zoomAct.factor > 1 && zoomAct.factor <= 1.1001);
+
+  // 5. Android 2-finger pinch + pan AND 2 -> 1 finger anti-teleport (exact 0 px shift)
+  const tracker = new PinchPanTracker();
+  let pCam = createBoardCamera(360, 800, true);
+  tracker.pointerDown(1, 120, 400, pCam, true);
+  tracker.pointerDown(2, 240, 400, pCam, true);
+  const midBefore = { x: 180, y: 400 };
+  const worldAtMid = screenToWorld(pCam, midBefore.x, midBefore.y);
+  // Spread fingers symmetrically from dist=120 to dist=180 (ratio 1.5, capped to 1.15 per frame!)
+  const r1 = tracker.pointerMove(1, 90, 400, pCam);
+  pCam = r1.cam;
+  const r2 = tracker.pointerMove(2, 270, 400, pCam);
+  pCam = r2.cam;
+  const zAfterPinch = getCameraZoomFactor(pCam);
+  assert.ok(zAfterPinch > 1 && zAfterPinch <= 1.15 * 1.15 + 0.01, `Pinch zoom should scale smoothly: ${zAfterPinch}`);
+  const screenMidAfter = worldToScreen(pCam, worldAtMid.x, worldAtMid.y);
+  assert.ok(Math.hypot(screenMidAfter.x - 180, screenMidAfter.y - 400) < 12, "Pinch midpoint stayed anchored");
+
+  // Lift finger #2 -> 1 finger remains: camera MUST shift by exact 0 px (anti-teleport)
+  const originBeforeLift = { x: pCam.originX, y: pCam.originY, s: pCam.scale };
+  const upRes = tracker.pointerUp(2, pCam, true);
+  pCam = upRes.cam;
+  assert.equal(pCam.originX, originBeforeLift.x);
+  assert.equal(pCam.originY, originBeforeLift.y);
+  assert.equal(pCam.scale, originBeforeLift.s);
+  // Moving remaining finger #1 by (+10, -5) pans cleanly by exact (+10, -5)
+  const moveAfterLift = tracker.pointerMove(1, 100, 395, pCam);
+  assert.equal(moveAfterLift.cam.originX, originBeforeLift.x + 10);
+  assert.equal(moveAfterLift.cam.originY, originBeforeLift.y - 5);
+
+  // 6. Auto-focus normalizes extreme zoom (< 65% or > 160%) back to 100%
+  const extremeCam = zoomCameraAnchored(createBoardCamera(1280, 800, true), 2.1, 640, 400);
+  const autoRes = computeAutoFocusCamera(
+    extremeCam,
+    { x: 10, y: 2, w: 6, h: 4 },
+    1280,
+    800,
+    { top: 64, right: 24, bottom: 72, left: 24 },
+  );
+  assert.equal(autoRes.needsMove, true);
+  assert.ok(Math.abs(getCameraZoomFactor(autoRes.target) - 1.0) < 1e-6, "Extreme zoom should normalize to 100%");
+});
+
+test("boardLayout: findFreeBoardSlot guarantees 0 overlap on crowded 24-card board, multi-target batch, and child Cara hitung card", () => {
+  const { findFreeBoardSlot, computeRectOverlapArea, rectsOverlapWithGap } = boardLayout;
+  const gap = 28;
+
+  // Build a crowded 6x4 = 24-card board
+  const crowded = [];
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 6; col++) {
+      crowded.push({
+        x: col * 260,
+        y: row * 150,
+        w: 220,
+        h: 110,
+      });
+    }
+  }
+
+  // 1. New single card targeting an occupied cell -> 0 overlap & >= 28px clearance
+  const singleSlot = findFreeBoardSlot({ x: 260, y: 150, w: 240, h: 120 }, crowded, { gap });
+  for (const r of crowded) {
+    assert.equal(computeRectOverlapArea(singleSlot, r), 0, "Single new card must have 0 overlap");
+    assert.equal(rectsOverlapWithGap(singleSlot, r, gap), false, "Single new card must respect 28px gap");
+  }
+
+  // 2. Multi-target batch of 4 cards on the crowded board -> 0 overlap with all 24 existing + each other
+  const batchExisting = [...crowded];
+  const batchPlaced = [];
+  for (let i = 0; i < 4; i++) {
+    const slot = findFreeBoardSlot({ x: 0, y: 0, w: 260, h: 136 }, batchExisting, { gap });
+    for (const r of batchExisting) {
+      assert.equal(computeRectOverlapArea(slot, r), 0, `Multi-target card ${i} overlapped existing`);
+      assert.equal(rectsOverlapWithGap(slot, r, gap), false, `Multi-target card ${i} violated 28px gap`);
+    }
+    batchExisting.push(slot);
+    batchPlaced.push(slot);
+  }
+  assert.equal(batchPlaced.length, 4);
+
+  // 3. Child `Cara hitung` card when parent's right slot is ALREADY occupied by a neighbor
+  const parentRect = { x: 0, y: 0, w: 220, h: 110 };
+  const rightNeighbor = { x: 260, y: 0, w: 220, h: 110 };
+  const childSlot = findFreeBoardSlot(
+    { x: parentRect.x + parentRect.w + gap, y: parentRect.y, w: 450, h: 360 },
+    [parentRect, rightNeighbor, ...crowded.slice(2)],
+    { gap, mode: "child_right", parentRect },
+  );
+  for (const r of [parentRect, rightNeighbor, ...crowded.slice(2)]) {
+    assert.equal(computeRectOverlapArea(childSlot, r), 0, "Child Cara hitung card must not overlap any neighbor");
+    assert.equal(rectsOverlapWithGap(childSlot, r, gap), false, "Child Cara hitung card must preserve 28px gap");
   }
 });
 

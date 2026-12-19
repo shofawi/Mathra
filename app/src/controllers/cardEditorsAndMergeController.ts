@@ -301,10 +301,14 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
       ctx.actions.closeOverlay();
       if (!txt) return;
       try {
+        const noteId = existing?.id ?? `note_${Date.now()}`;
+        const pos = existing
+          ? { x: existing.x, y: existing.y }
+          : ctx.actions.findFreeWorldPos({ x: worldX, y: worldY, wPx: 250, hPx: 120 }, { gapPx: 28 });
         const next = await upsertBoardBlock({
-          id: existing?.id ?? `note_${Date.now()}`,
-          x: existing?.x ?? worldX,
-          y: existing?.y ?? worldY,
+          id: noteId,
+          x: pos.x,
+          y: pos.y,
           label: null,
           expression: txt,
           history_trail: [],
@@ -315,6 +319,9 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
         });
         ctx.actions.renderBoard(next);
         ctx.state.canvas.scheduleViewportSync();
+        if (!existing) {
+          ctx.actions.markLatestBoardCard("block", noteId);
+        }
       } catch (err) {
         boardErrEl.textContent = String(err);
       }
@@ -366,10 +373,12 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
       ctx.actions.closeOverlay();
       if (!rawExpr) return;
       const expr = normalizeBoardExpressionInput(rawExpr);
+      const newId = `blk_${Date.now()}`;
+      const slot = ctx.actions.findFreeWorldPos({ x: wx, y: wy, wPx: 245, hPx: 118 }, { gapPx: 28 });
       const next = await upsertBoardBlock({
-        id: `blk_${Date.now()}`,
-        x: wx,
-        y: wy,
+        id: newId,
+        x: slot.x,
+        y: slot.y,
         label: null,
         expression: expr,
         history_trail: [],
@@ -378,6 +387,7 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
       });
       ctx.actions.renderBoard(next);
       ctx.state.canvas.scheduleViewportSync();
+      ctx.actions.markLatestBoardCard("block", newId);
     };
     pop.querySelector("[data-qkbd]")!.addEventListener("click", (ke) => {
       ke.stopPropagation();
@@ -779,10 +789,12 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
         wx = Math.round(ctx.state.canvas.screenToWorldX(r.width * 0.5 - 110));
         wy = Math.round(ctx.state.canvas.screenToWorldY(r.height * 0.36));
       }
+      const noteId = `note_${Date.now()}`;
+      const slot = ctx.actions.findFreeWorldPos({ x: wx, y: wy, wPx: 250, hPx: 120 }, { gapPx: 28 });
       const next = await upsertBoardBlock({
-        id: `note_${Date.now()}`,
-        x: wx,
-        y: wy,
+        id: noteId,
+        x: slot.x,
+        y: slot.y,
         label: null,
         expression: noteText,
         history_trail: [],
@@ -793,6 +805,7 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
       });
       ctx.actions.renderBoard(next);
       ctx.state.canvas.scheduleViewportSync();
+      ctx.actions.markLatestBoardCard("block", noteId);
     };
 
     const commitToBoard = async () => {
@@ -806,10 +819,15 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
       }
       const cleaned = decision.text;
       if (dropWorldX !== undefined && dropWorldY !== undefined) {
+        const pstId = `pst_${Date.now()}`;
+        const slot = ctx.actions.findFreeWorldPos(
+          { x: dropWorldX, y: dropWorldY, wPx: 245, hPx: 118 },
+          { gapPx: 28 },
+        );
         const next = await upsertBoardBlock({
-          id: `pst_${Date.now()}`,
-          x: dropWorldX,
-          y: dropWorldY,
+          id: pstId,
+          x: slot.x,
+          y: slot.y,
           label: null,
           expression: cleaned,
           history_trail: [],
@@ -818,6 +836,7 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
         });
         ctx.actions.renderBoard(next);
         ctx.state.canvas.scheduleViewportSync();
+        ctx.actions.markLatestBoardCard("block", pstId);
         showToast("Ditempel di papan");
       } else {
         await ctx.actions.placeFormulaOnBoard(cleaned);
@@ -848,10 +867,12 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
     const r = stageEl ? stageEl.getBoundingClientRect() : { width: 960, height: 640 };
     const wx = Math.round(ctx.state.canvas.screenToWorldX(r.width * 0.5 - 110));
     const wy = Math.round(ctx.state.canvas.screenToWorldY(r.height * 0.36));
+    const noteId = `note_${Date.now()}`;
+    const slot = ctx.actions.findFreeWorldPos({ x: wx, y: wy, wPx: 250, hPx: 120 }, { gapPx: 28 });
     const next = await upsertBoardBlock({
-      id: `note_${Date.now()}`,
-      x: wx,
-      y: wy,
+      id: noteId,
+      x: slot.x,
+      y: slot.y,
       label: null,
       expression: noteText,
       history_trail: [],
@@ -862,6 +883,7 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
     });
     ctx.actions.renderBoard(next);
     ctx.state.canvas.scheduleViewportSync();
+    ctx.actions.markLatestBoardCard("block", noteId);
   };
 
   document.getElementById("btn-paste-quick")?.addEventListener("click", () => {

@@ -1045,6 +1045,53 @@ const lpCurveRows = doc.querySelectorAll("#curve-list .curve-row");
 assert.equal(lpCurveRows.length, 4, `Journey 7: all 4 Proglin constraints must load into Grafik curve list, got ${lpCurveRows.length}`);
 assertZeroKatexErrors("Journey 7: Proglin Composer -> Board Card -> 2D Graph bridge");
 
+// ---------------------------------------------------------------------------
+// GOLDEN JOURNEY 8: Kamera Presisi (Wheel Pan + Ctrl+Wheel Cap), Anti-Overlap Cara Hitung, & Lencana Baru/Terbaru
+// ---------------------------------------------------------------------------
+doc.querySelector('.mode-tab[data-tab="board"]')?.click();
+await new Promise((r) => setTimeout(r, 20));
+const boardStageEl = doc.getElementById("canvas-stage");
+const btnZoomOutJ8 = doc.getElementById("btn-zoom-out");
+const btnZoomInJ8 = doc.getElementById("btn-zoom-in");
+const btnResetJ8 = doc.getElementById("btn-reset-view");
+const btnFitJ8 = doc.getElementById("btn-board-fit");
+const btnLatestJ8 = doc.getElementById("btn-board-latest");
+assert.ok(boardStageEl && btnZoomOutJ8 && btnZoomInJ8 && btnResetJ8 && btnFitJ8 && btnLatestJ8, "Journey 8: camera bar buttons must exist");
+assert.equal(btnFitJ8.textContent.trim(), "Fit", "Journey 8: Fit button label should be 'Fit'");
+assert.equal(btnLatestJ8.textContent.trim(), "Terbaru", "Journey 8: Latest button label should be 'Terbaru'");
+assert.equal(btnLatestJ8.disabled, false, "Journey 8: Terbaru button must be active after creating cards");
+
+// Reset zoom to 100%, then verify plain wheel pans without changing zoom
+btnResetJ8.click();
+assert.equal(btnResetJ8.textContent.trim(), "100%", "Journey 8: reset view must set 100%");
+boardStageEl.dispatchEvent(new MockEvent("wheel", { deltaX: 0, deltaY: 120, ctrlKey: false, clientX: 400, clientY: 300 }));
+await new Promise((r) => setTimeout(r, 30));
+assert.equal(btnResetJ8.textContent.trim(), "100%", "Journey 8: plain wheel must pan board, NOT zoom");
+
+// Extreme Ctrl + wheel deltaY=-2000 must zoom smoothly <= 112% (never jump to 220%+)
+boardStageEl.dispatchEvent(new MockEvent("wheel", { deltaX: 0, deltaY: -2000, ctrlKey: true, clientX: 400, clientY: 300 }));
+await new Promise((r) => setTimeout(r, 30));
+const pctAfterCtrlWheel = Number.parseInt(btnResetJ8.textContent.replace("%", ""), 10);
+assert.ok(
+  pctAfterCtrlWheel > 100 && pctAfterCtrlWheel <= 112,
+  `Journey 8: extreme Ctrl+wheel must cap zoom step <= 112%, got ${pctAfterCtrlWheel}%`,
+);
+
+// Camera bar step buttons -, +, 100%, Fit, Terbaru
+btnZoomInJ8.click();
+btnZoomOutJ8.click();
+btnResetJ8.click();
+assert.equal(btnResetJ8.textContent.trim(), "100%");
+btnFitJ8.click();
+btnLatestJ8.click();
+await new Promise((r) => setTimeout(r, 30));
+
+// Latest card created in Journey 7 must carry the "Baru" badge
+assert.ok(
+  doc.querySelector(".card-new-badge")?.textContent.trim() === "Baru",
+  "Journey 8: latest created card must show 'Baru' badge",
+);
+
 assert.equal(consoleErrors.length, 0, `Console errors during Golden Journeys: ${consoleErrors.join(" | ")}`);
 
 // ---------------------------------------------------------------------------
@@ -1429,20 +1476,44 @@ async function runRealChromiumLayoutGuard(chromeBin) {
       window.__MATHRA_RUST_EXPORT__ = ${JSON.stringify({
         topics: rustExport.topics,
         sampleQ: rustExport.practice_questions[0],
-        limitOut: findSamplesForExpr("\\lim_{x \\to 2} \\frac{x^2 - 4}{x - 2}")[0]?.output || null,
+        limitOut:
+          findSamplesForExpr("\\lim_{x \\to 2} \\frac{x^2 - 4}{x - 2}")[0]?.output ||
+          rustExport.solver_samples[0]?.output ||
+          null,
       })};
+      window.__MATHRA_MOCK_BLOCKS__ = [
+        { id: "cr_left", x: -4.5, y: 2.0, label: null, expression: "2x + 5 = 11", history_trail: [], on_board: true, is_answer: false, is_note: false, color_tag: null, title: null, source_block_id: null },
+        { id: "cr_right", x: -0.2, y: 2.0, label: null, expression: "x + y = 7", history_trail: [], on_board: true, is_answer: false, is_note: false, color_tag: null, title: null, source_block_id: null },
+      ];
       window.__TAURI_INTERNALS__ = {
         invoke: async (cmd, args = {}) => {
           const ex = window.__MATHRA_RUST_EXPORT__;
+          const makeSnap = () => {
+            const evals = {};
+            for (const b of window.__MATHRA_MOCK_BLOCKS__) {
+              evals[b.id] = { ok: true, expr_latex: b.expression, interactive_latex: b.expression, display: b.expression, status: "ok", atoms: {}, subterms: [], is_matrix: false };
+            }
+            return { blocks: [...window.__MATHRA_MOCK_BLOCKS__], evaluations: evals, board_error: null, can_undo: false, can_redo: false, angle_unit: "rad" };
+          };
           if (cmd === "list_generator_topics") return ex.topics;
           if (cmd === "generate_question") return ex.sampleQ;
-          if (cmd === "list_block_methods") return [{ id: "calc_limit", title: "Limit & Aturan L'Hopital", subtitle: "" }];
+          if (cmd === "list_block_methods") return [{ id: "calc_limit", title: "Limit & Aturan L'Hopital", subtitle: "Langkah kalkulus" }];
+          if (cmd === "inspect_block_actions") return { can_split: false, is_equation: true, porogapit_pair: null, mul_pair: null, has_x_var: true };
           if (cmd === "generate_block_steps") return ex.limitOut;
-          if (cmd === "get_board_snapshot" || cmd === "upsert_board_block" || cmd === "import_mathra_json") {
-            return { blocks: [], evaluations: {}, board_error: null, can_undo: false, can_redo: false, angle_unit: "rad" };
+          if (cmd === "upsert_board_block") {
+            const blk = args.block || args;
+            if (blk && blk.id) {
+              const idx = window.__MATHRA_MOCK_BLOCKS__.findIndex((x) => x.id === blk.id);
+              if (idx >= 0) window.__MATHRA_MOCK_BLOCKS__[idx] = blk;
+              else window.__MATHRA_MOCK_BLOCKS__.push(blk);
+            }
+            return makeSnap();
+          }
+          if (cmd === "get_board_snapshot" || cmd === "import_mathra_json" || cmd === "load_starter_examples") {
+            return makeSnap();
           }
           if (cmd === "export_mathra_json") {
-            return JSON.stringify({ schema_version: 2, blocks: [] });
+            return JSON.stringify({ schema_version: 2, blocks: window.__MATHRA_MOCK_BLOCKS__ });
           }
           return {};
         }
@@ -1718,12 +1789,88 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         document.getElementById("btn-kbd")?.click();
         await nextFrame();
 
-        // Close peek keypad via real toggle before switching to Latihan
+        // Close peek keypad via real toggle before testing Board camera bar, wheel, and anti-overlap
         if (keypadSidebar && keypadSidebar.classList.contains("auto-hide") && keypadSidebar.classList.contains("peek-open")) {
           const waitClose = waitForTransformTransition(keypadSidebar, 360);
           document.getElementById("edge-reveal-tab")?.click();
           await waitClose;
         }
+
+        // Verify Board camera dock controls (-, 100%, +, Fit, Terbaru), wheel pan vs Ctrl+wheel zoom cap, & anti-overlap
+        const camDock = document.getElementById("board-camera-dock");
+        if (camDock && camDock.classList.contains("is-autohide") && !camDock.classList.contains("is-peek")) {
+          document.getElementById("btn-camera-reveal")?.click();
+          await nextFrame();
+        }
+        const btnZoomOutEl = document.getElementById("btn-zoom-out");
+        const btnResetEl = document.getElementById("btn-reset-view");
+        const btnZoomInEl = document.getElementById("btn-zoom-in");
+        const btnFitEl = document.getElementById("btn-board-fit");
+        const btnLatestEl = document.getElementById("btn-board-latest");
+        const canvasStage = document.getElementById("canvas-stage");
+
+        btnResetEl?.click();
+        await nextFrame();
+        const zoomBeforePlainWheel = btnResetEl?.textContent?.trim() || "";
+        canvasStage?.dispatchEvent(new WheelEvent("wheel", { deltaY: 160, deltaX: 0, ctrlKey: false, clientX: 200, clientY: 260, bubbles: true, cancelable: true }));
+        await nextFrame();
+        const zoomAfterPlainWheel = btnResetEl?.textContent?.trim() || "";
+
+        canvasStage?.dispatchEvent(new WheelEvent("wheel", { deltaY: -2000, deltaX: 0, ctrlKey: true, clientX: 200, clientY: 260, bubbles: true, cancelable: true }));
+        await nextFrame();
+        const zoomAfterExtremeCtrlWheel = Number.parseInt((btnResetEl?.textContent || "100").replace("%", ""), 10);
+
+        btnZoomOutEl?.click();
+        btnZoomInEl?.click();
+        btnResetEl?.click();
+        btnFitEl?.click();
+        await nextFrame();
+
+        // Check anti-overlap on 2 adjacent board cards when opening Cara hitung on the left card
+        const boardCardsLive = Array.from(document.querySelectorAll(".board-card"));
+        let stepOverlapArea = -1;
+        let stepHasNewBadge = false;
+        let stepCreated = false;
+        if (boardCardsLive.length >= 2) {
+          boardCardsLive[0].dispatchEvent(new MouseEvent("contextmenu", { clientX: 220, clientY: 200, bubbles: true, cancelable: true }));
+          await new Promise((r) => setTimeout(r, 90));
+          const firstMethodBtn = document.querySelector(".ctx-method");
+          if (firstMethodBtn) {
+            firstMethodBtn.click();
+            await new Promise((r) => setTimeout(r, 150));
+            await nextFrame();
+            await nextFrame();
+            const stepCard = document.querySelector(".step-float-card:not(.board-widget-card)");
+            if (stepCard) {
+              stepCreated = true;
+              stepOverlapArea = 0;
+              stepHasNewBadge = stepCard.querySelector(".card-new-badge")?.textContent?.trim() === "Baru";
+              const sr = stepCard.getBoundingClientRect();
+              for (const bc of document.querySelectorAll(".board-card")) {
+                const br = bc.getBoundingClientRect();
+                const ox = Math.max(0, Math.min(sr.right, br.right) - Math.max(sr.left, br.left));
+                const oy = Math.max(0, Math.min(sr.bottom, br.bottom) - Math.max(sr.top, br.top));
+                stepOverlapArea += ox * oy;
+              }
+            }
+          }
+        }
+        const latestEnabledAfterStep = Boolean(btnLatestEl && !btnLatestEl.disabled);
+        if (btnLatestEl && !btnLatestEl.disabled) {
+          btnLatestEl.click();
+          await nextFrame();
+        }
+        const cameraBarOverflow = document.documentElement.scrollWidth - window.innerWidth;
+        const cameraBarIssues = checkVisibleRects([
+          "#board-camera-dock",
+          ".camera-dock-controls",
+          "#btn-zoom-out",
+          "#btn-reset-view",
+          "#btn-zoom-in",
+          "#btn-board-fit",
+          "#btn-board-latest",
+        ]);
+
         // Switch to Latihan tab and check overflow & HUD rects
         document.querySelector('.mode-tab[data-tab="practice"]')?.click();
         await nextFrame();
@@ -1763,6 +1910,15 @@ async function runRealChromiumLayoutGuard(chromeBin) {
           graphIssues,
           hasImplicitBadge,
           hasIneqBadge,
+          zoomBeforePlainWheel,
+          zoomAfterPlainWheel,
+          zoomAfterExtremeCtrlWheel,
+          stepCreated,
+          stepOverlapArea,
+          stepHasNewBadge,
+          latestEnabledAfterStep,
+          cameraBarOverflow,
+          cameraBarIssues,
           katexErrs,
         };
       })()`);
@@ -1796,6 +1952,44 @@ async function runRealChromiumLayoutGuard(chromeBin) {
       assert.ok(metrics.hasIneqBadge, `[${vp.name}] Studio Grafik must show Arsir badge for x^2 + y^2 <= 9`);
       assert.ok(metrics.graphOverflow <= 1, `[${vp.name}] Studio Grafik horizontal overflow: +${metrics.graphOverflow}px`);
       assert.deepEqual(metrics.graphIssues, [], `[${vp.name}] Studio Grafik layout issues: ${metrics.graphIssues.join("; ")}`);
+      assert.equal(
+        metrics.zoomAfterPlainWheel,
+        metrics.zoomBeforePlainWheel,
+        `[${vp.name}] Plain wheel must pan board without changing zoom (${metrics.zoomBeforePlainWheel} -> ${metrics.zoomAfterPlainWheel})`,
+      );
+      assert.ok(
+        metrics.zoomAfterExtremeCtrlWheel > 100 && metrics.zoomAfterExtremeCtrlWheel <= 112,
+        `[${vp.name}] Extreme Ctrl+wheel deltaY=-2000 must zoom smoothly <= 112%, got ${metrics.zoomAfterExtremeCtrlWheel}%`,
+      );
+      assert.equal(
+        metrics.stepCreated,
+        true,
+        `[${vp.name}] Cara hitung card must be created in Chromium test`,
+      );
+      assert.equal(
+        Math.round(metrics.stepOverlapArea),
+        0,
+        `[${vp.name}] Cara hitung card must not overlap adjacent board cards (overlapArea=${metrics.stepOverlapArea})`,
+      );
+      assert.equal(
+        metrics.stepHasNewBadge,
+        true,
+        `[${vp.name}] Newly opened Cara hitung card must carry 'Baru' badge`,
+      );
+      assert.equal(
+        metrics.latestEnabledAfterStep,
+        true,
+        `[${vp.name}] Terbaru button must become enabled after opening Cara hitung card`,
+      );
+      assert.ok(
+        metrics.cameraBarOverflow <= 1,
+        `[${vp.name}] Camera control bar horizontal overflow: +${metrics.cameraBarOverflow}px`,
+      );
+      assert.deepEqual(
+        metrics.cameraBarIssues,
+        [],
+        `[${vp.name}] Camera control bar layout issues: ${metrics.cameraBarIssues.join("; ")}`,
+      );
       assert.equal(metrics.katexErrs, 0, `[${vp.name}] Found ${metrics.katexErrs} .katex-error elements`);
     }
     assert.equal(pageErrors.length, 0, `Browser page/console errors: ${pageErrors.join(" | ")}`);
@@ -1823,5 +2017,5 @@ if (chromeBin) {
 console.error = origErr;
 const elapsedMs = (performance.now() - tStart).toFixed(0);
 console.log(
-  `[Layer 3] Golden User Journeys (7/7) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
+  `[Layer 3] Golden User Journeys (8/8) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
 );

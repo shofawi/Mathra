@@ -792,11 +792,23 @@ html[data-theme="dark"] .save-status.is-ok {
   overflow: visible !important;
 }
 
+#canvas-stage,
+.canvas-stage,
+.canvas-layer {
+  touch-action: none;
+}
+
 .step-float-card:not(.is-fullscreen) > .step-scroll-body {
   max-height: 62vh;
   overflow-y: auto;
   overflow-x: auto;
   padding-right: 2px;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
+.step-float-card:not(.is-fullscreen) > .step-scroll-body * {
+  touch-action: pan-y;
 }
 
 .step-float-card.is-fullscreen > .step-scroll-body {

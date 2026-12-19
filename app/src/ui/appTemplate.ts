@@ -535,18 +535,19 @@ export function appTemplate(): string {
           </div>
 
           <div id="board-camera-dock" class="board-camera-dock">
-            <button id="btn-camera-reveal" class="camera-reveal-pill" type="button" data-tip="Tampilkan kontrol kanvas" data-tip-align="right" aria-label="Tampilkan kontrol kanvas" aria-expanded="false"><span id="camera-reveal-pct">100%</span> ▴</button>
+            <button id="btn-camera-reveal" class="camera-reveal-pill" type="button" data-tip="Tampilkan kontrol kamera" data-tip-align="right" aria-label="Tampilkan kontrol kamera" aria-expanded="false"><span id="camera-reveal-pct">100%</span> ▴</button>
             <div class="camera-dock-controls">
-              <button id="btn-pen-toggle" class="btn-subtle" type="button" data-tip="Coret bebas / stabilo di papan">Pena</button>
-              <button id="btn-board-bg" class="btn-subtle is-on" type="button" data-tip="Ganti latar: Orbital, Blueprint, Sektor, Grid, Polos">Orbital</button>
+              <button id="btn-pen-toggle" class="btn-subtle" type="button" data-tip="Coret bebas atau stabilo di papan">Pena</button>
+              <button id="btn-board-bg" class="btn-subtle is-on" type="button" data-tip="Ganti latar papan">Orbital</button>
               <button id="btn-board-tidy" class="btn-subtle" type="button" data-tip="Rapikan susunan kartu (Shift+R)">Rapikan</button>
-              <button id="btn-board-fit" class="btn-subtle" type="button" data-tip="Pas-kan semua kartu ke layar (Shift+1)">Pas-kan</button>
-              <div class="zoom-stepper" role="group" aria-label="Kontrol zoom">
-                <button id="btn-zoom-out" class="btn-subtle zoom-step-btn" type="button" data-tip="Perkecil">−</button>
-                <button id="btn-reset-view" class="btn-subtle zoom-pct-btn" type="button" data-tip="Klik untuk 100% / tengah (Shift+0)">100%</button>
-                <button id="btn-zoom-in" class="btn-subtle zoom-step-btn" type="button" data-tip="Perbesar">+</button>
+              <div class="zoom-stepper" role="group" aria-label="Kontrol zoom papan">
+                <button id="btn-zoom-out" class="btn-subtle zoom-step-btn" type="button" data-tip="Perkecil tampilan" aria-label="Perkecil zoom">−</button>
+                <button id="btn-reset-view" class="btn-subtle zoom-pct-btn" type="button" data-tip="Reset ke 100% (Shift+0)" aria-label="Reset zoom ke 100%">100%</button>
+                <button id="btn-zoom-in" class="btn-subtle zoom-step-btn" type="button" data-tip="Perbesar tampilan" aria-label="Perbesar zoom">+</button>
               </div>
-              <button id="btn-camera-fold" class="btn-subtle camera-fold-btn" type="button" data-tip="Lipat kontrol kanvas" data-tip-align="right" aria-label="Lipat kontrol kanvas">›</button>
+              <button id="btn-board-fit" class="btn-subtle" type="button" data-tip="Tampilkan semua kartu di layar (Shift+1)">Fit</button>
+              <button id="btn-board-latest" class="btn-subtle camera-latest-btn" type="button" data-tip="Lompat ke kartu terbaru" disabled>Terbaru</button>
+              <button id="btn-camera-fold" class="btn-subtle camera-fold-btn" type="button" data-tip="Lipat kontrol kamera" data-tip-align="right" aria-label="Lipat kontrol kamera">›</button>
             </div>
           </div>
 

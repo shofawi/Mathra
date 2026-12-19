@@ -262,3 +262,150 @@ export function computeBranchCurve(src: ScreenRect, dst: ScreenRect): BranchCurv
     orientation: useVertical ? "vertical" : "horizontal",
   };
 }
+
+export interface FindFreeBoardSlotOptions {
+  /** Minimum clearance gap in pixels around every existing card (default `28`). */
+  gap?: number;
+  /** Placement strategy: `"child_right"` prioritizes right -> bottom-right -> below -> past blockers. */
+  mode?: "default" | "child_right";
+  /** Parent card rect (in the same coordinate space) when `mode === "child_right"`. */
+  parentRect?: ScreenRect | null;
+  /** Maximum spiral expansion rings before guaranteed rightmost fallback (default `22`). */
+  maxRings?: number;
+}
+
+const RECT_EPS = 1e-4;
+
+/** Returns exact intersection area of two rectangles (0 when disjoint or touching). */
+export function computeRectOverlapArea(a: ScreenRect, b: ScreenRect): number {
+  const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  if (ox <= RECT_EPS) return 0;
+  const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  if (oy <= RECT_EPS) return 0;
+  return ox * oy;
+}
+
+/** True when rectangle `a` intrudes within `gap` pixels of rectangle `b`. */
+export function rectsOverlapWithGap(a: ScreenRect, b: ScreenRect, gap = 28): boolean {
+  const g = Math.max(0, gap);
+  return (
+    a.x < b.x + b.w + g - RECT_EPS &&
+    a.x + a.w + g - RECT_EPS > b.x &&
+    a.y < b.y + b.h + g - RECT_EPS &&
+    a.y + a.h + g - RECT_EPS > b.y
+  );
+}
+
+/**
+ * Deterministic collision-free slot finder in top-down board-pixel space (`x` right, `y` down).
+ * Always returns a rectangle of size `(preferredRect.w, preferredRect.h)` with 0 overlap against
+ * every rectangle in `existingRects` respecting the requested clearance `gap` (default 28 px).
+ */
+export function findFreeBoardSlot(
+  preferredRect: ScreenRect,
+  existingRects: readonly ScreenRect[],
+  opts: FindFreeBoardSlotOptions = {},
+): ScreenRect {
+  const gap = opts.gap ?? 28;
+  const w = Math.max(40, preferredRect.w);
+  const h = Math.max(32, preferredRect.h);
+  const pref: ScreenRect = { x: preferredRect.x, y: preferredRect.y, w, h };
+
+  const validExisting = existingRects.filter(
+    (r) =>
+      Number.isFinite(r.x) &&
+      Number.isFinite(r.y) &&
+      Number.isFinite(r.w) &&
+      Number.isFinite(r.h) &&
+      r.w > 0 &&
+      r.h > 0,
+  );
+
+  const isFree = (cand: ScreenRect): boolean =>
+    !validExisting.some((other) => rectsOverlapWithGap(cand, other, gap));
+
+  if (validExisting.length === 0 || isFree(pref)) {
+    return pref;
+  }
+
+  // 1. Directional priority candidates
+  const priorityCandidates: ScreenRect[] = [];
+  const pushCand = (x: number, y: number) => {
+    priorityCandidates.push({ x: Math.round(x), y: Math.round(y), w, h });
+  };
+
+  if (opts.mode === "child_right" && opts.parentRect) {
+    const p = opts.parentRect;
+    const rightX = p.x + p.w + gap;
+    // (a) Right of parent, top-aligned
+    pushCand(rightX, p.y);
+    // (b) Bottom-right of parent
+    pushCand(rightX, p.y + p.h + gap);
+    // (c) Directly below any blocker occupying the right slot
+    const rightSlot: ScreenRect = { x: rightX, y: p.y, w, h };
+    const rightBlockers = validExisting
+      .filter((r) => rectsOverlapWithGap(rightSlot, r, gap))
+      .sort((a, b) => a.y + a.h - (b.y + b.h));
+    for (const blk of rightBlockers) {
+      pushCand(rightX, blk.y + blk.h + gap);
+    }
+    // (d) Directly below parent
+    pushCand(p.x, p.y + p.h + gap);
+    // (e) Slide right past any blocking card sharing vertical band with parent
+    const horizBlockers = validExisting
+      .filter((r) => r.x + r.w > p.x && r.y < p.y + h + gap && r.y + r.h + gap > p.y)
+      .sort((a, b) => a.x + a.w - (b.x + b.w));
+    for (const blk of horizBlockers) {
+      pushCand(blk.x + blk.w + gap, p.y);
+    }
+    // (f) Above-right and left of parent
+    pushCand(rightX, p.y - h - gap);
+    pushCand(p.x - w - gap, p.y);
+  } else {
+    const directBlockers = validExisting.filter((r) => rectsOverlapWithGap(pref, r, gap));
+    for (const blk of directBlockers) {
+      pushCand(blk.x + blk.w + gap, pref.y);
+      pushCand(pref.x, blk.y + blk.h + gap);
+      pushCand(blk.x + blk.w + gap, blk.y);
+      pushCand(blk.x, blk.y + blk.h + gap);
+    }
+  }
+
+  for (const cand of priorityCandidates) {
+    if (isFree(cand)) {
+      return cand;
+    }
+  }
+
+  // 2. Deterministic expanding rectangular spiral sorted by distance from preferred anchor
+  const maxRings = Math.max(6, opts.maxRings ?? 22);
+  const stepX = Math.max(56, Math.round(Math.min(w, 240) * 0.5 + gap));
+  const stepY = Math.max(48, Math.round(Math.min(h, 180) * 0.5 + gap));
+
+  for (let ring = 1; ring <= maxRings; ring += 1) {
+    const ringPts: { x: number; y: number; dist2: number }[] = [];
+    for (let gx = -ring; gx <= ring; gx += 1) {
+      for (let gy = -ring; gy <= ring; gy += 1) {
+        if (Math.abs(gx) !== ring && Math.abs(gy) !== ring) continue;
+        const cx = Math.round(pref.x + gx * stepX);
+        const cy = Math.round(pref.y + gy * stepY);
+        // Gentle bias toward rightward & downward slots so reading order stays natural
+        const bias = (gx < 0 ? 18 : 0) + (gy < 0 ? 12 : 0);
+        const dx = cx - pref.x;
+        const dy = cy - pref.y;
+        ringPts.push({ x: cx, y: cy, dist2: dx * dx + dy * dy + bias * bias });
+      }
+    }
+    ringPts.sort((a, b) => a.dist2 - b.dist2 || a.y - b.y || a.x - b.x);
+    for (const pt of ringPts) {
+      const cand: ScreenRect = { x: pt.x, y: pt.y, w, h };
+      if (isFree(cand)) {
+        return cand;
+      }
+    }
+  }
+
+  // 3. Guaranteed rightmost zero-overlap fallback
+  const maxRight = Math.max(...validExisting.map((r) => r.x + r.w));
+  return { x: Math.round(maxRight + gap), y: Math.round(pref.y), w, h };
+}

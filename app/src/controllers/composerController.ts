@@ -2,6 +2,7 @@
 import type { MathfieldElement } from "mathlive";
 
 import { type MathBlock, upsertBoardBlock } from "../bridge";
+import { type ScreenRect } from "../boardLayout";
 import { normalizeBoardExpressionInput } from "../io/clipboardAndExport";
 import {
   COMPOSER_MAX_PREMISES,
@@ -586,12 +587,23 @@ export function mountComposerController(ctx: AppContext): void {
           history_trail: [...(targetBlock.history_trail ?? []), `ubah: ${targetBlock.expression}`],
         });
         const stamp = Date.now();
+        const extraOccupied: ScreenRect[] = [];
         for (let i = 0; i < extraExprs.length; i += 1) {
           const extraId = `blk_${stamp}_${i + 1}`;
+          const prefSlot = ctx.actions.findFreeWorldPos(
+            {
+              x: targetBlock.x + 4.8,
+              y: targetBlock.y - i * 2.4,
+              wPx: 260,
+              hPx: 132,
+            },
+            { extraOccupiedPx: extraOccupied, gapPx: 28 },
+          );
+          extraOccupied.push(prefSlot.rectPx);
           next = await upsertBoardBlock({
             id: extraId,
-            x: targetBlock.x + ((i + 1) % 2) * 3.8,
-            y: targetBlock.y - Math.floor((i + 1) / 2) * 2.5 - (i === 0 ? 0 : 0.4),
+            x: prefSlot.x,
+            y: prefSlot.y,
             label: null,
             expression: extraExprs[i],
             history_trail: [],
@@ -603,6 +615,10 @@ export function mountComposerController(ctx: AppContext): void {
         ctx.actions.hideVirtualKeyboard();
         ctx.actions.renderBoard(next);
         ctx.state.canvas.scheduleViewportSync();
+        ctx.actions.markLatestBoardCard(
+          "block",
+          extraExprs.length > 0 ? `blk_${stamp}_${extraExprs.length}` : targetBlock.id,
+        );
         showToast(
           extraExprs.length > 0
             ? `Kartu diperbarui dan ${extraExprs.length} target tambahan ditaruh di papan`
@@ -616,26 +632,40 @@ export function mountComposerController(ctx: AppContext): void {
     }
 
     const label = labelInput?.value.trim() || null;
-    const countOnBoard = ctx.state.latestSnapshot?.blocks.filter((b) => b.on_board).length ?? 0;
     const isNarrow = ctx.actions.isNarrowScreen();
     const stamp = Date.now();
     const createdIds: string[] = [];
+    const batchOccupied: ScreenRect[] = [];
+    const insets = ctx.actions.getSafeViewportInsets();
+    const vp = ctx.state.canvas.getViewportSize();
+    const anchorScreenX = isNarrow
+      ? Math.max(16, insets.left)
+      : Math.max(insets.left + 24, Math.min(vp.width * 0.16, 120));
+    const anchorScreenY = Math.max(insets.top + 16, 82);
+    const estW = compiled.isProglin ? 310 : compiled.isConditional ? 280 : 250;
+    const estH = compiled.isProglin ? 185 : compiled.isConditional ? 148 : 118;
+    const cols = isNarrow ? 1 : 2;
     try {
       let latestSnap = ctx.state.latestSnapshot;
       for (let i = 0; i < compiled.expressions.length; i += 1) {
-        const slot = countOnBoard + i;
-        const baseScreenX = isNarrow
-          ? 18 + (slot % 2) * 24
-          : 56 + (slot % 3) * 235;
-        const baseScreenY = isNarrow
-          ? 68 + (slot % 6) * 86
-          : 76 + Math.floor(slot / 3) * 148;
+        const prefSx = anchorScreenX + (i % cols) * (estW + 28);
+        const prefSy = anchorScreenY + Math.floor(i / cols) * (estH + 28);
+        const freeSlot = ctx.actions.findFreeWorldPos(
+          {
+            x: ctx.state.canvas.screenToWorldX(prefSx),
+            y: ctx.state.canvas.screenToWorldY(prefSy),
+            wPx: estW,
+            hPx: estH,
+          },
+          { extraOccupiedPx: batchOccupied, gapPx: 28 },
+        );
+        batchOccupied.push(freeSlot.rectPx);
         const newId = i === 0 ? `blk_${stamp}` : `blk_${stamp}_${i}`;
         createdIds.push(newId);
         latestSnap = await upsertBoardBlock({
           id: newId,
-          x: ctx.state.canvas.screenToWorldX(baseScreenX),
-          y: ctx.state.canvas.screenToWorldY(baseScreenY),
+          x: freeSlot.x,
+          y: freeSlot.y,
           label: i === 0 ? label : null,
           expression: compiled.expressions[i],
           history_trail: [],
@@ -652,6 +682,9 @@ export function mountComposerController(ctx: AppContext): void {
         ctx.actions.bringCardToFront(id);
       }
       ctx.state.canvas.scheduleViewportSync();
+      if (createdIds.length > 0) {
+        ctx.actions.markLatestBoardCard("block", createdIds[createdIds.length - 1]);
+      }
       if (compiled.expressions.length > 1) {
         showToast(`${compiled.expressions.length} kartu target ditaruh berurutan di papan`);
       }

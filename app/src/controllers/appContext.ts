@@ -1,4 +1,6 @@
 import type { MathfieldElement } from "mathlive";
+import { type ScreenRect } from "../boardLayout";
+import { type SafeViewportInsets } from "../ui/boardCamera";
 
 import type {
   AngleUnit,
@@ -140,6 +142,8 @@ export interface AppState {
   sessionSaveTimer: number | null;
   sessionHydrated: boolean;
   sheetSwitchBusy: boolean;
+  latestCardId: string | null;
+  latestCardKind: "block" | "step" | null;
 }
 
 export interface DragOverrideInfo {
@@ -189,6 +193,25 @@ export interface AppActions {
   setPenUiMode: (mode: BoardDrawMode) => void;
   fitAllToBoard: (announce?: boolean) => void;
   tidyBoardLayout: () => Promise<void>;
+  getSafeViewportInsets: () => SafeViewportInsets;
+  findFreeWorldPos: (
+    preferred: { x: number; y: number; wPx?: number; hPx?: number },
+    opts?: {
+      mode?: "default" | "child_right";
+      parentId?: string;
+      excludeId?: string;
+      extraOccupiedPx?: ScreenRect[];
+      gapPx?: number;
+    },
+  ) => { x: number; y: number; rectPx: ScreenRect };
+  markLatestBoardCard: (
+    kind: "block" | "step",
+    id: string,
+    opts?: { autoPan?: boolean; forceCenter?: boolean },
+  ) => void;
+  focusLatestBoardCard: (announce?: boolean) => void;
+  nudgeStepCardPostLayout: (stepId: string) => void;
+  refreshLatestButtonState: () => void;
   pushGraphParamsToCanvas: () => void;
   ensureParamAnimLoop: () => void;
   detectCurveParameters: () => Promise<void>;
@@ -367,6 +390,8 @@ export function createAppContext(root: HTMLElement): AppContext {
     sessionSaveTimer: null,
     sessionHydrated: false,
     sheetSwitchBusy: false,
+    latestCardId: null,
+    latestCardKind: null,
   };
 
   const hideVirtualKeyboard = () => {
@@ -507,6 +532,16 @@ export function createAppContext(root: HTMLElement): AppContext {
     setPenUiMode: noop,
     fitAllToBoard: noop,
     tidyBoardLayout: noopAsync,
+    getSafeViewportInsets: () => ({ top: 64, right: 24, bottom: 72, left: 24 }),
+    findFreeWorldPos: (preferred) => ({
+      x: preferred.x,
+      y: preferred.y,
+      rectPx: { x: preferred.x * 56, y: -preferred.y * 56, w: preferred.wPx ?? 240, h: preferred.hPx ?? 120 },
+    }),
+    markLatestBoardCard: noop,
+    focusLatestBoardCard: noop,
+    nudgeStepCardPostLayout: noop,
+    refreshLatestButtonState: noop,
     pushGraphParamsToCanvas: noop,
     ensureParamAnimLoop: noop,
     detectCurveParameters: noopAsync,

@@ -499,18 +499,23 @@ export function mountKeypadAndToolsController(ctx: AppContext): void {
 
   // Katalog rumus dan rumus buatan sendiri (filter jenjang SD sampai Kuliah).
   const placeFormulaOnBoard = async (expr: string) => {
-    const countOnBoard = ctx.state.latestSnapshot?.blocks.filter((b) => b.on_board).length ?? 0;
-    const baseScreenX = ctx.actions.isNarrowScreen()
-      ? 18 + (countOnBoard % 2) * 28
-      : 64 + (countOnBoard % 3) * 200;
-    const baseScreenY = ctx.actions.isNarrowScreen()
-      ? 68 + (countOnBoard % 5) * 68
-      : 82 + Math.floor(countOnBoard / 3) * 126;
+    const insets = ctx.actions.getSafeViewportInsets();
+    const prefSx = ctx.actions.isNarrowScreen() ? Math.max(16, insets.left) : Math.max(insets.left + 24, 80);
+    const prefSy = Math.max(insets.top + 16, 82);
+    const slot = ctx.actions.findFreeWorldPos(
+      {
+        x: ctx.state.canvas.screenToWorldX(prefSx),
+        y: ctx.state.canvas.screenToWorldY(prefSy),
+        wPx: 256,
+        hPx: 124,
+      },
+      { gapPx: 28 },
+    );
     const newCatId = `cat_${Date.now()}`;
     const next = await upsertBoardBlock({
       id: newCatId,
-      x: ctx.state.canvas.screenToWorldX(baseScreenX),
-      y: ctx.state.canvas.screenToWorldY(baseScreenY),
+      x: slot.x,
+      y: slot.y,
       label: null,
       expression: expr,
       history_trail: [],
@@ -518,7 +523,7 @@ export function mountKeypadAndToolsController(ctx: AppContext): void {
       is_answer: false,
     });
     ctx.actions.renderBoard(next);
-    ctx.actions.bringCardToFront(newCatId);
+    ctx.actions.markLatestBoardCard("block", newCatId);
     ctx.actions.toggleDrawer("none");
     showToast("Rumus ditaruh di papan");
   };

@@ -1162,6 +1162,7 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
         const idx = floatingSteps.findIndex((item) => item.id === st.id);
         if (idx >= 0) floatingSteps.splice(idx, 1);
         renderFloatingSteps();
+        ctx.actions.refreshLatestButtonState();
       });
 
       el.addEventListener("contextmenu", (ce) => {
