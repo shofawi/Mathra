@@ -194,6 +194,42 @@ export const KEYPAD_CUSTOM_TEMPLATES: readonly KeypadTemplateItem[] = [
     pattern: "37.5% * 64",
     keywords: ["trik cepat", "persen", "tiu", "pecahan istimewa", "cpns"],
   },
+  {
+    id: "tpl_proof_trig",
+    key: "buktikan",
+    title: "Buktikan Identitas Trig",
+    level: "SMA",
+    hint: "Uji penyangkal lalu buktikan kesamaan trigonometri memakai sin, cos, dan Pythagoras",
+    pattern: "buktikan(sin(x)/(1 + cos(x)) + (1 + cos(x))/sin(x), 2*csc(x))",
+    keywords: ["buktikan", "identitas", "trigonometri", "pythagoras", "csc", "proof"],
+  },
+  {
+    id: "tpl_proof_alg",
+    key: "buktikan",
+    title: "Buktikan Aljabar",
+    level: "SMA",
+    hint: "Jabarkan kedua ruas secara eksak untuk membuktikan identitas aljabar",
+    pattern: "buktikan((x + 1)^2 - (x - 1)^2, 4*x)",
+    keywords: ["buktikan", "identitas", "aljabar", "eksak", "proof"],
+  },
+  {
+    id: "tpl_piecewise_jump",
+    key: "piecewise",
+    title: "Fungsi Sebagian (Kontinu/Lompat)",
+    level: "SMA",
+    hint: "Cek limit kiri, limit kanan, dan tampilkan titik penuh atau kosong di Grafik 2D",
+    pattern: "piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0)",
+    keywords: ["piecewise", "fungsi sebagian", "kontinu", "lompat", "cabang", "kalkulus"],
+  },
+  {
+    id: "tpl_piecewise_eval",
+    key: "piecewise",
+    title: "Evaluasi Fungsi Sebagian",
+    level: "SMA",
+    hint: "Pilih cabang yang sesuai syarat lalu hitung nilai eksak di titik uji",
+    pattern: "piecewise(x^2 | x < 1 ; 3x - 1 | x >= 1, x = 1)",
+    keywords: ["piecewise", "fungsi sebagian", "evaluasi", "titik", "cabang"],
+  },
 
   // SMP
   {

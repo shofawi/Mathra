@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 pub use explicit::{
     BatchedCurvesF32, SamplingConfig, find_intersections, find_roots, sample_curve_f64,
-    sample_curves_batch_f32,
+    sample_curves_batch_f32, sample_domain_restricted_curve_f64,
 };
 pub use implicit::{
     GraphExprKind, ImplicitGraphSample, ImplicitSamplingConfig, InequalityOp, ParsedGraphExpr,

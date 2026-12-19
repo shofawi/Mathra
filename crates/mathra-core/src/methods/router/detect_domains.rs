@@ -22,6 +22,8 @@ use crate::junior_high::{
     is_circle_similarity_expr_str, is_geo_transform_expr_str, is_venn_expr_str,
 };
 use crate::ode_num::is_ode_str;
+use crate::piecewise::is_piecewise_str;
+use crate::proof::is_proof_str;
 use crate::radix::is_radix_expr_str;
 use crate::senior_high::{
     is_complex_expr_str, is_func_comp_inv_expr_str, is_linear_prog_expr_str,
@@ -35,6 +37,20 @@ pub(super) fn detect_early_prefix_methods(
     expression: &str,
     env: &BTreeMap<String, ExactValue>,
 ) -> Option<Vec<MethodInfo>> {
+    if is_proof_str(expression) {
+        return Some(vec![MethodInfo {
+            id: "proof_identity".into(),
+            title: "Pembuktian Identitas (Aljabar & Trigonometri)".into(),
+            subtitle: "Uji penyangkal otomatis, lalu buktikan kesamaan kedua ruas secara eksak".into(),
+        }]);
+    }
+    if is_piecewise_str(expression) {
+        return Some(vec![MethodInfo {
+            id: "piecewise_analysis".into(),
+            title: "Analisis Fungsi Sebagian (Piecewise)".into(),
+            subtitle: "Cek tumpang tindih domain, evaluasi titik, dan kontinuitas tiap batas".into(),
+        }]);
+    }
     if is_conditional_str(expression) {
         return Some(available_conditional_methods(expression, env));
     }

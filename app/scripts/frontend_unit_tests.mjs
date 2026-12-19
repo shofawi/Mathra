@@ -54,6 +54,7 @@ const implicitPlotMod = await bundleModule("src/graph/implicitPlot.ts", "implici
 const bridgeMod = await bundleModule("src/bridge.ts", "bridge.mjs");
 const composerModelMod = await bundleModule("src/ui/composerModel.ts", "composerModel.mjs");
 const boardCameraMod = await bundleModule("src/ui/boardCamera.ts", "boardCamera.mjs");
+const specialCardMod = await bundleModule("src/ui/specialCardRenderers.ts", "specialCardRenderers.mjs");
 
 function assertCleanSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.includes("<svg") && svg.includes("</svg>"), `${label}: missing <svg>...</svg>`);
@@ -3797,7 +3798,17 @@ test("v0.3.0 hotfix: graph IPC bridge functions fall back safely in non-Tauri & 
 });
 
 test("v0.3.1 tahap1: composerModel multi-line compilation, 6+ targets, 8-row cap, Live Intent Pill, round-trip, paste guard & zoom storage", () => {
-  // 1. Single normal expression
+  // 1. Single normal expression (plain arithmetic hides pill; single equation exposes pill for Buktikan toggle)
+  const plainArithDraft = {
+    premises: ["2 + 3 * 4"],
+    targets: [],
+    intentOverride: "auto",
+    zoomScale: 1.0,
+  };
+  const plainIntent = composerModelMod.detectComposerIntent(plainArithDraft);
+  assert.equal(plainIntent.intent, "normal");
+  assert.equal(plainIntent.showPill, false);
+
   const singleDraft = {
     premises: ["2x + 5 = 11"],
     targets: [],
@@ -3806,7 +3817,7 @@ test("v0.3.1 tahap1: composerModel multi-line compilation, 6+ targets, 8-row cap
   };
   const singleIntent = composerModelMod.detectComposerIntent(singleDraft);
   assert.equal(singleIntent.intent, "normal");
-  assert.equal(singleIntent.showPill, false);
+  assert.equal(singleIntent.showPill, true);
   const singleCompiled = composerModelMod.compileComposerToCanonical(singleDraft);
   assert.deepEqual(singleCompiled.expressions, ["2x + 5 = 11"]);
   assert.equal(singleCompiled.isConditional, false);
@@ -3888,6 +3899,8 @@ test("v0.3.1 tahap1: composerModel multi-line compilation, 6+ targets, 8-row cap
   assert.equal(ov, "conditional");
   ov = composerModelMod.cycleIntentOverride(ov);
   assert.equal(ov, "proglin");
+  ov = composerModelMod.cycleIntentOverride(ov);
+  assert.equal(ov, "proof");
   ov = composerModelMod.cycleIntentOverride(ov);
   assert.equal(ov, "single");
   const forcedSingle = composerModelMod.detectComposerIntent({ ...spldvDraft, intentOverride: "single" });
@@ -4239,6 +4252,147 @@ test("boardLayout: findFreeBoardSlot guarantees 0 overlap on crowded 24-card boa
     assert.equal(computeRectOverlapArea(childSlot, r), 0, "Child Cara hitung card must not overlap any neighbor");
     assert.equal(rectsOverlapWithGap(childSlot, r, gap), false, "Child Cara hitung card must preserve 28px gap");
   }
+});
+
+test("composerModel & specialCardRenderers: Buktikan & Fungsi Sebagian round-trip, cards, templates, and implicitPlot classification", () => {
+  // 1. Single equation exposes Live Intent Pill and compiles to buktikan(lhs, rhs) when intentOverride === 'proof'
+  const eqDraft = {
+    premises: ["(x + 1)^2 - (x - 1)^2 = 4*x"],
+    targets: [],
+    intentOverride: "auto",
+    zoomScale: 1.0,
+  };
+  const eqInfo = composerModelMod.detectComposerIntent(eqDraft);
+  assert.equal(eqInfo.showPill, true, "Single equation must expose Live Intent Pill for switching to Buktikan");
+  const proofDraft = { ...eqDraft, intentOverride: "proof" };
+  assert.equal(composerModelMod.detectComposerIntent(proofDraft).intent, "proof");
+  const proofCompiled = composerModelMod.compileComposerToCanonical(proofDraft);
+  assert.deepEqual(proofCompiled.expressions, ["buktikan((x + 1)^2 - (x - 1)^2, 4*x)"]);
+
+  // Round-trip canonical buktikan(...) back into ComposerDraft
+  const rtProof = composerModelMod.parseCanonicalToComposer("buktikan(tan(x) + cot(x), sec(x)*csc(x))");
+  assert.equal(rtProof.intentOverride, "proof");
+  assert.deepEqual(rtProof.premises, ["tan(x) + cot(x) = sec(x)*csc(x)"]);
+
+  // Paste alias `Buktikan A = B`
+  const pastedProof = composerModelMod.parsePastedMultiLineInput("Buktikan (x + 1)^2 - (x - 1)^2 = 4*x");
+  assert.equal(pastedProof.kind, "draft");
+  assert.equal(pastedProof.draft.intentOverride, "proof");
+
+  // 2. Piecewise auto-detection, compilation (with and without target), and round-trip edit
+  const pwDraft = {
+    premises: ["x^2 | x < 0", "2x + 1 | x >= 0"],
+    targets: [],
+    intentOverride: "auto",
+    zoomScale: 1.0,
+  };
+  assert.equal(composerModelMod.detectComposerIntent(pwDraft).intent, "piecewise");
+  assert.deepEqual(
+    composerModelMod.compileComposerToCanonical(pwDraft).expressions,
+    ["piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0)"],
+  );
+  const pwEvalDraft = { ...pwDraft, targets: ["x = 0"] };
+  assert.deepEqual(
+    composerModelMod.compileComposerToCanonical(pwEvalDraft).expressions,
+    ["piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0, x = 0)"],
+  );
+  const rtPw = composerModelMod.parseCanonicalToComposer("piecewise(x^2 | x < 1 ; 3x - 1 | x >= 1, x = 1)");
+  assert.deepEqual(rtPw.premises, ["x^2 | x < 1", "3x - 1 | x >= 1"]);
+  assert.deepEqual(rtPw.targets, ["x = 1"]);
+  assert.equal(composerModelMod.detectComposerIntent(rtPw).intent, "piecewise");
+
+  // 3. Special board card renderers (proof badges & piecewise cases + graph button)
+  const dummyTex = (tex) => `<span class="katex-mock">${tex}</span>`;
+  const proofCard = specialCardMod.renderSpecialBoardCardBody(
+    "buktikan((x + 1)^2 - (x - 1)^2, 4*x)",
+    { ok: true, display: "Terbukti (Eksak)", latex: "\\text{Terbukti (Eksak)}", expr_latex: "(x+1)^2-(x-1)^2=4x" },
+    dummyTex,
+  );
+  assert.equal(proofCard?.kind, "proof");
+  assert.ok(proofCard?.bodyHtml.includes("Buktikan"));
+  assert.ok(proofCard?.bodyHtml.includes("is-proven"));
+
+  const disprovenCard = specialCardMod.renderSpecialBoardCardBody(
+    "buktikan((x + 2)^2, x^2 + 4)",
+    { ok: true, display: "Terbantahkan (pada x = 1: 9 ≠ 5)", latex: "\\text{Terbantahkan}" },
+    dummyTex,
+  );
+  assert.ok(disprovenCard?.bodyHtml.includes("is-disproven"));
+
+  const pwCard = specialCardMod.renderSpecialBoardCardBody(
+    "piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0)",
+    undefined,
+    dummyTex,
+  );
+  assert.equal(pwCard?.kind, "piecewise");
+  assert.ok(pwCard?.bodyHtml.includes("\\begin{cases}"));
+  assert.ok(pwCard?.actionHtml.includes("data-piecewise-graph-open"));
+  assert.ok(pwCard?.actionHtml.includes("Lihat di Grafik ↗"));
+
+  // Local fallback piecewise payload builds filled + hollow markers cleanly
+  const fbPayload = specialCardMod.buildFallbackPiecewiseGraphPayload("piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0)");
+  assert.ok(fbPayload && fbPayload.markers.some((m) => !m.closed && m.y === 0));
+  assert.ok(fbPayload && fbPayload.markers.some((m) => m.closed && m.y === 1));
+
+  // Domain-restricted explicit curve classification & parameter extraction
+  assert.equal(implicitPlotMod.classifyGraphExpression("x^2 | x < 0"), "explicit");
+  assert.equal(implicitPlotMod.classifyGraphExpression("2x + 1 | 0 <= x < 3"), "explicit");
+  assert.deepEqual(implicitPlotMod.extractClientGraphParameters(["a*x^2 | x < 0", "2x + 1 | lainnya"]), ["a"]);
+
+  // 4. All 4 new Keypad templates exist
+  const proofTpls = keypadTplMod.KEYPAD_CUSTOM_TEMPLATES.filter((t) => t.key === "buktikan");
+  const pwTpls = keypadTplMod.KEYPAD_CUSTOM_TEMPLATES.filter((t) => t.key === "piecewise");
+  assert.equal(proofTpls.length, 2);
+  assert.equal(pwTpls.length, 2);
+});
+
+test("LOC Guard: all source files strictly <= 1,500 LOC (with frozen zero-growth ratchet on pre-existing legacy monoliths)", () => {
+  const repoRoot = path.resolve(appDir, "..");
+  const MAX_LOC = 1500;
+  // Pre-existing legacy monoliths predating v0.3.2 Tahap 2, frozen at exact current ceiling so they can NEVER grow.
+  const LEGACY_RATCHET_CEILINGS = {
+    "crates/mathra-core/src/expr.rs": 4890,
+    "crates/mathra-core/src/system.rs": 2519,
+    "crates/mathra-core/src/inequality.rs": 2372,
+    "crates/mathra-core/src/human_methods.rs": 2043,
+    "app/src/explainer.ts": 4657,
+    "app/src/ui/practiceSector.ts": 3608,
+    "app/src/svg/algebraMatrix.ts": 1903,
+    "app/src/bridge.ts": 1785,
+  };
+
+  function walk(dir, ext, out = []) {
+    if (!fs.existsSync(dir)) return out;
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(full, ext, out);
+      else if (ent.isFile() && ent.name.endsWith(ext)) out.push(full);
+    }
+    return out;
+  }
+
+  const files = [
+    ...walk(path.join(repoRoot, "crates", "mathra-core", "src"), ".rs"),
+    ...walk(path.join(repoRoot, "app", "src"), ".ts"),
+    ...walk(path.join(repoRoot, "app", "src", "styles"), ".css"),
+  ];
+  assert.ok(files.length >= 60, `Expected >= 60 source files scanned by LOC Guard, got ${files.length}`);
+
+  const violations = [];
+  for (const full of files) {
+    const rel = path.relative(repoRoot, full).replace(/\\/g, "/");
+    const content = fs.readFileSync(full, "utf8");
+    const loc = content.length === 0 ? 0 : content.replace(/\r?\n$/, "").split(/\r?\n/).length;
+    const ceiling = LEGACY_RATCHET_CEILINGS[rel] ?? MAX_LOC;
+    if (loc > ceiling) {
+      violations.push(`${rel}: ${loc} LOC (limit ${ceiling})`);
+    }
+    // Enforce < 1,000 LOC strictly for new v0.3.2 proof/ and piecewise/ modules
+    if ((rel.startsWith("crates/mathra-core/src/proof/") || rel.startsWith("crates/mathra-core/src/piecewise/")) && loc >= 1000) {
+      violations.push(`${rel}: ${loc} LOC (new module limit < 1000)`);
+    }
+  }
+  assert.deepEqual(violations, [], `LOC Guard violations:\n${violations.join("\n")}`);
 });
 
 test.after(() => {

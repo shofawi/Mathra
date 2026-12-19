@@ -1,12 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
-import {
-  type GraphExprKind,
-  type ImplicitGraphSampleDto,
-  extractClientGraphParameters,
-  sampleImplicitGraphFallback,
-} from "./graph/implicitPlot";
-
-export type { GraphExprKind, ImplicitGraphSampleDto };
+import { type GraphExprKind, type ImplicitGraphSampleDto, extractClientGraphParameters, sampleImplicitGraphFallback } from "./graph/implicitPlot";
+import type { PiecewiseVisualTrace } from "./types/proofPiecewiseTypes";
+export type { GraphExprKind, ImplicitGraphSampleDto, PiecewiseVisualTrace };
 
 export interface MathBlock {
   id: string;
@@ -606,13 +601,8 @@ export type MethodStepsOutput =
       visual: RadixVisualTrace;
       steps: LinearStep[];
     }
-  | {
-      kind: "human_visual";
-      method_title: string;
-      summary_latex: string;
-      visual: HumanVisualTrace;
-      steps: LinearStep[];
-    };
+  | { kind: "human_visual"; method_title: string; summary_latex: string; visual: HumanVisualTrace; steps: LinearStep[] }
+  | { kind: "piecewise_visual"; method_title: string; summary_latex: string; visual: PiecewiseVisualTrace; steps: LinearStep[] };
 
 export type HumanVisualTrace =
   | {

@@ -12,13 +12,21 @@ export const COMPOSER_ZOOM_LEVELS = [1.0, 1.2, 1.4, 1.6] as const;
 export type ComposerZoomLevel = (typeof COMPOSER_ZOOM_LEVELS)[number];
 export const COMPOSER_ZOOM_STORAGE_KEY = "mathra.composer.zoom.v1";
 
-export type ComposerIntentOverride = "auto" | "single" | "system" | "conditional" | "proglin";
+export type ComposerIntentOverride =
+  | "auto"
+  | "single"
+  | "system"
+  | "conditional"
+  | "proglin"
+  | "proof";
 export type ComposerDetectedIntent =
   | "normal"
   | "system_eq"
   | "system_ineq"
   | "conditional"
-  | "proglin";
+  | "proglin"
+  | "proof"
+  | "piecewise";
 export type ProglinOptimizeGoal = "maks" | "min";
 
 export interface ComposerDraft {
@@ -43,6 +51,8 @@ export interface ComposerCompiledResult {
   expressions: string[];
   isConditional: boolean;
   isProglin: boolean;
+  isProof?: boolean;
+  isPiecewise?: boolean;
   missingPremises: boolean;
 }
 
@@ -137,7 +147,8 @@ export function normalizeComposerDraft(draft: ComposerDraft): ComposerDraft {
     draft.intentOverride === "single" ||
     draft.intentOverride === "system" ||
     draft.intentOverride === "conditional" ||
-    draft.intentOverride === "proglin"
+    draft.intentOverride === "proglin" ||
+    draft.intentOverride === "proof"
       ? draft.intentOverride
       : "auto";
   const optimizeGoal: ProglinOptimizeGoal = draft.optimizeGoal === "min" ? "min" : "maks";
@@ -256,10 +267,22 @@ export function cycleIntentOverride(
     case "conditional":
       return "proglin";
     case "proglin":
+      return "proof";
+    case "proof":
       return "single";
     case "single":
       return "auto";
   }
+}
+
+export function looksLikePiecewiseBranch(raw: string): boolean {
+  const s = raw.trim();
+  if (!s.includes("|")) return false;
+  const parts = splitTopLevelByChar(s, "|");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  const cond = parts[1].trim();
+  if (/^(?:lainnya|else|otherwise|selainnya)$/i.test(cond)) return true;
+  return /(?:<=|>=|!=|≤|≥|≠|\\leq|\\geq|\\le|\\ge|\\neq|\\ne|[<>=])/.test(cond);
 }
 
 export function detectComposerIntent(draft: ComposerDraft): ComposerIntentInfo {
@@ -273,12 +296,21 @@ export function detectComposerIntent(draft: ComposerDraft): ComposerIntentInfo {
     nonEmptyTargets.length === 1 ? detectTopLevelRelation(nonEmptyTargets[0]) : null;
   const targetIsObjective =
     safe.targets.length === 1 && (nonEmptyTargets.length === 0 || firstTargetRel === null);
+  const allBranchesPiecewise =
+    nonEmptyPremises.length >= 2 && nonEmptyPremises.every((p) => looksLikePiecewiseBranch(p));
+  const singleLooksProof =
+    nonEmptyPremises.length === 1 &&
+    /^(?:buktikan|prove)\s*(?:\(|:|\s+)/i.test(nonEmptyPremises[0]);
+  const singleIsEq =
+    nonEmptyPremises.length === 1 && !hasExplicitTargets && relations[0] === "eq";
 
   const isOverridden = safe.intentOverride !== "auto";
   let intent: ComposerDetectedIntent = "normal";
 
   if (safe.intentOverride === "single") {
     intent = "normal";
+  } else if (safe.intentOverride === "proof") {
+    intent = "proof";
   } else if (safe.intentOverride === "proglin") {
     intent = "proglin";
   } else if (safe.intentOverride === "conditional") {
@@ -286,7 +318,11 @@ export function detectComposerIntent(draft: ComposerDraft): ComposerIntentInfo {
   } else if (safe.intentOverride === "system") {
     intent = relations.some((r) => r === "ineq") ? "system_ineq" : "system_eq";
   } else {
-    if (hasExplicitTargets) {
+    if (allBranchesPiecewise) {
+      intent = "piecewise";
+    } else if (singleLooksProof) {
+      intent = "proof";
+    } else if (hasExplicitTargets) {
       if (ineqCount >= 2 && targetIsObjective) {
         intent = "proglin";
       } else {
@@ -309,9 +345,27 @@ export function detectComposerIntent(draft: ComposerDraft): ComposerIntentInfo {
     }
   }
 
-  const showPill = isOverridden || intent !== "normal";
+  const showPill = isOverridden || intent !== "normal" || singleIsEq;
 
   switch (intent) {
+    case "proof":
+      return {
+        intent,
+        label: isOverridden ? "Buktikan (manual)" : "Buktikan",
+        shortLabel: "Buktikan",
+        hint: "Uji penyangkal dan buktikan kesamaan ruas kiri dan ruas kanan secara eksak.",
+        isOverridden,
+        showPill,
+      };
+    case "piecewise":
+      return {
+        intent,
+        label: "Fungsi Sebagian",
+        shortLabel: "Piecewise",
+        hint: "Setiap baris memakai pola rumus | syarat untuk analisis batas dan grafik 2D.",
+        isOverridden,
+        showPill,
+      };
     case "proglin":
       return {
         intent,
@@ -352,9 +406,15 @@ export function detectComposerIntent(draft: ComposerDraft): ComposerIntentInfo {
     default:
       return {
         intent: "normal",
-        label: isOverridden ? "Mode Tunggal (manual)" : "",
-        shortLabel: isOverridden ? "Tunggal" : "",
-        hint: "Soal dibaca sebagai satu ekspresi biasa.",
+        label: isOverridden
+          ? "Mode Tunggal (manual)"
+          : singleIsEq
+            ? "Persamaan"
+            : "",
+        shortLabel: isOverridden ? "Tunggal" : singleIsEq ? "Persamaan" : "",
+        hint: singleIsEq
+          ? "Diselesaikan sebagai persamaan. Ketuk untuk pindah ke mode Buktikan identitas."
+          : "Soal dibaca sebagai satu ekspresi biasa.",
         isOverridden,
         showPill,
       };
@@ -373,6 +433,92 @@ export function compileComposerToCanonical(
   const targets = safe.targets
     .map((t) => normalizeExpr(t.trim()).trim())
     .filter(Boolean);
+
+  if (info.intent === "proof") {
+    if (premises.length === 0) {
+      return {
+        intent: "proof",
+        expressions: [],
+        isConditional: false,
+        isProglin: false,
+        isProof: true,
+        missingPremises: true,
+      };
+    }
+    const first = premises[0];
+    if (/^(?:buktikan|prove)\s*\(/i.test(first)) {
+      return {
+        intent: "proof",
+        expressions: [first],
+        isConditional: false,
+        isProglin: false,
+        isProof: true,
+        missingPremises: false,
+      };
+    }
+    const stripped = first.replace(/^(?:buktikan|prove)\s*:?\s+/i, "").trim();
+    const eqParts = splitTopLevelByChar(stripped, "=").filter(Boolean);
+    if (eqParts.length === 2) {
+      return {
+        intent: "proof",
+        expressions: [`buktikan(${eqParts[0]}, ${eqParts[1]})`],
+        isConditional: false,
+        isProglin: false,
+        isProof: true,
+        missingPremises: false,
+      };
+    }
+    if (premises.length >= 2) {
+      return {
+        intent: "proof",
+        expressions: [`buktikan(${premises[0]}, ${premises[1]})`],
+        isConditional: false,
+        isProglin: false,
+        isProof: true,
+        missingPremises: false,
+      };
+    }
+    return {
+      intent: "proof",
+      expressions: [first],
+      isConditional: false,
+      isProglin: false,
+      isProof: true,
+      missingPremises: false,
+    };
+  }
+
+  if (info.intent === "piecewise") {
+    if (premises.length < 2) {
+      return {
+        intent: "piecewise",
+        expressions: [],
+        isConditional: false,
+        isProglin: false,
+        isPiecewise: true,
+        missingPremises: true,
+      };
+    }
+    const joined = premises.join(" ; ");
+    if (targets.length > 0) {
+      return {
+        intent: "piecewise",
+        expressions: targets.map((t) => `piecewise(${joined}, ${t})`),
+        isConditional: false,
+        isProglin: false,
+        isPiecewise: true,
+        missingPremises: false,
+      };
+    }
+    return {
+      intent: "piecewise",
+      expressions: [`piecewise(${joined})`],
+      isConditional: false,
+      isProglin: false,
+      isPiecewise: true,
+      missingPremises: false,
+    };
+  }
 
   if (info.intent === "proglin") {
     const goal: ProglinOptimizeGoal = safe.optimizeGoal === "min" ? "min" : "maks";
@@ -530,6 +676,57 @@ export function parseCanonicalToComposer(
   const safeZoom = sanitizeComposerZoom(zoomScale);
   if (!trimmed) return createEmptyComposerDraft(safeZoom);
 
+  // Match `buktikan(lhs, rhs)` or `Buktikan lhs = rhs`
+  const proofCall = /^(?:buktikan|prove)\s*\(([\s\S]+)\)$/i.exec(trimmed);
+  if (proofCall) {
+    const inner = proofCall[1].trim();
+    const byComma = splitTopLevelByChar(inner, ",").filter(Boolean);
+    const pair =
+      byComma.length === 2 ? byComma : splitTopLevelByChar(inner, "=").filter(Boolean);
+    if (pair.length === 2) {
+      return normalizeComposerDraft({
+        premises: [`${pair[0]} = ${pair[1]}`],
+        targets: [],
+        optimizeGoal: "maks",
+        intentOverride: "proof",
+        zoomScale: safeZoom,
+      });
+    }
+  }
+  const proofPlain = /^(?:buktikan|prove)\s*:?\s+([\s\S]+)$/i.exec(trimmed);
+  if (proofPlain) {
+    const eqParts = splitTopLevelByChar(proofPlain[1].trim(), "=").filter(Boolean);
+    if (eqParts.length === 2) {
+      return normalizeComposerDraft({
+        premises: [`${eqParts[0]} = ${eqParts[1]}`],
+        targets: [],
+        optimizeGoal: "maks",
+        intentOverride: "proof",
+        zoomScale: safeZoom,
+      });
+    }
+  }
+
+  // Match `piecewise(e1 | c1 ; e2 | c2[, eval])`
+  const pwCall = /^piecewise\s*\(([\s\S]+)\)$/i.exec(trimmed);
+  if (pwCall) {
+    const commaParts = splitTopLevelByChar(pwCall[1].trim(), ",");
+    const branchPart = commaParts[0]?.trim() ?? "";
+    const evalPart = commaParts.length === 2 ? commaParts[1].trim() : "";
+    const branches = splitTopLevelByChar(branchPart, ";")
+      .filter(Boolean)
+      .slice(0, COMPOSER_MAX_PREMISES);
+    if (branches.length >= 2) {
+      return normalizeComposerDraft({
+        premises: branches,
+        targets: evalPart ? [evalPart] : [],
+        optimizeGoal: "maks",
+        intentOverride: "auto",
+        zoomScale: safeZoom,
+      });
+    }
+  }
+
   // Match `proglin(...)` / `linearprog(...)` (canonical or legacy)
   const proglin = parseProglinForCard(trimmed);
   if (proglin) {
@@ -664,6 +861,25 @@ export function parsePastedMultiLineInput(
           premises: parts.slice(0, COMPOSER_MAX_PREMISES),
           targets: [],
           intentOverride: "auto",
+          zoomScale: safeZoom,
+        }),
+      };
+    }
+  }
+
+  // Natural single-line identity proof: "Buktikan A = B" or "buktikan: A = B"
+  const pasteProof = /^(?:buktikan|prove)\s*:?\s+([\s\S]+)$/i.exec(trimmed);
+  if (pasteProof && !/\r?\n/.test(trimmed)) {
+    const body = normalizePastedMathLatex(pasteProof[1].trim());
+    const eqParts = splitTopLevelByChar(body, "=").filter(Boolean);
+    if (eqParts.length === 2) {
+      return {
+        kind: "draft",
+        text: trimmed,
+        draft: normalizeComposerDraft({
+          premises: [`${eqParts[0]} = ${eqParts[1]}`],
+          targets: [],
+          intentOverride: "proof",
           zoomScale: safeZoom,
         }),
       };

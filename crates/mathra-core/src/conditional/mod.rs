@@ -52,7 +52,9 @@ pub struct ConditionalEvalResult {
 /// Returns `true` when `input` uses the explicit `jika(...)` conditional prefix (case-insensitive).
 #[must_use]
 pub fn is_conditional_str(input: &str) -> bool {
-    parse_conditional(input).is_some()
+    !crate::proof::is_proof_str(input)
+        && !crate::piecewise::is_piecewise_str(input)
+        && parse_conditional(input).is_some()
 }
 
 /// Parses `jika(<syarat_1> [; <syarat_2> ...], <target>)` respecting nested parentheses/brackets/braces.

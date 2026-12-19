@@ -22,7 +22,10 @@ import { getAppSettings } from "../config/settings";
 import { clamp } from "../ui/domUtils";
 import type { PracticeSectorController } from "../ui/practiceSector";
 import { loadStepFontScale, type FloatingStepCard } from "../ui/stepPlayer";
+import type { PiecewiseGraphPayload } from "../types/proofPiecewiseTypes";
 import type { BoardStatWidget, StatWidgetKind } from "../widgets";
+
+export type { PiecewiseGraphPayload };
 
 export const CURVE_PALETTE = ["#22308C", "#0E9FE0", "#0F8B6D", "#D9483B", "#7C3AED"];
 export const WELCOME_DISMISSED_KEY = "mathra-welcome-dismissed-v1";
@@ -218,6 +221,7 @@ export interface AppActions {
   renderCurvesList: () => void;
   plotExpressionInGraph: (expr: string, replaceAll?: boolean) => Promise<void>;
   openProglinInGraph: (rawExpr: string, payload?: ProglinGraphPayload | null) => Promise<void>;
+  openPiecewiseInGraph: (rawExpr: string, payload?: PiecewiseGraphPayload | null) => Promise<void>;
   closeOverlay: () => void;
   findOverlappingBoardCard: (
     clientX: number,
@@ -548,6 +552,7 @@ export function createAppContext(root: HTMLElement): AppContext {
     renderCurvesList: noop,
     plotExpressionInGraph: noopAsync,
     openProglinInGraph: noopAsync,
+    openPiecewiseInGraph: noopAsync,
     closeOverlay,
     findOverlappingBoardCard: () => null,
     findOverlappingSubterm: () => null,

@@ -478,13 +478,22 @@ function makeSnapshot() {
   const evaluations = {};
   for (const b of list) {
     const samples = findSamplesForExpr(b.expression);
-    const summary = samples[0]?.output?.summary_latex || b.expression;
+    const out = samples[0]?.output;
+    const summary = out?.summary_latex || b.expression;
+    const isPw = b.expression.trim().toLowerCase().startsWith("piecewise(");
+    const isProof = b.expression.trim().toLowerCase().startsWith("buktikan(");
+    const exprTex = isPw
+      ? (out?.visual?.cases_latex || "")
+      : isProof
+        ? ""
+        : b.expression;
     evaluations[b.id] = {
+      ok: true,
       is_exact: true,
       is_equation: b.expression.includes("=") && !b.expression.includes("\\lim_"),
-      expr_latex: b.expression,
-      interactive_latex: b.expression,
-      display: summary,
+      expr_latex: exprTex,
+      interactive_latex: isPw || isProof ? "" : b.expression,
+      display: isProof && summary.includes("Terbukti") ? "Terbukti (Eksak)" : summary,
       latex: summary,
       approx_f64: 1,
       error: null,
@@ -1092,6 +1101,54 @@ assert.ok(
   "Journey 8: latest created card must show 'Baru' badge",
 );
 
+// === Golden Journey 9: Mode Buktikan Identitas & Fungsi Sebagian (Piecewise) -> Lihat di Grafik 2D ===
+{
+  const mfJ9 = doc.getElementById("math-input");
+  const intentPillJ9 = doc.getElementById("composer-intent-pill");
+  const btnAddPremiseJ9 = doc.getElementById("btn-composer-add-premise");
+  const btnTaruhJ9 = doc.getElementById("btn-add-block");
+  assert.ok(mfJ9 && intentPillJ9 && btnAddPremiseJ9 && btnTaruhJ9, "Journey 9: composer controls must exist");
+
+  // 9A. Put a Buktikan card via Live Intent Pill toggle on a single equation
+  mfJ9.value = "(x + 1)^2 - (x - 1)^2 = 4*x";
+  mfJ9.dispatchEvent(new MockEvent("input", { bubbles: true }));
+  assert.equal(intentPillJ9.hidden, false, "Journey 9: single equation must reveal Live Intent Pill");
+  intentPillJ9.click();
+  assert.equal(intentPillJ9.dataset.intentKind, "proof", "Journey 9: clicking pill on single equation must switch to proof mode");
+  btnTaruhJ9.click();
+  await new Promise((r) => setTimeout(r, 40));
+
+  const proofBlock = [...blocks.values()].find((b) => b.expression.startsWith("buktikan("));
+  assert.ok(proofBlock, "Journey 9: Buktikan mode must compile to canonical buktikan(lhs, rhs)");
+  assert.ok(doc.querySelector(".proof-card-tag")?.textContent?.includes("Buktikan"), "Journey 9: proof card must render Buktikan badge");
+  assert.ok(doc.querySelector(".proof-status-pill.is-proven"), "Journey 9: proven identity must render Terbukti WCAG pill");
+
+  // 9B. Put a Piecewise card using 2 stacked `<expr> | <cond>` rows -> auto-detects Fungsi Sebagian
+  mfJ9.value = "x^2 | x < 0";
+  mfJ9.dispatchEvent(new MockEvent("input", { bubbles: true }));
+  btnAddPremiseJ9.click();
+  const extraPwMfs = doc.querySelectorAll("#composer-premises-extra math-field");
+  assert.ok(extraPwMfs.length >= 1, "Journey 9: extra piecewise premise row must exist");
+  extraPwMfs[0].value = "2x + 1 | x >= 0";
+  extraPwMfs[0].dispatchEvent(new MockEvent("input", { bubbles: true }));
+  assert.equal(intentPillJ9.dataset.intentKind, "piecewise", "Journey 9: 2 branch rows must auto-detect piecewise mode");
+  btnTaruhJ9.click();
+  await new Promise((r) => setTimeout(r, 40));
+
+  const pwBlock = [...blocks.values()].find((b) => b.expression.startsWith("piecewise("));
+  assert.ok(pwBlock, "Journey 9: Piecewise mode must compile to canonical piecewise(...)");
+  assert.ok(doc.querySelector(".piecewise-card-cases"), "Journey 9: Piecewise card must render cases block");
+  const pwGraphBtn = doc.querySelector("[data-piecewise-graph-open]");
+  assert.ok(pwGraphBtn, "Journey 9: Piecewise card must expose Lihat di Grafik ↗ button");
+  pwGraphBtn.click();
+  await new Promise((r) => setTimeout(r, 60));
+
+  const pwOverlay = doc.getElementById("graph-piecewise-overlay");
+  assert.ok(pwOverlay && !pwOverlay.hidden, "Journey 9: Clicking Lihat di Grafik ↗ must mount #graph-piecewise-overlay");
+  assert.ok(pwOverlay.querySelector(".graph-pw-marker.is-closed"), "Journey 9: Piecewise graph overlay must show filled ● marker");
+  assert.ok(pwOverlay.querySelector(".graph-pw-marker.is-open"), "Journey 9: Piecewise graph overlay must show hollow ○ marker");
+}
+
 assert.equal(consoleErrors.length, 0, `Console errors during Golden Journeys: ${consoleErrors.join(" | ")}`);
 
 // ---------------------------------------------------------------------------
@@ -1480,10 +1537,14 @@ async function runRealChromiumLayoutGuard(chromeBin) {
           findSamplesForExpr("\\lim_{x \\to 2} \\frac{x^2 - 4}{x - 2}")[0]?.output ||
           rustExport.solver_samples[0]?.output ||
           null,
+        piecewiseOut:
+          findSamplesForExpr("piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0)")[0]?.output || null,
       })};
       window.__MATHRA_MOCK_BLOCKS__ = [
         { id: "cr_left", x: -4.5, y: 2.0, label: null, expression: "2x + 5 = 11", history_trail: [], on_board: true, is_answer: false, is_note: false, color_tag: null, title: null, source_block_id: null },
         { id: "cr_right", x: -0.2, y: 2.0, label: null, expression: "x + y = 7", history_trail: [], on_board: true, is_answer: false, is_note: false, color_tag: null, title: null, source_block_id: null },
+        { id: "cr_proof", x: -4.5, y: -1.4, label: null, expression: "buktikan((x + 1)^2 - (x - 1)^2, 4*x)", history_trail: [], on_board: true, is_answer: false, is_note: false, color_tag: null, title: null, source_block_id: null },
+        { id: "cr_pw", x: 0.4, y: -1.4, label: null, expression: "piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0)", history_trail: [], on_board: true, is_answer: false, is_note: false, color_tag: null, title: null, source_block_id: null },
       ];
       window.__TAURI_INTERNALS__ = {
         invoke: async (cmd, args = {}) => {
@@ -1491,7 +1552,13 @@ async function runRealChromiumLayoutGuard(chromeBin) {
           const makeSnap = () => {
             const evals = {};
             for (const b of window.__MATHRA_MOCK_BLOCKS__) {
-              evals[b.id] = { ok: true, expr_latex: b.expression, interactive_latex: b.expression, display: b.expression, status: "ok", atoms: {}, subterms: [], is_matrix: false };
+              if (b.expression.startsWith("buktikan(")) {
+                evals[b.id] = { ok: true, exact: true, expr_latex: "(x+1)^2 - (x-1)^2 = 4x", interactive_latex: "", display: "Terbukti (Eksak)", latex: "\\\\text{Terbukti (Eksak)}", status: "ready_exact", atoms: {}, subterms: [], is_matrix: false };
+              } else if (b.expression.startsWith("piecewise(")) {
+                evals[b.id] = { ok: true, exact: true, expr_latex: ex.piecewiseOut?.visual?.cases_latex || "", interactive_latex: "", display: "Diskontinu lompat di x = 0", latex: "\\\\text{Diskontinu lompat}", status: "ready_exact", atoms: {}, subterms: [], is_matrix: false };
+              } else {
+                evals[b.id] = { ok: true, expr_latex: b.expression, interactive_latex: b.expression, display: b.expression, status: "ok", atoms: {}, subterms: [], is_matrix: false };
+              }
             }
             return { blocks: [...window.__MATHRA_MOCK_BLOCKS__], evaluations: evals, board_error: null, can_undo: false, can_redo: false, angle_unit: "rad" };
           };
@@ -1499,7 +1566,10 @@ async function runRealChromiumLayoutGuard(chromeBin) {
           if (cmd === "generate_question") return ex.sampleQ;
           if (cmd === "list_block_methods") return [{ id: "calc_limit", title: "Limit & Aturan L'Hopital", subtitle: "Langkah kalkulus" }];
           if (cmd === "inspect_block_actions") return { can_split: false, is_equation: true, porogapit_pair: null, mul_pair: null, has_x_var: true };
-          if (cmd === "generate_block_steps") return ex.limitOut;
+          if (cmd === "generate_block_steps") {
+            if (args.methodId === "piecewise_analysis" && ex.piecewiseOut) return ex.piecewiseOut;
+            return ex.limitOut;
+          }
           if (cmd === "upsert_board_block") {
             const blk = args.block || args;
             if (blk && blk.id) {
@@ -1590,12 +1660,16 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         };
         const boardOverflow = document.documentElement.scrollWidth - window.innerWidth;
         const boardIssues = checkVisibleRects([".topbar", ".mode-tabs", "#board-tools-dock"]);
-        // Open Keypad via real mobile toggle (if auto-hidden) and wait for slide transition to finish
+        // Open Keypad via real toggle (if auto-hidden) and wait until slide transform fully settles at x >= 0
         const keypadSidebar = document.getElementById("keypad-sidebar");
         if (keypadSidebar && keypadSidebar.classList.contains("auto-hide") && !keypadSidebar.classList.contains("peek-open")) {
-          const waitOpen = waitForTransformTransition(keypadSidebar, 360);
+          const waitOpen = waitForTransformTransition(keypadSidebar, 600);
           document.getElementById("edge-reveal-tab")?.click();
           await waitOpen;
+          const settleDeadline = Date.now() + 800;
+          while (Date.now() < settleDeadline && keypadSidebar.getBoundingClientRect().left < -1) {
+            await nextFrame();
+          }
           await nextFrame();
         }
         document.querySelector('.keypad-tab[data-kpad="templates"]')?.click();
@@ -1894,6 +1968,21 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         const graphOverflow = document.documentElement.scrollWidth - window.innerWidth;
         const graphIssues = checkVisibleRects([".topbar", "#graph-sidebar", ".graph-presets", "#curve-list"]);
 
+        // Journey 9 in Chromium: verify Buktikan card + Piecewise card -> Lihat di Grafik ↗ with ● and ○ markers
+        document.querySelector('.mode-tab[data-tab="board"]')?.click();
+        await nextFrame();
+        const hasProofCard = Boolean(document.querySelector(".proof-card-tag") && document.querySelector(".proof-status-pill.is-proven"));
+        const hasPiecewiseCard = Boolean(document.querySelector(".piecewise-card-cases") && document.querySelector("[data-piecewise-graph-open]"));
+        document.querySelector("[data-piecewise-graph-open]")?.click();
+        await new Promise((r) => setTimeout(r, 120));
+        await nextFrame();
+        await nextFrame();
+        const pwOverlayEl = document.getElementById("graph-piecewise-overlay");
+        const pwGraphOpened = Boolean(pwOverlayEl && !pwOverlayEl.hidden);
+        const pwHasClosedMarker = Boolean(pwOverlayEl?.querySelector(".graph-pw-marker.is-closed"));
+        const pwHasOpenMarker = Boolean(pwOverlayEl?.querySelector(".graph-pw-marker.is-open"));
+        const pwGraphOverflow = document.documentElement.scrollWidth - window.innerWidth;
+
         const katexErrs = document.querySelectorAll(".katex-error").length;
         return {
           proglinToggleVisible,
@@ -1910,6 +1999,12 @@ async function runRealChromiumLayoutGuard(chromeBin) {
           graphIssues,
           hasImplicitBadge,
           hasIneqBadge,
+          hasProofCard,
+          hasPiecewiseCard,
+          pwGraphOpened,
+          pwHasClosedMarker,
+          pwHasOpenMarker,
+          pwGraphOverflow,
           zoomBeforePlainWheel,
           zoomAfterPlainWheel,
           zoomAfterExtremeCtrlWheel,
@@ -1990,6 +2085,12 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         [],
         `[${vp.name}] Camera control bar layout issues: ${metrics.cameraBarIssues.join("; ")}`,
       );
+      assert.equal(metrics.hasProofCard, true, `[${vp.name}] Journey 9: Buktikan card with Terbukti pill must render on Board`);
+      assert.equal(metrics.hasPiecewiseCard, true, `[${vp.name}] Journey 9: Piecewise card with Lihat di Grafik button must render on Board`);
+      assert.equal(metrics.pwGraphOpened, true, `[${vp.name}] Journey 9: Clicking Lihat di Grafik must display #graph-piecewise-overlay`);
+      assert.equal(metrics.pwHasClosedMarker, true, `[${vp.name}] Journey 9: Piecewise graph must render filled ● marker`);
+      assert.equal(metrics.pwHasOpenMarker, true, `[${vp.name}] Journey 9: Piecewise graph must render hollow ○ marker`);
+      assert.ok(metrics.pwGraphOverflow <= 1, `[${vp.name}] Journey 9: Piecewise graph horizontal overflow: +${metrics.pwGraphOverflow}px`);
       assert.equal(metrics.katexErrs, 0, `[${vp.name}] Found ${metrics.katexErrs} .katex-error elements`);
     }
     assert.equal(pageErrors.length, 0, `Browser page/console errors: ${pageErrors.join(" | ")}`);
@@ -2017,5 +2118,5 @@ if (chromeBin) {
 console.error = origErr;
 const elapsedMs = (performance.now() - tStart).toFixed(0);
 console.log(
-  `[Layer 3] Golden User Journeys (8/8) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
+  `[Layer 3] Golden User Journeys (9/9) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
 );

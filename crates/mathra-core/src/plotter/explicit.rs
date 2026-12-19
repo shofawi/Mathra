@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::expr::Expr;
+use crate::piecewise::DomainInterval;
 
 use super::Viewport;
 
@@ -86,6 +87,60 @@ pub fn sample_curve_f64(
         out.truncate(out.len() - 2);
     }
 
+    out
+}
+
+/// Samples a single domain-restricted function `y = f(x) | cond` (e.g. `x^2 | x < 0`),
+/// strictly clamping sampling to the branch's exact `DomainInterval` and splitting around
+/// excluded points (`x != a`) with `[NaN, NaN]` so Studio Grafik 2D draws zero ghost vertical lines.
+#[must_use]
+pub fn sample_domain_restricted_curve_f64(
+    expr: &Expr,
+    domain: &DomainInterval,
+    x_var: &str,
+    env: &BTreeMap<String, f64>,
+    viewport: &Viewport,
+    config: &SamplingConfig,
+) -> Vec<f64> {
+    if domain.point_eq.is_some() {
+        // Isolated single-point branches are rendered as crisp filled markers (●) by the overlay.
+        return Vec::new();
+    }
+    let (lo_opt, _lo_inc, hi_opt, _hi_inc, mut excluded) = domain.to_graph_bounds();
+    let x_lo = lo_opt.map_or(viewport.x_min, |v| v.max(viewport.x_min));
+    let x_hi = hi_opt.map_or(viewport.x_max, |v| v.min(viewport.x_max));
+    if !x_lo.is_finite() || !x_hi.is_finite() || x_lo >= x_hi {
+        return Vec::new();
+    }
+
+    excluded.retain(|&p| p > x_lo && p < x_hi);
+    excluded.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+
+    let span = viewport.x_span();
+    let eps = (span * 1e-6).max(1e-9);
+    let mut spans: Vec<(f64, f64)> = Vec::new();
+    let mut cur_lo = x_lo;
+    for ex in excluded {
+        let left_end = ex - eps;
+        if left_end > cur_lo {
+            spans.push((cur_lo, left_end));
+        }
+        cur_lo = ex + eps;
+    }
+    if x_hi > cur_lo {
+        spans.push((cur_lo, x_hi));
+    }
+
+    let mut out = Vec::new();
+    for (idx, (a, b)) in spans.into_iter().enumerate() {
+        if idx > 0 && !out.is_empty() {
+            out.push(f64::NAN);
+            out.push(f64::NAN);
+        }
+        let sub_vp = Viewport::new(a, b, viewport.y_min, viewport.y_max, viewport.width_px, viewport.height_px);
+        let pts = sample_curve_f64(expr, x_var, env, &sub_vp, config);
+        out.extend(pts);
+    }
     out
 }
 

@@ -257,6 +257,9 @@ pub fn parse_graph_expr_2d(input: &str) -> Result<ParsedGraphExpr, String> {
     if trimmed.len() > 4_096 {
         return Err("Rumus terlalu panjang untuk digambar.".to_string());
     }
+    if let Some((rhs, _domain)) = crate::piecewise::split_domain_restricted_graph_expr(trimmed) {
+        return Ok(ParsedGraphExpr::Explicit { rhs });
+    }
 
     match split_top_level_relation(trimmed)? {
         None => {

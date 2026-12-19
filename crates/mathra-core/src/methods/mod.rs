@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::calculus::IntegralVisualTrace;
 use crate::human_methods::HumanVisualTrace;
 use crate::inequality::InequalityVisualTrace;
+use crate::piecewise::PiecewiseVisualTrace;
 use crate::radix::RadixVisualTrace;
 use crate::steps::{ColumnMulTrace, LinearStep, PorogapitTrace};
 
@@ -367,6 +368,12 @@ pub enum MethodStepsOutput {
         method_title: String,
         summary_latex: String,
         visual: HumanVisualTrace,
+        steps: Vec<LinearStep>,
+    },
+    PiecewiseVisual {
+        method_title: String,
+        summary_latex: String,
+        visual: PiecewiseVisualTrace,
         steps: Vec<LinearStep>,
     },
 }

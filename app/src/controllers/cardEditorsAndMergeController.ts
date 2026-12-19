@@ -420,7 +420,11 @@ export function mountCardEditorsAndMergeController(ctx: AppContext): void {
   // Multi-line systems (`eq1 ; eq2`) or `jika(...)` open cleanly as stacked rows in Composer.
   const openInlineCardEditor = (block: MathBlock, anchorRect: DOMRect) => {
     const parsedComposer = parseCanonicalToComposer(block.expression);
-    if (parsedComposer.premises.length >= 2 || parsedComposer.targets.length > 0) {
+    if (
+      parsedComposer.premises.length >= 2 ||
+      parsedComposer.targets.length > 0 ||
+      parsedComposer.intentOverride === "proof"
+    ) {
       ctx.actions.closeOverlay();
       ctx.actions.loadBlockIntoComposerForEdit(block);
       return;

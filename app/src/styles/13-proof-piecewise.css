@@ -1,0 +1,382 @@
+/* ============================================================================
+ * 13-proof-piecewise.css
+ * Styling for Mode Buktikan (Identity Proof cards & status badges),
+ * Fungsi Sebagian (Piecewise cards & step continuity stage),
+ * Live Intent Pill variants, and Studio Grafik 2D endpoint markers (● / ○).
+ * Light & Dark palettes are WCAG AA (>= 4.5:1) verified.
+ * ============================================================================ */
+
+/* Live Intent Pill variants for Buktikan & Fungsi Sebagian */
+.composer-intent-pill[data-intent-kind="proof"] {
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f5c56;
+  border-color: rgba(15, 118, 110, 0.34);
+}
+[data-theme="dark"] .composer-intent-pill[data-intent-kind="proof"] {
+  background: rgba(45, 212, 191, 0.16);
+  color: #5eead4;
+  border-color: rgba(45, 212, 191, 0.4);
+}
+
+.composer-intent-pill[data-intent-kind="piecewise"] {
+  background: rgba(109, 40, 217, 0.11);
+  color: #5b21b6;
+  border-color: rgba(109, 40, 217, 0.34);
+}
+[data-theme="dark"] .composer-intent-pill[data-intent-kind="piecewise"] {
+  background: rgba(167, 139, 250, 0.18);
+  color: #ddd6fe;
+  border-color: rgba(167, 139, 250, 0.42);
+}
+
+/* Proof card (`buktikan(...)`) */
+.proof-card-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proof-card-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.proof-card-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(34, 48, 140, 0.1);
+  color: #1e3a8a;
+  border: 1px solid rgba(34, 48, 140, 0.24);
+}
+[data-theme="dark"] .proof-card-tag {
+  background: rgba(96, 165, 250, 0.18);
+  color: #bfdbfe;
+  border-color: rgba(147, 197, 253, 0.36);
+}
+
+.proof-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+.proof-status-pill.is-proven {
+  background: #dcfce7;
+  color: #14532d;
+  border-color: #86efac;
+}
+[data-theme="dark"] .proof-status-pill.is-proven {
+  background: rgba(22, 101, 52, 0.48);
+  color: #bbf7d0;
+  border-color: rgba(74, 222, 128, 0.48);
+}
+
+.proof-status-pill.is-disproven {
+  background: #fee2e2;
+  color: #7f1d1d;
+  border-color: #fca5a5;
+}
+[data-theme="dark"] .proof-status-pill.is-disproven {
+  background: rgba(127, 29, 29, 0.56);
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+.proof-status-pill.is-numeric {
+  background: #fef3c7;
+  color: #78350f;
+  border-color: #fcd34d;
+}
+[data-theme="dark"] .proof-status-pill.is-numeric {
+  background: rgba(120, 53, 15, 0.56);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.5);
+}
+
+.proof-status-pill.is-pending {
+  background: #e2e8f0;
+  color: #1e293b;
+  border-color: #cbd5e1;
+}
+[data-theme="dark"] .proof-status-pill.is-pending {
+  background: rgba(51, 65, 85, 0.65);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.4);
+}
+
+.proof-card-formula {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
+
+/* Piecewise card (`piecewise(...)`) */
+.piecewise-card-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.piecewise-card-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.piecewise-card-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(109, 40, 217, 0.11);
+  color: #5b21b6;
+  border: 1px solid rgba(109, 40, 217, 0.28);
+}
+[data-theme="dark"] .piecewise-card-tag {
+  background: rgba(139, 92, 246, 0.22);
+  color: #ddd6fe;
+  border-color: rgba(167, 139, 250, 0.42);
+}
+
+.piecewise-branch-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted, #475569);
+}
+
+.piecewise-card-cases {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+}
+
+.piecewise-card-actions {
+  margin-top: 6px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.piecewise-graph-jump-btn {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 8px;
+}
+
+/* Piecewise visual stage inside step cards */
+.piecewise-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(109, 40, 217, 0.05);
+  border: 1px solid rgba(109, 40, 217, 0.18);
+  margin-bottom: 10px;
+}
+[data-theme="dark"] .piecewise-stage {
+  background: rgba(139, 92, 246, 0.1);
+  border-color: rgba(167, 139, 250, 0.26);
+}
+
+.piecewise-stage-cases {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+}
+
+.piecewise-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.piecewise-warning-item {
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #fef3c7;
+  color: #78350f;
+  border: 1px solid #fcd34d;
+}
+[data-theme="dark"] .piecewise-warning-item {
+  background: rgba(120, 53, 15, 0.52);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.piecewise-table-wrap {
+  overflow-x: auto;
+}
+
+.piecewise-cont-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.piecewise-cont-table th,
+.piecewise-cont-table td {
+  padding: 5px 7px;
+  text-align: left;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+  white-space: nowrap;
+}
+.piecewise-cont-table th {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted, #475569);
+}
+
+.piecewise-cont-pill {
+  display: inline-flex;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.piecewise-cont-pill.is-cont {
+  background: #dcfce7;
+  color: #14532d;
+}
+[data-theme="dark"] .piecewise-cont-pill.is-cont {
+  background: rgba(22, 101, 52, 0.55);
+  color: #bbf7d0;
+}
+.piecewise-cont-pill.is-jump {
+  background: #fee2e2;
+  color: #7f1d1d;
+}
+[data-theme="dark"] .piecewise-cont-pill.is-jump {
+  background: rgba(127, 29, 29, 0.58);
+  color: #fecaca;
+}
+.piecewise-cont-pill.is-hole {
+  background: #fef3c7;
+  color: #78350f;
+}
+[data-theme="dark"] .piecewise-cont-pill.is-hole {
+  background: rgba(120, 53, 15, 0.58);
+  color: #fde68a;
+}
+
+.piecewise-stage-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.piecewise-marker-legend {
+  font-size: 11.5px;
+  color: var(--ink-muted, #475569);
+}
+
+/* Studio Grafik 2D Piecewise endpoint overlay (`●` filled & `○` hollow markers) */
+.graph-piecewise-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  overflow: hidden;
+}
+
+.graph-pw-marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.graph-pw-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  box-sizing: border-box;
+  border: 2.5px solid #22308c;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+[data-theme="dark"] .graph-pw-dot {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.88);
+}
+
+.graph-pw-marker.is-closed .graph-pw-dot {
+  background: #22308c;
+}
+[data-theme="dark"] .graph-pw-marker.is-closed .graph-pw-dot {
+  background: #38bdf8;
+}
+
+.graph-pw-marker.is-open .graph-pw-dot {
+  background: #ffffff;
+}
+[data-theme="dark"] .graph-pw-marker.is-open .graph-pw-dot {
+  background: #0f172a;
+}
+
+.graph-pw-label {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f172a;
+  border: 1px solid rgba(34, 48, 140, 0.25);
+}
+[data-theme="dark"] .graph-pw-label {
+  background: rgba(15, 23, 42, 0.9);
+  color: #f1f5f9;
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.graph-pw-badge {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(calc(100% - 28px), 440px);
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.94);
+  color: #1e293b;
+  border: 1px solid rgba(109, 40, 217, 0.3);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12);
+}
+[data-theme="dark"] .graph-pw-badge {
+  background: rgba(15, 23, 42, 0.92);
+  color: #f1f5f9;
+  border-color: rgba(167, 139, 250, 0.42);
+}
+
+.graph-pw-badge-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}

@@ -17,8 +17,10 @@ pub mod linalg;
 pub mod methods;
 pub mod number_theory;
 pub mod ode_num;
+pub mod piecewise;
 pub mod plotter;
 pub mod proglin;
+pub mod proof;
 pub mod radix;
 pub mod senior_high;
 pub mod shortcuts;
@@ -108,12 +110,19 @@ pub use junior_high::{
     is_circle_similarity_expr_str, is_geo_transform_expr_str, is_junior_high_direct_expr_str,
     is_venn_expr_str,
 };
+pub use piecewise::{
+    DomainInterval, MAX_PIECEWISE_BRANCHES, ParsedPiecewise, ParsedPiecewiseBranch,
+    PiecewiseBoundaryMarker, PiecewiseBranchDto, PiecewiseContinuityItem, PiecewiseContinuityKind,
+    PiecewiseEvalResult, PiecewiseVisualTrace, eval_piecewise_str, is_piecewise_str,
+    parse_domain_condition, parse_piecewise_str, piecewise_expr_to_latex,
+    split_domain_restricted_graph_expr,
+};
 pub use plotter::{
     BatchedCurvesF32, GraphExprKind, GridTicks, ImplicitGraphSample, ImplicitSamplingConfig,
     InequalityOp, ParsedGraphExpr, SamplingConfig, Viewport, classify_graph_expr,
     compute_grid_ticks, extract_graph_parameters, find_intersections, find_roots,
     heckbert_nice_num, parse_graph_expr_2d, sample_curve_f64, sample_curves_batch_f32,
-    sample_implicit_graph,
+    sample_domain_restricted_curve_f64, sample_implicit_graph,
 };
 pub use radix::{
     RadixBitRow, RadixBitWeight, RadixDivRow, RadixEvalResult, RadixNibble, RadixVisualTrace,
@@ -122,6 +131,10 @@ pub use radix::{
 pub use proglin::{
     LinearProgVisualTrace, LpCornerPoint, LpLineSpec, eval_linear_prog_selidik_str,
     eval_linear_prog_str,
+};
+pub use proof::{
+    ProofEvalResult, ProofStatus, eval_proof_str, is_proof_str, parse_proof_str,
+    proof_expr_to_latex,
 };
 pub use senior_high::{
     BinomialBarItem, ComplexArgandVisualTrace, FuncCompInvVisualTrace, ProbBayesBinomVisualTrace,

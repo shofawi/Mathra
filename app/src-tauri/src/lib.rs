@@ -11,20 +11,21 @@ use mathra_core::{
     AngleUnit, BinaryOp, BoardHistory, BoardState, CardTransform, ColumnMulTrace, EquationOutcome,
     ExactValue, GridTicks, HistogramBin, LineEquation, LinearEquationTrace, LinearStep, MathBlock,
     MathError, MethodInfo, MethodStepsOutput, NormalProbResult, ParsedGraphExpr, Point2D,
-    PorogapitTrace, RadixEvalResult, RegressionResult, SamplingConfig, Slope, StatsSummary,
+    PorogapitTrace, ProofStatus, RadixEvalResult, RegressionResult, SamplingConfig, Slope, StatsSummary,
     SubtermInfo, TTestResult, Vec2D, Viewport, analyze_conic_str, analyze_segment,
     attach_unit_to_expr, available_methods, build_histogram, compute_grid_ticks,
     compute_normal_probability, eval_calculus_str, eval_conditional_str, eval_ellipsis_series_str,
-    eval_human_direct_expr_str, eval_radix_expr_str,
+    eval_human_direct_expr_str, eval_piecewise_str, eval_proof_str, eval_radix_expr_str,
     eval_unit_expr_str, eval_unit_expr_with_target, expr_str_to_interactive_latex,
     expr_str_to_latex, extract_graph_parameters, extract_integer_binary_pair, find_intersections,
     find_roots, generate_column_multiplication, generate_porogapit, generate_steps_by_method,
     has_unfilled_placeholder, is_calculus_str, is_conditional_str, is_conic_equation_str,
     is_ellipsis_series_str, is_equation_str, is_human_direct_expr_str,
-    is_inequality_str, is_ode_str, is_radix_expr_str, is_system_str, is_unit_expr_str,
+    is_inequality_str, is_ode_str, is_piecewise_str, is_proof_str, is_radix_expr_str, is_system_str, is_unit_expr_str,
     list_editable_atoms, list_subterms, one_sample_t_test, parse_expr, parse_graph_expr_2d,
-    polynomial_regression, sample_curves_batch_f32, solve_equation_str, solve_inequality_str,
-    solve_linear_equation, solve_ode_rk4, solve_system_str, split_expr_str, summarize,
+    polynomial_regression, sample_curve_f64, sample_domain_restricted_curve_f64,
+    solve_equation_str, solve_inequality_str, solve_linear_equation, solve_ode_rk4,
+    solve_system_str, split_domain_restricted_graph_expr, split_expr_str, summarize,
     with_angle_unit,
 };
 use serde::Serialize;
@@ -183,6 +184,76 @@ fn build_snapshot_inner(history: &BoardHistory) -> BoardSnapshot {
                         error: Some(MathError::IncompleteExpression.to_string()),
                         subterms,
                         atoms,
+                    }
+                } else if is_proof_str(&block.expression) {
+                    match eval_proof_str(&block.expression, &env) {
+                        Ok(res) => EvalDto {
+                            ok: true,
+                            exact: res.status != ProofStatus::NumericallyConsistent,
+                            status: if res.status == ProofStatus::NumericallyConsistent {
+                                "ready_decimal".into()
+                            } else {
+                                "ready_exact".into()
+                            },
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex: res.expr_latex,
+                            interactive_latex: String::new(),
+                            display: res.display,
+                            latex: res.summary_latex,
+                            approx_f64: None,
+                            error: None,
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
+                        Err(e) => EvalDto {
+                            ok: false,
+                            exact: false,
+                            status: "error".into(),
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex: mathra_core::proof_expr_to_latex(&block.expression),
+                            interactive_latex: String::new(),
+                            display: String::new(),
+                            latex: String::new(),
+                            approx_f64: None,
+                            error: Some(e.to_string()),
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
+                    }
+                } else if is_piecewise_str(&block.expression) {
+                    match eval_piecewise_str(&block.expression, &env) {
+                        Ok(res) => EvalDto {
+                            ok: true,
+                            exact: true,
+                            status: "ready_exact".into(),
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex: res.expr_latex,
+                            interactive_latex: String::new(),
+                            display: res.display,
+                            latex: res.summary_latex,
+                            approx_f64: res.visual.eval_point.as_ref().map(|(_, y, _, _)| *y),
+                            error: None,
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
+                        Err(e) => EvalDto {
+                            ok: false,
+                            exact: false,
+                            status: "error".into(),
+                            is_matrix: false,
+                            is_system: false,
+                            expr_latex: mathra_core::piecewise_expr_to_latex(&block.expression),
+                            interactive_latex: String::new(),
+                            display: String::new(),
+                            latex: String::new(),
+                            approx_f64: None,
+                            error: Some(e.to_string()),
+                            subterms: Vec::new(),
+                            atoms: BTreeMap::new(),
+                        },
                     }
                 } else if is_conditional_str(&block.expression) {
                     match eval_conditional_str(&block.expression, &env) {
@@ -1263,33 +1334,35 @@ fn sample_curves_binary(
     let viewport = Viewport::new(x_min, x_max, y_min, y_max, width_px, height_px);
     let cfg = SamplingConfig::default();
 
-    let mut parsed = Vec::with_capacity(expressions.len());
-    let mut valid_indices = Vec::with_capacity(expressions.len());
-    for (idx, src) in expressions.iter().enumerate() {
-        let trimmed = src.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Ok(ParsedGraphExpr::Explicit { rhs }) = parse_graph_expr_2d(trimmed) {
-            parsed.push(rhs);
-            valid_indices.push(idx);
-        }
-    }
+    let mut buffer: Vec<f32> = Vec::new();
+    let mut full_ranges = vec![(0u32, 0u32); expressions.len()];
 
-    let expr_refs: Vec<_> = parsed.iter().collect();
-    let batch = with_angle_unit(unit, || {
-        sample_curves_batch_f32(&expr_refs, "x", &env, &viewport, &cfg)
+    with_angle_unit(unit, || {
+        for (idx, src) in expressions.iter().enumerate() {
+            let trimmed = src.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let pts = if let Some((rhs, domain)) = split_domain_restricted_graph_expr(trimmed) {
+                sample_domain_restricted_curve_f64(&rhs, &domain, "x", &env, &viewport, &cfg)
+            } else if let Ok(ParsedGraphExpr::Explicit { rhs }) = parse_graph_expr_2d(trimmed) {
+                sample_curve_f64(&rhs, "x", &env, &viewport, &cfg)
+            } else {
+                continue;
+            };
+            if !buffer.is_empty() {
+                buffer.push(f32::NAN);
+                buffer.push(f32::NAN);
+            }
+            let start = buffer.len() as u32;
+            buffer.extend(pts.into_iter().map(|v| v as f32));
+            let end = buffer.len() as u32;
+            full_ranges[idx] = (start, end);
+        }
     });
 
-    // Map ranges back to input expression count (invalid/empty expressions get (0, 0)).
-    let mut full_ranges = vec![(0u32, 0u32); expressions.len()];
-    for (valid_pos, &orig_idx) in valid_indices.iter().enumerate() {
-        let (s, e) = batch.curve_ranges[valid_pos];
-        full_ranges[orig_idx] = (s as u32, e as u32);
-    }
-
     let header_bytes = 4 + full_ranges.len() * 8;
-    let body_bytes = batch.buffer.len() * 4;
+    let body_bytes = buffer.len() * 4;
     let mut bytes = Vec::with_capacity(header_bytes + body_bytes);
 
     bytes.extend_from_slice(&(full_ranges.len() as u32).to_le_bytes());
@@ -1297,7 +1370,7 @@ fn sample_curves_binary(
         bytes.extend_from_slice(&start.to_le_bytes());
         bytes.extend_from_slice(&end.to_le_bytes());
     }
-    for v in batch.buffer {
+    for v in buffer {
         bytes.extend_from_slice(&v.to_le_bytes());
     }
 

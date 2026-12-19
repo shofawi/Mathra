@@ -26,6 +26,7 @@ import {
   renderRadixVisualStage,
   renderTrigUnitCircleMarkup,
 } from "../svgRenderers";
+import { parsePiecewiseForCard, renderPiecewiseVisualStage } from "../ui/specialCardRenderers";
 import {
   type AddSubOp,
   type FracOp,
@@ -889,6 +890,22 @@ export function mountCardContextMenuController(ctx: AppContext): void {
                     `${i + 1}. ${st.description}: ${st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`}`,
                 ),
               ].join("\n");
+            } else if (out.kind === "piecewise_visual") {
+              playerSteps = out.steps.length;
+              const stageHtml = renderPiecewiseVisualStage(out.visual, block.expression, renderStepMathHtml);
+              bodyHtml = wrapWithStepPlayer(
+                playerSteps,
+                `${stageHtml}${renderStepsListSectionHtml(out.steps)}`,
+                false,
+              );
+              summaryText = ev?.ok && ev.display ? ev.display : out.summary_latex;
+              fullStepsText = [
+                `${out.method_title} (${block.expression})`,
+                ...out.steps.map(
+                  (st, i) =>
+                    `${i + 1}. ${st.description}: ${st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`}`,
+                ),
+              ].join("\n");
             } else if (out.kind === "human_visual") {
               playerSteps = out.steps.length;
               const stageHtml = renderHumanVisualStage(out.visual, renderStepMathHtml);
@@ -1066,6 +1083,10 @@ export function mountCardContextMenuController(ctx: AppContext): void {
     if (/^(?:proglin|linearprog)\s*\(/i.test(block.expression.trim())) {
       addAction("Lihat Daerah di Grafik ↗", () => {
         void ctx.actions.openProglinInGraph(block.expression);
+      });
+    } else if (parsePiecewiseForCard(block.expression)) {
+      addAction("Lihat di Grafik ↗", () => {
+        void ctx.actions.openPiecewiseInGraph(block.expression);
       });
     } else if (actions.has_x_var) {
       addAction("Gambar di grafik", () => {

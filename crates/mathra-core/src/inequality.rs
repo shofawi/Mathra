@@ -205,7 +205,7 @@ pub fn split_chained_inequality(input: &str) -> Option<(String, IneqOp, String, 
 /// Returns `true` if `input` is a top-level single or chained inequality (`<`, `>`, `≤`, `≥`).
 #[must_use]
 pub fn is_inequality_str(input: &str) -> bool {
-    !crate::conditional::is_conditional_str(input)
+    !crate::conditional::is_conditional_str(input) && !crate::proof::is_proof_str(input) && !crate::piecewise::is_piecewise_str(input)
         && !is_calculus_str(input)
         && !is_ode_str(input)
         && (split_top_level_inequality(input).is_some()

@@ -103,8 +103,22 @@ function splitTopRelation(raw: string): { lhs: string; op: RelOp; rhs: string } 
   return { lhs, op: found.op, rhs };
 }
 
+function stripDomainRestriction(raw: string): string | null {
+  const s = raw.trim();
+  const barIdx = s.indexOf("|");
+  if (barIdx <= 0 || s.indexOf("|", barIdx + 1) !== -1) return null;
+  const lhs = s.slice(0, barIdx).trim();
+  const rhs = s.slice(barIdx + 1).trim();
+  if (!lhs || !rhs) return null;
+  if (/^(?:lainnya|else|otherwise|selainnya)$/i.test(rhs) || /(?:<=|>=|!=|≤|≥|≠|\\leq|\\geq|\\le|\\ge|\\neq|\\ne|[<>=])/.test(rhs)) {
+    return lhs;
+  }
+  return null;
+}
+
 /** Classifies a Studio Grafik input string into `explicit`, `implicit`, or `inequality_2d`. */
 export function classifyGraphExpression(raw: string): GraphExprKind {
+  if (stripDomainRestriction(raw) !== null) return "explicit";
   const split = splitTopRelation(raw);
   if (split === null) return "explicit";
   if (split === "multiple" || split === "empty_side") {
@@ -132,7 +146,8 @@ export function extractClientGraphParameters(expressions: string[]): string[] {
   const found = new Set<string>();
   const identRe = /[a-zA-Z\u0370-\u03FF][a-zA-Z0-9_\u0370-\u03FF]*/g;
   for (const raw of expressions) {
-    const cleaned = normalizeRelationInput(raw).replace(/\\[a-zA-Z]+/g, " ");
+    const baseExpr = stripDomainRestriction(raw) ?? raw;
+    const cleaned = normalizeRelationInput(baseExpr).replace(/\\[a-zA-Z]+/g, " ");
     let m: RegExpExecArray | null;
     while ((m = identRe.exec(cleaned)) !== null) {
       const name = m[0];

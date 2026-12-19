@@ -154,6 +154,7 @@ const VALID_OUTPUT_KINDS = new Set([
   "inequality_visual",
   "radix_visual",
   "human_visual",
+  "piecewise_visual",
 ]);
 
 function validateMethodOutput(sample) {
@@ -202,6 +203,19 @@ function validateMethodOutput(sample) {
       break;
     case "human_visual":
       assert.ok(out.visual && typeof out.visual.kind === "string", `${ctx}: human_visual.visual.kind required`);
+      break;
+    case "piecewise_visual":
+      assert.ok(out.visual && Array.isArray(out.visual.branches), `${ctx}: piecewise_visual.visual.branches required`);
+      checkLatexStrict(out.visual.cases_latex, `${ctx}::visual.cases_latex`, true);
+      for (const b of out.visual.branches) {
+        checkLatexStrict(b.expr_latex, `${ctx}::branch.expr_latex`, false);
+        checkLatexStrict(b.cond_latex, `${ctx}::branch.cond_latex`, false);
+      }
+      for (const c of out.visual.continuities || []) {
+        checkLatexStrict(c.left_limit_latex, `${ctx}::cont.left`, false);
+        checkLatexStrict(c.right_limit_latex, `${ctx}::cont.right`, false);
+        checkLatexStrict(c.value_latex, `${ctx}::cont.val`, false);
+      }
       break;
     case "radix_visual":
       assert.ok(out.visual && typeof out.visual.dec_str === "string", `${ctx}: radix_visual.visual.dec_str required`);

@@ -374,6 +374,7 @@ fn test_full_catalog_coexistence_on_single_board() {
                 MethodStepsOutput::AlgebraVisual { steps, .. } => assert!(!steps.is_empty()),
                 MethodStepsOutput::RadixVisual { steps, .. } => assert!(!steps.is_empty()),
                 MethodStepsOutput::HumanVisual { steps, .. } => assert!(!steps.is_empty()),
+                MethodStepsOutput::PiecewiseVisual { steps, .. } => assert!(!steps.is_empty()),
             }
             total_methods_executed += 1;
         }
@@ -998,6 +999,51 @@ fn test_full_prefix_and_boundary_anti_collision_matrix() {
         assert!(
             !ms.iter().any(|m| mathra_core::is_shortcut_method_id(&m.id)),
             "shortcut unexpectedly hijacked `{non_shortcut}`: {:?}",
+            ms.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()
+        );
+    }
+
+    // 12) v0.3.2 Tahap 2: `buktikan(...)` and `piecewise(...)` (plus aliases) must never
+    //     collide with equations, systems, inequalities, `jika(...)`, or `proglin(...)`.
+    for expr in [
+        "buktikan((x + 1)^2 - (x - 1)^2, 4*x)",
+        "buktikan(sin(x)/(1 + cos(x)) + (1 + cos(x))/sin(x), 2*csc(x))",
+        "buktikan(tan(x) + cot(x), sec(x)*csc(x))",
+        "buktikan((x + 2)^2, x^2 + 4)",
+        "Buktikan (x + 1)^2 - (x - 1)^2 = 4*x",
+    ] {
+        assert!(mathra_core::is_proof_str(expr), "must detect proof: `{expr}`");
+        assert!(!is_equation_str(expr), "proof must not collide with equation: `{expr}`");
+        assert!(!is_system_str(expr), "proof must not collide with system: `{expr}`");
+        assert!(!is_inequality_str(expr), "proof must not collide with inequality: `{expr}`");
+        assert!(!mathra_core::is_conditional_str(expr), "proof must not collide with conditional: `{expr}`");
+        assert!(!mathra_core::is_piecewise_str(expr), "proof must not collide with piecewise: `{expr}`");
+        let ms = available_methods(expr, &empty);
+        assert_eq!(
+            ms.first().map(|m| m.id.as_str()),
+            Some("proof_identity"),
+            "expected proof_identity for `{expr}`, got {:?}",
+            ms.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()
+        );
+    }
+
+    for expr in [
+        "piecewise(x^2 | x < 1 ; 2 - x | x >= 1)",
+        "piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0)",
+        "piecewise(x + 1 | x != 1 ; 5 | x = 1, x = 1)",
+        "jika(f(x) = piecewise(x^2 | x < 1 ; 3x - 1 | x >= 1), f(1))",
+    ] {
+        assert!(mathra_core::is_piecewise_str(expr), "must detect piecewise: `{expr}`");
+        assert!(!is_equation_str(expr), "piecewise must not collide with equation: `{expr}`");
+        assert!(!is_system_str(expr), "piecewise must not collide with system: `{expr}`");
+        assert!(!is_inequality_str(expr), "piecewise must not collide with inequality: `{expr}`");
+        assert!(!mathra_core::is_conditional_str(expr), "piecewise must not collide with conditional: `{expr}`");
+        assert!(!mathra_core::is_proof_str(expr), "piecewise must not collide with proof: `{expr}`");
+        let ms = available_methods(expr, &empty);
+        assert_eq!(
+            ms.first().map(|m| m.id.as_str()),
+            Some("piecewise_analysis"),
+            "expected piecewise_analysis for `{expr}`, got {:?}",
             ms.iter().map(|m| m.id.as_str()).collect::<Vec<_>>()
         );
     }

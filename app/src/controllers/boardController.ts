@@ -38,6 +38,7 @@ import {
   parseConditionalForCard,
   parseProglinForCard,
 } from "../ui/composerModel";
+import { renderSpecialBoardCardBody } from "../ui/specialCardRenderers";
 import { getAppSettings } from "../config/settings";
 import {
   escapeHtml,
@@ -850,13 +851,18 @@ export function mountBoardController(ctx: AppContext): void {
       const condParts = !block.is_answer ? parseConditionalForCard(block.expression) : null;
       const proglinParts =
         !block.is_answer && !condParts ? parseProglinForCard(block.expression) : null;
+      const specialCard =
+        !block.is_answer && !condParts && !proglinParts
+          ? renderSpecialBoardCardBody(block.expression, ev, renderKatexHtml)
+          : null;
       const isEllipsisSeries =
         !block.is_answer &&
         !condParts &&
         !proglinParts &&
+        !specialCard &&
         /(?:\.\.\.|…|\\dots|\\cdots|\\ldots)/.test(block.expression);
       const exprLatex = !block.is_answer && ev?.interactive_latex ? ev.interactive_latex : ev?.expr_latex || block.expression;
-      const useInteractive = !block.is_answer && !condParts && !proglinParts && Boolean(ev?.interactive_latex);
+      const useInteractive = !block.is_answer && !condParts && !proglinParts && !specialCard && Boolean(ev?.interactive_latex);
       const exprBodyHtml = condParts
         ? `<div class="cond-card-block">
             <div class="cond-card-row">
@@ -883,7 +889,9 @@ export function mountBoardController(ctx: AppContext): void {
                   .join("")}</div>
               </div>
             </div>`
-          : renderKatexHtml(exprLatex, useInteractive);
+          : specialCard
+            ? specialCard.bodyHtml
+            : renderKatexHtml(exprLatex, useInteractive);
       const proglinActionHtml = proglinParts
         ? `<div class="proglin-card-actions">
             <button
@@ -894,7 +902,7 @@ export function mountBoardController(ctx: AppContext): void {
               title="Buka daerah kendala dan titik optimum di Studio Grafik 2D"
             >Lihat Daerah di Grafik ↗</button>
           </div>`
-        : "";
+        : specialCard?.actionHtml ?? "";
       const subterms = ev?.subterms ?? [];
       const subtermHtml = subterms.length
         ? `<div class="subterm-strip has-subterms">${subterms
@@ -915,7 +923,9 @@ export function mountBoardController(ctx: AppContext): void {
             ? "bersyarat"
             : proglinParts
               ? "proglin"
-              : isEllipsisSeries
+              : specialCard
+                ? specialCard.badge
+                : isEllipsisSeries
                 ? "deret"
                 : CARD_SHAPE_LABELS[shape];
       const displayMeta = block.title?.trim() || defaultBadge;

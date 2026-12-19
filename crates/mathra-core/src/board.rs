@@ -17,6 +17,8 @@ use crate::expr::{
 use crate::human_methods::{eval_human_direct_expr_str, is_human_direct_expr_str};
 use crate::inequality::{is_inequality_str, solve_inequality_str};
 use crate::ode_num::{is_ode_str, solve_ode_rk4};
+use crate::piecewise::{eval_piecewise_str, is_piecewise_str};
+use crate::proof::{eval_proof_str, is_proof_str};
 use crate::radix::{eval_radix_expr_str, is_radix_expr_str};
 use crate::steps::LinearSolution;
 use crate::system::{
@@ -443,7 +445,13 @@ impl BoardState {
             }
         }
 
-        let (ans_expr, ans_label) = if is_conditional_str(&source.expression) {
+        let (ans_expr, ans_label) = if is_proof_str(&source.expression) {
+            let res = eval_proof_str(&source.expression, &env)?;
+            (res.display, None)
+        } else if is_piecewise_str(&source.expression) {
+            let res = eval_piecewise_str(&source.expression, &env)?;
+            (res.display, None)
+        } else if is_conditional_str(&source.expression) {
             let res = eval_conditional_str(&source.expression, &env)?;
             (res.display, None)
         } else if is_ellipsis_series_str(&source.expression) {
@@ -577,6 +585,14 @@ impl BoardState {
         for (idx, block) in self.blocks.iter().enumerate() {
             if block.is_note {
                 parsed.push(Err(MathError::InvalidStepInput("note".to_string())));
+                continue;
+            }
+            if is_proof_str(&block.expression) {
+                parsed.push(Err(MathError::InvalidStepInput("proof".to_string())));
+                continue;
+            }
+            if is_piecewise_str(&block.expression) {
+                parsed.push(Err(MathError::InvalidStepInput("piecewise".to_string())));
                 continue;
             }
             if is_conditional_str(&block.expression) {

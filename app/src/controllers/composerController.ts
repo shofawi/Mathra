@@ -15,6 +15,7 @@ import {
   createEmptyComposerDraft,
   cycleIntentOverride,
   detectComposerIntent,
+  detectTopLevelRelation,
   loadComposerZoom,
   normalizeComposerDraft,
   parseCanonicalToComposer,
@@ -258,15 +259,27 @@ export function mountComposerController(ctx: AppContext): void {
       composerShell.classList.toggle("is-multiline", isMulti);
     }
     const isProglin = info.intent === "proglin";
+    const isPiecewise = info.intent === "piecewise";
+    const isProof = info.intent === "proof";
     if (premisesLabel) {
-      premisesLabel.hidden = !isMulti;
-      premisesLabel.textContent = isProglin ? "Kendala" : "Diketahui";
+      premisesLabel.hidden = !isMulti && !isProof;
+      premisesLabel.textContent = isProglin
+        ? "Kendala"
+        : isPiecewise
+          ? "Cabang fungsi"
+          : isProof
+            ? "Identitas"
+            : "Diketahui";
     }
     if (targetsSection) {
       targetsSection.hidden = draft.targets.length === 0;
     }
     if (targetsLabel) {
-      targetsLabel.textContent = isProglin ? "Fungsi tujuan" : "Cari nilai";
+      targetsLabel.textContent = isProglin
+        ? "Fungsi tujuan"
+        : isPiecewise
+          ? "Evaluasi titik"
+          : "Cari nilai";
     }
     if (proglinGoalToggle) {
       proglinGoalToggle.hidden = !isProglin;
@@ -355,7 +368,7 @@ export function mountComposerController(ctx: AppContext): void {
       if (
         !raw ||
         (!raw.includes("\n") &&
-          !/^(?:jika|diketahui|misal|maksimalkan|minimalkan|kendala)/i.test(raw.trim()))
+          !/^(?:jika|diketahui|misal|maksimalkan|minimalkan|kendala|buktikan|prove)/i.test(raw.trim()))
       ) {
         return;
       }
@@ -642,8 +655,8 @@ export function mountComposerController(ctx: AppContext): void {
       ? Math.max(16, insets.left)
       : Math.max(insets.left + 24, Math.min(vp.width * 0.16, 120));
     const anchorScreenY = Math.max(insets.top + 16, 82);
-    const estW = compiled.isProglin ? 310 : compiled.isConditional ? 280 : 250;
-    const estH = compiled.isProglin ? 185 : compiled.isConditional ? 148 : 118;
+    const estW = compiled.isProglin || compiled.isPiecewise ? 310 : compiled.isConditional || compiled.isProof ? 280 : 250;
+    const estH = compiled.isProglin || compiled.isPiecewise ? 185 : compiled.isConditional ? 148 : 118;
     const cols = isNarrow ? 1 : 2;
     try {
       let latestSnap = ctx.state.latestSnapshot;
@@ -702,7 +715,17 @@ export function mountComposerController(ctx: AppContext): void {
 
   // Composer top controls
   intentPill?.addEventListener("click", () => {
-    draft.intentOverride = cycleIntentOverride(draft.intentOverride);
+    readLiveValuesIntoDraft();
+    const nonEmpty = draft.premises.map((p) => p.trim()).filter(Boolean);
+    const isSingleEq =
+      nonEmpty.length === 1 &&
+      draft.targets.length === 0 &&
+      detectTopLevelRelation(nonEmpty[0]) === "eq";
+    if (isSingleEq) {
+      draft.intentOverride = draft.intentOverride === "proof" ? "auto" : "proof";
+    } else {
+      draft.intentOverride = cycleIntentOverride(draft.intentOverride);
+    }
     updateIntentAndLayoutUi();
     const info = detectComposerIntent(draft);
     showToast(info.label ? `Mode baca: ${info.label}` : "Mode baca: Otomatis");
@@ -821,9 +844,13 @@ export function mountComposerController(ctx: AppContext): void {
     showToast(
       info.intent === "proglin"
         ? "Soal Program Linear sudah disusun di kotak soal. Ketuk Taruh untuk menghitung."
-        : info.intent === "conditional"
-          ? "Soal Diketahui → Cari nilai sudah disusun di kotak soal"
-          : "Beberapa baris soal sudah disusun di kotak soal. Ketuk Taruh untuk menaruhnya.",
+        : info.intent === "proof"
+          ? "Soal pembuktian identitas sudah disusun di kotak soal. Ketuk Taruh untuk menguji."
+          : info.intent === "piecewise"
+            ? "Cabang fungsi sebagian sudah disusun di kotak soal. Ketuk Taruh untuk analisis."
+            : info.intent === "conditional"
+              ? "Soal Diketahui → Cari nilai sudah disusun di kotak soal"
+              : "Beberapa baris soal sudah disusun di kotak soal. Ketuk Taruh untuk menaruhnya.",
     );
     return true;
   };

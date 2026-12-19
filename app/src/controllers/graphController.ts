@@ -2,6 +2,7 @@ import { generateBlockSteps, isTauriRuntime, listCurveParameters } from "../brid
 import { MathraCanvas3Layer } from "../canvas3Layer";
 import { classifyGraphExpression, getGraphKindBadge } from "../graph/implicitPlot";
 import { parseProglinForCard } from "../ui/composerModel";
+import { buildFallbackPiecewiseGraphPayload } from "../ui/specialCardRenderers";
 import {
   escapeHtml,
   renderKatexHtml,
@@ -10,6 +11,7 @@ import {
 import {
   type AppContext,
   type GraphParamSlider,
+  type PiecewiseGraphPayload,
   type ProglinGraphPayload,
   CURVE_PALETTE,
 } from "./appContext";
@@ -31,6 +33,7 @@ export function mountGraphController(ctx: AppContext): void {
   };
 
   let activeProglinOverlay: ProglinGraphPayload | null = null;
+  let activePiecewiseOverlay: PiecewiseGraphPayload | null = null;
   let proglinOverlayEl = document.getElementById("graph-proglin-overlay");
   if (!proglinOverlayEl) {
     proglinOverlayEl = document.createElement("div");
@@ -39,6 +42,54 @@ export function mountGraphController(ctx: AppContext): void {
     proglinOverlayEl.hidden = true;
     graphStage.appendChild(proglinOverlayEl);
   }
+  let piecewiseOverlayEl = document.getElementById("graph-piecewise-overlay");
+  if (!piecewiseOverlayEl) {
+    piecewiseOverlayEl = document.createElement("div");
+    piecewiseOverlayEl.id = "graph-piecewise-overlay";
+    piecewiseOverlayEl.className = "graph-piecewise-overlay";
+    piecewiseOverlayEl.hidden = true;
+    graphStage.appendChild(piecewiseOverlayEl);
+  }
+
+  const renderPiecewiseGraphOverlay = () => {
+    if (!piecewiseOverlayEl) return;
+    if (!activePiecewiseOverlay) {
+      piecewiseOverlayEl.hidden = true;
+      piecewiseOverlayEl.innerHTML = "";
+      return;
+    }
+    const data = activePiecewiseOverlay;
+    piecewiseOverlayEl.hidden = false;
+    const markersHtml = (data.markers ?? [])
+      .filter((m) => Number.isFinite(m.x) && Number.isFinite(m.y))
+      .map((m) => {
+        const sx = ctx.state.graphCanvas.worldToScreenX(m.x);
+        const sy = ctx.state.graphCanvas.worldToScreenY(m.y);
+        const kindCls = m.closed ? "is-closed" : "is-open";
+        return `
+          <div class="graph-pw-marker ${kindCls}" data-pw-closed="${m.closed ? "1" : "0"}" style="left:${sx.toFixed(1)}px;top:${sy.toFixed(1)}px">
+            <span class="graph-pw-dot" aria-hidden="true"></span>
+            <span class="graph-pw-label">${escapeHtml(m.label)}</span>
+          </div>
+        `;
+      })
+      .join("");
+
+    piecewiseOverlayEl.innerHTML = `
+      ${markersHtml}
+      <div class="graph-pw-badge" role="status">
+        <span>${escapeHtml(data.summaryText)}</span>
+        <button class="graph-pw-badge-close" type="button" title="Tutup penanda fungsi sebagian" aria-label="Tutup penanda fungsi sebagian">×</button>
+      </div>
+    `;
+    piecewiseOverlayEl
+      .querySelector(".graph-pw-badge-close")
+      ?.addEventListener("click", (ce) => {
+        ce.stopPropagation();
+        activePiecewiseOverlay = null;
+        renderPiecewiseGraphOverlay();
+      });
+  };
 
   const renderProglinGraphOverlay = () => {
     if (!proglinOverlayEl) return;
@@ -100,6 +151,7 @@ export function mountGraphController(ctx: AppContext): void {
     boardOnly: false,
     onViewportTransform: () => {
       if (activeProglinOverlay) renderProglinGraphOverlay();
+      if (activePiecewiseOverlay) renderPiecewiseGraphOverlay();
     },
     onImplicitSamples: (visibleCurves, samples) => {
       curveErrorById.clear();
@@ -665,6 +717,8 @@ export function mountGraphController(ctx: AppContext): void {
       });
     });
 
+    activePiecewiseOverlay = null;
+    renderPiecewiseGraphOverlay();
     activeProglinOverlay = payload;
     renderCurvesList();
     ctx.actions.closeOverlay();
@@ -704,6 +758,120 @@ export function mountGraphController(ctx: AppContext): void {
         : "Daerah kendala dan titik optimum dimuat di Grafik 2D",
     );
   };
+
+  const openPiecewiseInGraph = async (
+    rawExpr: string,
+    providedPayload: PiecewiseGraphPayload | null = null,
+  ) => {
+    let payload: PiecewiseGraphPayload | null = providedPayload;
+    if (!payload && rawExpr.trim()) {
+      if (isTauriRuntime()) {
+        try {
+          const out = await generateBlockSteps(rawExpr, "piecewise_analysis");
+          if (out.kind === "piecewise_visual") {
+            const v = out.visual;
+            payload = {
+              varName: v.var || "x",
+              branches: v.branches.map((b) => ({
+                expr: b.expr_raw,
+                cond: b.cond_raw,
+                graphExpr: b.graph_expr,
+              })),
+              markers: v.markers.map((m) => ({
+                x: m.x,
+                y: m.y,
+                closed: m.closed,
+                label: m.label,
+              })),
+              summaryText:
+                v.continuities.length > 0
+                  ? v.continuities
+                      .map((c) => `${c.status_label} di ${v.var} = ${c.x_latex}`)
+                      .join(" · ")
+                  : `${v.branches.length} cabang fungsi sebagian`,
+            };
+          }
+        } catch {
+          // Fall back to local parser below if backend call fails
+        }
+      }
+      if (!payload) {
+        payload = buildFallbackPiecewiseGraphPayload(rawExpr);
+      }
+    }
+
+    if (!payload || payload.branches.length === 0) {
+      showToast("Cabang fungsi sebagian belum bisa dimuat ke grafik");
+      return;
+    }
+
+    curves.length = 0;
+    curveErrorById.clear();
+    const stamp = Date.now();
+    payload.branches.forEach((b, idx) => {
+      const exprText = (b.graphExpr || b.expr).trim();
+      if (!exprText) return;
+      const normalized =
+        payload?.varName && payload.varName !== "x" && /^[a-zA-Z]$/.test(payload.varName)
+          ? exprText.replace(new RegExp(`\\b${payload.varName}\\b`, "g"), "x")
+          : exprText;
+      curves.push({
+        id: `c_pw_${stamp}_${idx}`,
+        expression: normalized,
+        color: CURVE_PALETTE[idx % CURVE_PALETTE.length],
+        visible: true,
+      });
+    });
+
+    activeProglinOverlay = null;
+    renderProglinGraphOverlay();
+    activePiecewiseOverlay = payload;
+    renderCurvesList();
+    ctx.actions.closeOverlay();
+    ctx.actions.switchModeTab("graph");
+    renderParamsList();
+    renderParamDetectBar();
+    pushGraphParamsToCanvas();
+    ctx.state.graphCanvas.setCurves([...curves]);
+
+    requestAnimationFrame(() => {
+      ctx.state.graphCanvas.resize(false);
+      const pts = (payload?.markers ?? []).filter(
+        (m) => Number.isFinite(m.x) && Number.isFinite(m.y),
+      );
+      if (pts.length > 0) {
+        const minX = Math.min(...pts.map((p) => p.x)) - 4;
+        const maxX = Math.max(...pts.map((p) => p.x)) + 4;
+        const minY = Math.min(0, ...pts.map((p) => p.y)) - 3;
+        const maxY = Math.max(0, ...pts.map((p) => p.y)) + 4;
+        ctx.state.graphCanvas.fitWorldBounds(minX, minY, maxX, maxY, 52);
+      } else {
+        ctx.state.graphCanvas.fitWorldBounds(-6, -6, 6, 6, 52);
+      }
+      renderPiecewiseGraphOverlay();
+    });
+
+    showToast("Cabang fungsi sebagian dan titik batas dimuat di Grafik 2D");
+  };
+
+  // Delegated click handler for `Lihat di Grafik ↗` buttons on Piecewise cards and step cards.
+  document.addEventListener("click", (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>(
+      "[data-piecewise-graph-open]",
+    );
+    if (!btn) return;
+    ev.stopPropagation();
+    const rawExpr = btn.dataset.piecewiseExpr ?? "";
+    let payload: PiecewiseGraphPayload | null = null;
+    if (btn.dataset.piecewisePayload) {
+      try {
+        payload = JSON.parse(btn.dataset.piecewisePayload) as PiecewiseGraphPayload;
+      } catch {
+        payload = null;
+      }
+    }
+    void openPiecewiseInGraph(rawExpr, payload);
+  });
 
   // Delegated click handler for `Lihat Daerah di Grafik ↗` buttons on Board cards and step cards.
   document.addEventListener("click", (ev) => {
@@ -751,6 +919,7 @@ export function mountGraphController(ctx: AppContext): void {
   ctx.actions.renderCurvesList = renderCurvesList;
   ctx.actions.plotExpressionInGraph = plotExpressionInGraph;
   ctx.actions.openProglinInGraph = openProglinInGraph;
+  ctx.actions.openPiecewiseInGraph = openPiecewiseInGraph;
 
   if (!isTauriRuntime()) {
     const errEl = document.getElementById("board-error");

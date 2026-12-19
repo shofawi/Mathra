@@ -23,6 +23,8 @@ use crate::human_methods::{
 use crate::junior_high::{
     eval_circle_similarity_str, eval_geo_transform_str, eval_venn_str,
 };
+use crate::piecewise::eval_piecewise_str;
+use crate::proof::eval_proof_str;
 use crate::radix::eval_radix_expr_str;
 use crate::senior_high::{
     eval_complex_str, eval_func_comp_inv_str, eval_linear_prog_selidik_str, eval_linear_prog_str,
@@ -56,6 +58,19 @@ pub(super) fn try_dispatch_school_or_algebra(
     env: &BTreeMap<String, ExactValue>,
 ) -> Option<Result<MethodStepsOutput, MathError>> {
     let out = match method_id {
+        "proof_identity" => eval_proof_str(expression, env).map(|res| MethodStepsOutput::StepsList {
+            method_title: res.method_title,
+            summary_latex: res.summary_latex,
+            steps: res.steps,
+        }),
+        "piecewise_analysis" => eval_piecewise_str(expression, env).map(|res| {
+            MethodStepsOutput::PiecewiseVisual {
+                method_title: res.method_title,
+                summary_latex: res.summary_latex,
+                visual: res.visual,
+                steps: res.steps,
+            }
+        }),
         "cond_identity" | "cond_reciprocal_verify" | "cond_branch" => {
             eval_conditional_with_method(expression, method_id, env).map(|res| {
                 MethodStepsOutput::StepsList {

@@ -73,6 +73,11 @@ fn extract_steps(out: &MethodStepsOutput) -> (&str, &[LinearStep]) {
             summary_latex,
             steps,
             ..
+        }
+        | MethodStepsOutput::PiecewiseVisual {
+            summary_latex,
+            steps,
+            ..
         } => (summary_latex.as_str(), steps.as_slice()),
         MethodStepsOutput::TrigVisual { steps, .. } => ("", steps.as_slice()),
         MethodStepsOutput::Porogapit { .. } | MethodStepsOutput::ColumnMul { .. } => ("", &[]),
@@ -1211,4 +1216,305 @@ fn oracle_proglin_exact_and_edge_cases() {
     assert_eq!((v7.var_x.as_str(), v7.var_y.as_str()), ("a", "b"));
     assert_eq!(v7.opt_z_str, "11");
     assert!(v7.corners.iter().any(|c| c.x_str == "5/2" && c.y_str == "0"));
+}
+
+fn check_latex_no_defects(latex: &str, input_expr: &str, ctx: &str) {
+    assert_no_bad_tokens(latex, ctx);
+    assert!(
+        !latex.contains("= =") && !latex.contains("=="),
+        "{ctx}: accidental double `=` in LaTeX `{latex}`"
+    );
+    assert!(
+        !latex.contains("+ -") && !latex.contains("- -"),
+        "{ctx}: unsimplified double sign (`+ -` or `- -`) in LaTeX `{latex}`"
+    );
+    assert!(
+        !latex.contains(r"\frac{}{}") && !latex.contains(r"\frac{}"),
+        "{ctx}: empty fraction in LaTeX `{latex}`"
+    );
+    // Reject bare `inf` token in LaTeX (not `\infty`, `\inf`, or inside `\text{...}` words).
+    let bytes = latex.as_bytes();
+    let mut i = 0usize;
+    while i + 3 <= bytes.len() {
+        if &bytes[i..i + 3] == b"inf" {
+            let prev_is_bs = i > 0 && bytes[i - 1] == b'\\';
+            let prev_is_alpha = i > 0 && bytes[i - 1].is_ascii_alphabetic();
+            let next_is_alpha = i + 3 < bytes.len() && bytes[i + 3].is_ascii_alphabetic();
+            if !prev_is_bs && !prev_is_alpha && !next_is_alpha {
+                panic!("{ctx}: bare `inf` token leaked into LaTeX `{latex}`");
+            }
+        }
+        i += 1;
+    }
+
+    // Anti-false-precision guard under `\approx`: reject huge rational denominators (> 10^5)
+    // or huge radicands (> 10^6) that were not explicitly present in the input expression.
+    if latex.contains(r"\approx") {
+        let mut rest = latex;
+        while let Some(pos) = rest.find(r"\frac{") {
+            let after_num = &rest[pos + 6..];
+            if let Some(close_num) = after_num.find("}{") {
+                let after_den = &after_num[close_num + 2..];
+                if let Some(close_den) = after_den.find('}') {
+                    let den = after_den[..close_den].trim();
+                    if den.chars().all(|c| c.is_ascii_digit()) && !den.is_empty() {
+                        if let Ok(n) = den.parse::<u128>() {
+                            if n > 100_000 && !input_expr.contains(den) {
+                                panic!(
+                                    "{ctx}: false-precision denominator `{den}` under \\approx in `{latex}`"
+                                );
+                            }
+                        }
+                    }
+                    rest = &after_den[close_den + 1..];
+                    continue;
+                }
+            }
+            rest = &rest[pos + 6..];
+        }
+        let mut r2 = latex;
+        while let Some(pos) = r2.find(r"\sqrt{") {
+            let after_rad = &r2[pos + 6..];
+            if let Some(close_rad) = after_rad.find('}') {
+                let rad = after_rad[..close_rad].trim();
+                if rad.chars().all(|c| c.is_ascii_digit()) && !rad.is_empty() {
+                    if let Ok(n) = rad.parse::<u128>() {
+                        if n > 1_000_000 && !input_expr.contains(rad) {
+                            panic!(
+                                "{ctx}: false-precision radicand `{rad}` under \\approx in `{latex}`"
+                            );
+                        }
+                    }
+                }
+                r2 = &after_rad[close_rad + 1..];
+                continue;
+            }
+            r2 = &r2[pos + 6..];
+        }
+    }
+}
+
+/// Global Universal Output & Anti-False-Precision Linter for every solver method output.
+fn assert_clean_pedagogical_output(
+    input_expr: &str,
+    method_id: &str,
+    out: &MethodStepsOutput,
+    ctx: &str,
+) {
+    assert_global_step_invariants(out, ctx);
+    let (summary, steps) = extract_steps(out);
+    check_latex_no_defects(summary, input_expr, &format!("{ctx}::summary"));
+    if mathra_core::is_shortcut_method_id(method_id) {
+        assert!(
+            !summary.contains('='),
+            "{ctx}: shortcut `{method_id}` summary_latex must be pure value without `=`, got `{summary}`"
+        );
+    }
+    for (idx, st) in steps.iter().enumerate() {
+        let sctx = format!("{ctx}::step[{idx}]");
+        check_latex_no_defects(&st.left_latex, input_expr, &format!("{sctx}::left"));
+        check_latex_no_defects(&st.right_latex, input_expr, &format!("{sctx}::right"));
+        for (sidx, sub) in st.sub_steps.iter().enumerate() {
+            let subctx = format!("{sctx}::sub[{sidx}]");
+            assert!(
+                sub.sub_steps.is_empty(),
+                "{subctx}: sub_steps must be strictly 1-level flat (no nested sub_steps)"
+            );
+            check_latex_no_defects(&sub.left_latex, input_expr, &format!("{subctx}::left"));
+            check_latex_no_defects(&sub.right_latex, input_expr, &format!("{subctx}::right"));
+        }
+    }
+}
+
+#[test]
+fn oracle_universal_pedagogical_output_linter() {
+    let env = BTreeMap::new();
+    let corpus = [
+        // Proglin
+        "proglin(maks, 3x + 4y, x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0)",
+        "proglin(min, 5x + 2y, x + y >= 6 ; 2x + y >= 8 ; x >= 0 ; y >= 0)",
+        "proglin(maks, x + y, x + y >= 6 ; x >= 0 ; y >= 0)",
+        "proglin(maks, 3x + 4y, x + y <= 2 ; x + y >= 5)",
+        "proglin(maks, 2x + 2y, x + y <= 8 ; x >= 0 ; y >= 0)",
+        // Proof (`buktikan`)
+        "buktikan((x + 1)^2 - (x - 1)^2, 4*x)",
+        "buktikan(sin(x)/(1 + cos(x)) + (1 + cos(x))/sin(x), 2*csc(x))",
+        "buktikan(tan(x) + cot(x), sec(x)*csc(x))",
+        "buktikan((x + 2)^2, x^2 + 4)",
+        "buktikan(1/(sqrt(x) + 1), (sqrt(x) - 1)/(x - 1))",
+        "buktikan(sin(3*x), 3*sin(x) - 4*sin(x)^3)",
+        // Piecewise (`piecewise`)
+        "piecewise(x^2 | x < 1 ; 2 - x | x >= 1)",
+        "piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0)",
+        "piecewise(x + 1 | x != 1 ; 5 | x = 1, x = 1)",
+        "piecewise(x^2 | x < 1 ; 3x - 1 | x >= 1, x = 1)",
+        "piecewise(x^2 | x < 0 ; x + 2 | x > 1, x = 0.5)",
+        "piecewise(-1 | x < 0 ; x | 0 <= x < 2 ; 4 | lainnya, x = 1)",
+        // Conditional `jika(...)` (exact & approx)
+        "jika(x + 1/x = 4, x^2 + 1/x^2)",
+        "jika(a + b = 7 ; a*b = 10, a^2 + b^2)",
+        "jika(x^4 = 50 ; a^2 * x = 45, x - a)",
+        "jika(m^2 = 64 ; m > 0 ; m + m*n = 64, n^2)",
+        // Shortcuts & Ellipsis series
+        "3^8 + 3^8 + 3^8",
+        "2^200 + 2^198",
+        "2026^2 - 2025^2",
+        "37.5% * 64",
+        "68 * 11",
+        "sqrt(7 + 2*sqrt(10))",
+        "sqrt(2916)",
+        "cbrt(17576)",
+        "2018 + 2019 + 2020 + ... + 2048",
+        "1/(1*2) + 1/(2*3) + ... + 1/(99*100)",
+        // Core algebra, calculus, inequalities, conics, partial fractions
+        r"\frac{5}{6} + \frac{3}{4}",
+        "2*x^2 + 5*x + 2 = 0",
+        "x^3 - 6*x^2 + 11*x - 6 = 0",
+        "2*x + 3*y = 12 ; x - y = 1",
+        "1 < 2*x - 3 <= 7",
+        r"\frac{x - 2}{x + 1} \le 0",
+        r"\int \frac{2*x + 3}{x^2 - x - 2} dx",
+        r"\lim_{x \to 2^{+}} \frac{1}{x - 2}",
+        "x^2 + y^2 - 4*x + 6*y - 12 = 0",
+        r"\frac{\partial}{\partial x}(x^2*y + sin(x*y))",
+    ];
+
+    let mut checked_outputs = 0usize;
+    for expr in corpus {
+        let methods = available_methods(expr, &env);
+        assert!(!methods.is_empty(), "universal linter: no methods for `{expr}`");
+        for m in &methods {
+            if let Ok(out) = generate_steps_by_method(expr, &m.id, &env) {
+                assert_clean_pedagogical_output(expr, &m.id, &out, &format!("lint[{expr}::{}]", m.id));
+                checked_outputs += 1;
+            }
+        }
+    }
+    assert!(
+        checked_outputs >= 50,
+        "universal linter must verify >= 50 method outputs, got {checked_outputs}"
+    );
+}
+
+#[test]
+fn oracle_proglin_metamorphic_invariants() {
+    // 1. Negation duality: proglin(maks, Z, C) == -proglin(min, -Z, C)
+    let duality_cases = [
+        ("3x + 4y", "-3x - 4y", "x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0"),
+        ("5x + 4y", "-5x - 4y", "x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0"),
+        ("2x + 7y", "-2x - 7y", "x + 2y <= 12 ; 3x + y <= 15 ; x >= 0 ; y >= 0"),
+    ];
+    for (z_pos, z_neg, conds) in duality_cases {
+        let (_, _, _, _, _, vmaks, _) =
+            mathra_core::eval_linear_prog_str(&format!("proglin(maks, {z_pos}, {conds})")).unwrap();
+        let (_, _, _, _, _, vmin, _) =
+            mathra_core::eval_linear_prog_str(&format!("proglin(min, {z_neg}, {conds})")).unwrap();
+        assert_eq!(vmaks.status, "optimal");
+        assert_eq!(vmin.status, "optimal");
+        let zm = vmaks.opt_z_f64.unwrap();
+        let zn = vmin.opt_z_f64.unwrap();
+        assert!(
+            (zm + zn).abs() < 1e-9,
+            "Proglin duality failed for Z={z_pos}: maks={zm}, min(-Z)={zn}"
+        );
+        assert_eq!((vmaks.opt_x_str, vmaks.opt_y_str), (vmin.opt_x_str, vmin.opt_y_str));
+    }
+
+    // 2. Constraint permutation invariance
+    let perms = [
+        "x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0",
+        "y >= 0 ; 2x + y <= 16 ; x >= 0 ; x + y <= 10",
+        "2x + y <= 16 ; x >= 0 ; x + y <= 10 ; y >= 0",
+    ];
+    let mut ref_res: Option<(String, String, String)> = None;
+    for perm in perms {
+        let (_, _, _, _, _, v, _) =
+            mathra_core::eval_linear_prog_str(&format!("proglin(maks, 5x + 4y, {perm})")).unwrap();
+        let cur = (v.opt_z_str, v.opt_x_str, v.opt_y_str);
+        if let Some(expected) = &ref_res {
+            assert_eq!(&cur, expected, "Proglin permutation invariance failed on `{perm}`");
+        } else {
+            ref_res = Some(cur);
+        }
+    }
+
+    // 3. Variable swap invariance (`x <-> y`)
+    let (_, _, _, _, _, v_xy, _) = mathra_core::eval_linear_prog_str(
+        "proglin(maks, 5x + 4y, x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0)",
+    )
+    .unwrap();
+    let (_, _, _, _, _, v_yx, _) = mathra_core::eval_linear_prog_str(
+        "proglin(maks, 4x + 5y, y + x <= 10 ; 2y + x <= 16 ; y >= 0 ; x >= 0)",
+    )
+    .unwrap();
+    assert_eq!(v_xy.opt_z_str, v_yx.opt_z_str, "Proglin x<->y swap must preserve opt Z");
+    assert_eq!(v_xy.opt_x_str, v_yx.opt_y_str, "Proglin x<->y swap must exchange opt_x -> opt_y");
+    assert_eq!(v_xy.opt_y_str, v_yx.opt_x_str, "Proglin x<->y swap must exchange opt_y -> opt_x");
+}
+
+#[test]
+fn oracle_proof_and_piecewise_invariants() {
+    let env = BTreeMap::new();
+
+    // Mandatory 4 `buktikan(...)` cases
+    let p1 = mathra_core::eval_proof_str("buktikan((x + 1)^2 - (x - 1)^2, 4*x)", &env).unwrap();
+    assert_eq!(p1.status, mathra_core::ProofStatus::ProvenExact);
+
+    let p2 = mathra_core::eval_proof_str(
+        "buktikan(sin(x)/(1 + cos(x)) + (1 + cos(x))/sin(x), 2*csc(x))",
+        &env,
+    )
+    .unwrap();
+    assert_eq!(p2.status, mathra_core::ProofStatus::ProvenExact);
+
+    let p3 = mathra_core::eval_proof_str("buktikan(tan(x) + cot(x), sec(x)*csc(x))", &env).unwrap();
+    assert_eq!(p3.status, mathra_core::ProofStatus::ProvenExact);
+
+    let p4 = mathra_core::eval_proof_str("buktikan((x + 2)^2, x^2 + 4)", &env).unwrap();
+    assert_eq!(p4.status, mathra_core::ProofStatus::Disproven);
+    assert!(p4.display.contains("9") && p4.display.contains("5"));
+
+    // Mandatory 3 `piecewise(...)` cases: continuous, jump discontinuity, point eval + hole
+    let pw_cont =
+        mathra_core::eval_piecewise_str("piecewise(x^2 | x < 1 ; 2 - x | x >= 1)", &env).unwrap();
+    assert_eq!(
+        pw_cont.visual.continuities[0].kind,
+        mathra_core::PiecewiseContinuityKind::Continuous
+    );
+
+    let pw_jump =
+        mathra_core::eval_piecewise_str("piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0)", &env).unwrap();
+    assert_eq!(
+        pw_jump.visual.continuities[0].kind,
+        mathra_core::PiecewiseContinuityKind::JumpDiscontinuity
+    );
+    assert!(pw_jump.visual.markers.iter().any(|m| !m.closed && (m.y - 0.0).abs() < 1e-9));
+    assert!(pw_jump.visual.markers.iter().any(|m| m.closed && (m.y - 1.0).abs() < 1e-9));
+
+    let pw_hole =
+        mathra_core::eval_piecewise_str("piecewise(x + 1 | x != 1 ; 5 | x = 1, x = 1)", &env)
+            .unwrap();
+    assert_eq!(
+        pw_hole.visual.continuities[0].kind,
+        mathra_core::PiecewiseContinuityKind::RemovableHole
+    );
+    assert!(pw_hole.display.contains("f(1) = 5"));
+
+    // Domain-restricted plotter strictly respects branch interval (0 ghost points outside domain)
+    let (ast, domain) = mathra_core::split_domain_restricted_graph_expr("x^2 | x < 0").unwrap();
+    let vp = mathra_core::Viewport::new(-6.0, 6.0, -6.0, 6.0, 800.0, 600.0);
+    let pts = mathra_core::sample_domain_restricted_curve_f64(
+        &ast,
+        &domain,
+        "x",
+        &BTreeMap::new(),
+        &vp,
+        &mathra_core::SamplingConfig::default(),
+    );
+    assert!(!pts.is_empty());
+    for pair in pts.chunks_exact(2) {
+        if pair[0].is_finite() {
+            assert!(pair[0] <= 1e-9, "restricted curve `x^2 | x < 0` leaked past x=0: {}", pair[0]);
+        }
+    }
 }
