@@ -1013,7 +1013,11 @@ export function mountCardContextMenuController(ctx: AppContext): void {
       });
     }
 
-    if (actions.has_x_var) {
+    if (/^(?:proglin|linearprog)\s*\(/i.test(block.expression.trim())) {
+      addAction("Lihat Daerah di Grafik ↗", () => {
+        void ctx.actions.openProglinInGraph(block.expression);
+      });
+    } else if (actions.has_x_var) {
       addAction("Gambar di grafik", () => {
         const color = CURVE_PALETTE[curves.length % CURVE_PALETTE.length];
         curves.push({

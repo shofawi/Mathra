@@ -23,7 +23,11 @@ import {
 import { CARD_SHAPE_LABELS } from "../boardTheme";
 import { type BoardDrawMode, MathraCanvas3Layer } from "../canvas3Layer";
 import { isRectOutsideViewport } from "../ui/cosmicBackdrop";
-import { formatCardFragmentLatex, parseConditionalForCard } from "../ui/composerModel";
+import {
+  formatCardFragmentLatex,
+  parseConditionalForCard,
+  parseProglinForCard,
+} from "../ui/composerModel";
 import { getAppSettings } from "../config/settings";
 import {
   escapeHtml,
@@ -510,12 +514,15 @@ export function mountBoardController(ctx: AppContext): void {
           : "";
 
       const condParts = !block.is_answer ? parseConditionalForCard(block.expression) : null;
+      const proglinParts =
+        !block.is_answer && !condParts ? parseProglinForCard(block.expression) : null;
       const isEllipsisSeries =
         !block.is_answer &&
         !condParts &&
+        !proglinParts &&
         /(?:\.\.\.|…|\\dots|\\cdots|\\ldots)/.test(block.expression);
       const exprLatex = !block.is_answer && ev?.interactive_latex ? ev.interactive_latex : ev?.expr_latex || block.expression;
-      const useInteractive = !block.is_answer && !condParts && Boolean(ev?.interactive_latex);
+      const useInteractive = !block.is_answer && !condParts && !proglinParts && Boolean(ev?.interactive_latex);
       const exprBodyHtml = condParts
         ? `<div class="cond-card-block">
             <div class="cond-card-row">
@@ -529,7 +536,31 @@ export function mountBoardController(ctx: AppContext): void {
               <div class="cond-card-lines"><div class="cond-card-math">${renderKatexHtml(formatCardFragmentLatex(condParts.target), false)}</div></div>
             </div>
           </div>`
-        : renderKatexHtml(exprLatex, useInteractive);
+        : proglinParts
+          ? `<div class="cond-card-block proglin-card-block">
+              <div class="cond-card-row">
+                <span class="cond-card-tag is-proglin-goal">${proglinParts.goal === "min" ? "Minimalkan" : "Maksimalkan"}</span>
+                <div class="cond-card-lines"><div class="cond-card-math">${renderKatexHtml(formatCardFragmentLatex(proglinParts.objective), false)}</div></div>
+              </div>
+              <div class="cond-card-row">
+                <span class="cond-card-tag is-if">Kendala</span>
+                <div class="cond-card-lines">${proglinParts.constraints
+                  .map((c) => `<div class="cond-card-math">${renderKatexHtml(formatCardFragmentLatex(c), false)}</div>`)
+                  .join("")}</div>
+              </div>
+            </div>`
+          : renderKatexHtml(exprLatex, useInteractive);
+      const proglinActionHtml = proglinParts
+        ? `<div class="proglin-card-actions">
+            <button
+              class="btn-subtle proglin-graph-jump-btn"
+              type="button"
+              data-proglin-graph-open="1"
+              data-proglin-expr="${escapeHtml(block.expression)}"
+              title="Buka daerah kendala dan titik optimum di Studio Grafik 2D"
+            >Lihat Daerah di Grafik ↗</button>
+          </div>`
+        : "";
       const subterms = ev?.subterms ?? [];
       const subtermHtml = subterms.length
         ? `<div class="subterm-strip has-subterms">${subterms
@@ -548,9 +579,11 @@ export function mountBoardController(ctx: AppContext): void {
           ? `var ${block.label}`
           : condParts
             ? "bersyarat"
-            : isEllipsisSeries
-              ? "deret"
-              : CARD_SHAPE_LABELS[shape];
+            : proglinParts
+              ? "proglin"
+              : isEllipsisSeries
+                ? "deret"
+                : CARD_SHAPE_LABELS[shape];
       const displayMeta = block.title?.trim() || defaultBadge;
       const varSubBadge =
         block.title?.trim() && block.label
@@ -568,7 +601,14 @@ export function mountBoardController(ctx: AppContext): void {
           <button class="card-menu-btn" type="button" title="Menu kartu">⋮</button>
         </div>
         ${trailHtml}
-        <div class="board-card-expr" title="${condParts ? "Klik 2× untuk ubah syarat dan target di Composer" : "Klik 2× pada angka untuk ganti nilai"}">${exprBodyHtml}</div>
+        <div class="board-card-expr" title="${
+          condParts
+            ? "Klik 2× untuk ubah syarat dan target di Composer"
+            : proglinParts
+              ? "Klik 2× untuk ubah kendala dan tujuan di Composer"
+              : "Klik 2× pada angka untuk ganti nilai"
+        }">${exprBodyHtml}</div>
+        ${proglinActionHtml}
         ${subtermHtml}
         <div class="board-card-foot">${resHtml}</div>
       `;

@@ -15,13 +15,22 @@ export interface KeypadTemplateItem {
 export const KEYPAD_CUSTOM_TEMPLATES: readonly KeypadTemplateItem[] = [
   // SMA
   {
-    id: "tpl_proglin",
+    id: "tpl_proglin_maks",
     key: "proglin",
-    title: "Program linear",
+    title: "Proglin Maksimum (3x+4y)",
     level: "SMA",
-    hint: "Cari nilai maks atau min dari kendala linear",
-    pattern: "proglin(max: 5*x + 4*y, x + y <= 6, 2*x + y <= 8)",
-    keywords: ["proglin", "program linear", "maksimum", "minimum", "titik pojok", "kendala"],
+    hint: "Cari nilai maksimum fungsi tujuan dari kendala linear",
+    pattern: "proglin(maks, 3x + 4y, x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0)",
+    keywords: ["proglin", "program linear", "maksimum", "maks", "titik pojok", "kendala", "garis selidik"],
+  },
+  {
+    id: "tpl_proglin_min",
+    key: "proglin",
+    title: "Proglin Minimum (5x+2y)",
+    level: "SMA",
+    hint: "Cari nilai minimum fungsi tujuan pada daerah layak terbuka",
+    pattern: "proglin(min, 5x + 2y, x + y >= 6 ; 2x + y >= 8 ; x >= 0 ; y >= 0)",
+    keywords: ["proglin", "program linear", "minimum", "min", "titik pojok", "kendala", "garis selidik"],
   },
   {
     id: "tpl_komposisi",

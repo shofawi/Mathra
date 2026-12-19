@@ -47,6 +47,10 @@ export function mountComposerController(ctx: AppContext): void {
   const premise0Row = document.getElementById("composer-premise-0");
   const premisesExtraEl = document.getElementById("composer-premises-extra");
   const targetsSection = document.getElementById("composer-targets-section");
+  const targetsLabel = document.getElementById("composer-targets-label");
+  const proglinGoalToggle = document.getElementById("composer-proglin-goal");
+  const btnProglinMaks = document.getElementById("btn-proglin-maks") as HTMLButtonElement | null;
+  const btnProglinMin = document.getElementById("btn-proglin-min") as HTMLButtonElement | null;
   const targetsListEl = document.getElementById("composer-targets-list");
   const btnAddPremise = document.getElementById("btn-composer-add-premise") as HTMLButtonElement | null;
   const btnAddTarget = document.getElementById("btn-composer-add-target") as HTMLButtonElement | null;
@@ -252,11 +256,28 @@ export function mountComposerController(ctx: AppContext): void {
       composerShell.dataset.composerIntent = info.intent;
       composerShell.classList.toggle("is-multiline", isMulti);
     }
+    const isProglin = info.intent === "proglin";
     if (premisesLabel) {
       premisesLabel.hidden = !isMulti;
+      premisesLabel.textContent = isProglin ? "Kendala" : "Diketahui";
     }
     if (targetsSection) {
       targetsSection.hidden = draft.targets.length === 0;
+    }
+    if (targetsLabel) {
+      targetsLabel.textContent = isProglin ? "Fungsi tujuan" : "Cari nilai";
+    }
+    if (proglinGoalToggle) {
+      proglinGoalToggle.hidden = !isProglin;
+    }
+    const isMinGoal = draft.optimizeGoal === "min";
+    if (btnProglinMaks) {
+      btnProglinMaks.classList.toggle("is-active", !isMinGoal);
+      btnProglinMaks.setAttribute("aria-pressed", !isMinGoal ? "true" : "false");
+    }
+    if (btnProglinMin) {
+      btnProglinMin.classList.toggle("is-active", isMinGoal);
+      btnProglinMin.setAttribute("aria-pressed", isMinGoal ? "true" : "false");
     }
     if (intentPill) {
       intentPill.hidden = !info.showPill;
@@ -330,7 +351,11 @@ export function mountComposerController(ctx: AppContext): void {
     field.addEventListener("paste", (pe: Event) => {
       const ce = pe as ClipboardEvent;
       const raw = ce.clipboardData?.getData("text/plain") ?? "";
-      if (!raw || (!raw.includes("\n") && !/^(?:jika|diketahui|misal)/i.test(raw.trim()))) {
+      if (
+        !raw ||
+        (!raw.includes("\n") &&
+          !/^(?:jika|diketahui|misal|maksimalkan|minimalkan|kendala)/i.test(raw.trim()))
+      ) {
         return;
       }
       const parsed = parsePastedMultiLineInput(raw, draft.zoomScale);
@@ -519,6 +544,19 @@ export function mountComposerController(ctx: AppContext): void {
     readLiveValuesIntoDraft();
     const compiled = compileComposerToCanonical(draft, normalizeBoardExpressionInput);
 
+    if (compiled.isProglin) {
+      if (compiled.missingPremises) {
+        boardErrEl.textContent = "Tulis minimal dua kendala pertidaksamaan dulu.";
+        showToast("Lengkapi baris Kendala dulu");
+        return;
+      }
+      if (compiled.expressions.length === 0) {
+        boardErrEl.textContent = "Tulis fungsi tujuan yang ingin dihitung nilai optimumnya.";
+        showToast("Isi baris Fungsi tujuan dulu");
+        return;
+      }
+    }
+
     if (compiled.isConditional) {
       if (compiled.missingPremises) {
         boardErrEl.textContent = "Tulis minimal satu syarat di bagian Diketahui dulu.";
@@ -662,6 +700,14 @@ export function mountComposerController(ctx: AppContext): void {
   // Action bar buttons
   btnAddPremise?.addEventListener("click", () => addPremiseRow());
   btnAddTarget?.addEventListener("click", () => addTargetRow());
+  btnProglinMaks?.addEventListener("click", () => {
+    draft.optimizeGoal = "maks";
+    updateIntentAndLayoutUi();
+  });
+  btnProglinMin?.addEventListener("click", () => {
+    draft.optimizeGoal = "min";
+    updateIntentAndLayoutUi();
+  });
   btnAddBlock?.addEventListener("click", () => void submitComposer());
 
   // Built-in Alpha & Greek pane (replaces Keypad panes cleanly, never stacks MathLive numpad)
@@ -740,9 +786,11 @@ export function mountComposerController(ctx: AppContext): void {
     }
     const info = detectComposerIntent(draft);
     showToast(
-      info.intent === "conditional"
-        ? "Soal Diketahui → Cari nilai sudah disusun di kotak soal"
-        : "Beberapa baris soal sudah disusun di kotak soal. Ketuk Taruh untuk menaruhnya.",
+      info.intent === "proglin"
+        ? "Soal Program Linear sudah disusun di kotak soal. Ketuk Taruh untuk menghitung."
+        : info.intent === "conditional"
+          ? "Soal Diketahui → Cari nilai sudah disusun di kotak soal"
+          : "Beberapa baris soal sudah disusun di kotak soal. Ketuk Taruh untuk menaruhnya.",
     );
     return true;
   };

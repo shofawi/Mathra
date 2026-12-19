@@ -3886,6 +3886,8 @@ test("v0.3.1 tahap1: composerModel multi-line compilation, 6+ targets, 8-row cap
   ov = composerModelMod.cycleIntentOverride(ov);
   assert.equal(ov, "conditional");
   ov = composerModelMod.cycleIntentOverride(ov);
+  assert.equal(ov, "proglin");
+  ov = composerModelMod.cycleIntentOverride(ov);
   assert.equal(ov, "single");
   const forcedSingle = composerModelMod.detectComposerIntent({ ...spldvDraft, intentOverride: "single" });
   assert.equal(forcedSingle.intent, "normal");
@@ -3937,6 +3939,83 @@ test("v0.3.1 tahap1: composerModel multi-line compilation, 6+ targets, 8-row cap
   assert.equal(composerModelMod.stepComposerZoom(1.4, 1), 1.6);
   assert.equal(composerModelMod.stepComposerZoom(1.6, 1), 1.6);
   assert.equal(composerModelMod.stepComposerZoom(1.0, -1), 1.0);
+});
+
+test("Proglin Composer auto-detection, Maks/Min toggle, round-trip, paste, and templates", () => {
+  // 1. Auto-detect Program Linear when >= 2 inequalities + 1 objective target
+  const lpDraft = {
+    premises: ["x + y <= 10", "2x + y <= 16", "x >= 0", "y >= 0"],
+    targets: ["3x + 4y"],
+    intentOverride: "auto",
+    optimizeGoal: "maks",
+    zoomScale: 1.0,
+  };
+  const infoMaks = composerModelMod.detectComposerIntent(lpDraft);
+  assert.equal(infoMaks.intent, "proglin");
+  assert.equal(infoMaks.label, "Program Linear");
+  assert.equal(infoMaks.showPill, true);
+
+  const compMaks = composerModelMod.compileComposerToCanonical(lpDraft);
+  assert.equal(compMaks.isProglin, true);
+  assert.deepEqual(compMaks.expressions, [
+    "proglin(maks, 3x + 4y, x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0)",
+  ]);
+
+  // 2. Toggle to Min
+  const compMin = composerModelMod.compileComposerToCanonical({
+    premises: ["x + y >= 6", "2x + y >= 8", "x >= 0", "y >= 0"],
+    targets: ["5x + 2y"],
+    intentOverride: "auto",
+    optimizeGoal: "min",
+    zoomScale: 1.0,
+  });
+  assert.equal(compMin.isProglin, true);
+  assert.deepEqual(compMin.expressions, [
+    "proglin(min, 5x + 2y, x + y >= 6 ; 2x + y >= 8 ; x >= 0 ; y >= 0)",
+  ]);
+
+  // 3. Round-trip canonical & legacy proglin(...) back into ComposerDraft
+  const rtCanonical = composerModelMod.parseCanonicalToComposer(compMin.expressions[0]);
+  assert.equal(rtCanonical.optimizeGoal, "min");
+  assert.deepEqual(rtCanonical.targets, ["5x + 2y"]);
+  assert.deepEqual(rtCanonical.premises, ["x + y >= 6", "2x + y >= 8", "x >= 0", "y >= 0"]);
+
+  const rtLegacy = composerModelMod.parseCanonicalToComposer(
+    "proglin(max: 5*x + 4*y, x + y <= 6, 2*x + y <= 8)",
+  );
+  assert.equal(rtLegacy.optimizeGoal, "maks");
+  assert.deepEqual(rtLegacy.targets, ["5*x + 4*y"]);
+  assert.deepEqual(rtLegacy.premises, ["x + y <= 6", "2*x + y <= 8"]);
+
+  // 4. parseProglinForCard structured extraction
+  const cardData = composerModelMod.parseProglinForCard(compMaks.expressions[0]);
+  assert.ok(cardData);
+  assert.equal(cardData.goal, "maks");
+  assert.equal(cardData.objective, "3x + 4y");
+  assert.equal(cardData.constraints.length, 4);
+
+  // 5. Multi-line paste "Maksimalkan 3x + 4y\nx + y <= 10\n..."
+  const pastedLp = composerModelMod.parsePastedMultiLineInput(
+    "Maksimalkan 3x + 4y\nx + y <= 10\n2x + y <= 16\nx >= 0\ny >= 0",
+  );
+  assert.equal(pastedLp.kind, "draft");
+  assert.equal(pastedLp.draft.optimizeGoal, "maks");
+  assert.deepEqual(pastedLp.draft.targets, ["3x + 4y"]);
+  assert.deepEqual(pastedLp.draft.premises, ["x + y <= 10", "2x + y <= 16", "x >= 0", "y >= 0"]);
+  assert.equal(composerModelMod.detectComposerIntent(pastedLp.draft).intent, "proglin");
+
+  const pastedMin = composerModelMod.parsePastedMultiLineInput(
+    "Minimalkan Z = 5x + 2y\nx + y >= 6\n2x + y >= 8\nx >= 0\ny >= 0",
+  );
+  assert.equal(pastedMin.kind, "draft");
+  assert.equal(pastedMin.draft.optimizeGoal, "min");
+  assert.deepEqual(pastedMin.draft.targets, ["5x + 2y"]);
+
+  // 6. Both new canonical Proglin templates exist
+  const proglinTpls = keypadTplMod.KEYPAD_CUSTOM_TEMPLATES.filter((t) => t.key === "proglin");
+  assert.equal(proglinTpls.length, 2);
+  assert.ok(proglinTpls.some((t) => t.pattern.startsWith("proglin(maks,")));
+  assert.ok(proglinTpls.some((t) => t.pattern.startsWith("proglin(min,")));
 });
 
 test("v0.3.1 tahap2a: Jika/Cari card parser, ellipsis normalization, and conditional/series templates", () => {

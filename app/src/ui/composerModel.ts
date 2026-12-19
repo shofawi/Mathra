@@ -12,13 +12,20 @@ export const COMPOSER_ZOOM_LEVELS = [1.0, 1.2, 1.4, 1.6] as const;
 export type ComposerZoomLevel = (typeof COMPOSER_ZOOM_LEVELS)[number];
 export const COMPOSER_ZOOM_STORAGE_KEY = "mathra.composer.zoom.v1";
 
-export type ComposerIntentOverride = "auto" | "single" | "system" | "conditional";
-export type ComposerDetectedIntent = "normal" | "system_eq" | "system_ineq" | "conditional";
+export type ComposerIntentOverride = "auto" | "single" | "system" | "conditional" | "proglin";
+export type ComposerDetectedIntent =
+  | "normal"
+  | "system_eq"
+  | "system_ineq"
+  | "conditional"
+  | "proglin";
+export type ProglinOptimizeGoal = "maks" | "min";
 
 export interface ComposerDraft {
   premises: string[];
   targets: string[];
   intentOverride: ComposerIntentOverride;
+  optimizeGoal?: ProglinOptimizeGoal;
   zoomScale: ComposerZoomLevel;
 }
 
@@ -35,6 +42,7 @@ export interface ComposerCompiledResult {
   intent: ComposerDetectedIntent;
   expressions: string[];
   isConditional: boolean;
+  isProglin: boolean;
   missingPremises: boolean;
 }
 
@@ -116,6 +124,7 @@ export function createEmptyComposerDraft(
     premises: [""],
     targets: [],
     intentOverride: "auto",
+    optimizeGoal: "maks",
     zoomScale: sanitizeComposerZoom(zoomScale),
   };
 }
@@ -127,13 +136,16 @@ export function normalizeComposerDraft(draft: ComposerDraft): ComposerDraft {
   const intentOverride: ComposerIntentOverride =
     draft.intentOverride === "single" ||
     draft.intentOverride === "system" ||
-    draft.intentOverride === "conditional"
+    draft.intentOverride === "conditional" ||
+    draft.intentOverride === "proglin"
       ? draft.intentOverride
       : "auto";
+  const optimizeGoal: ProglinOptimizeGoal = draft.optimizeGoal === "min" ? "min" : "maks";
   return {
     premises,
     targets,
     intentOverride,
+    optimizeGoal,
     zoomScale: sanitizeComposerZoom(draft.zoomScale),
   };
 }
@@ -242,6 +254,8 @@ export function cycleIntentOverride(
     case "system":
       return "conditional";
     case "conditional":
+      return "proglin";
+    case "proglin":
       return "single";
     case "single":
       return "auto";
@@ -252,20 +266,32 @@ export function detectComposerIntent(draft: ComposerDraft): ComposerIntentInfo {
   const safe = normalizeComposerDraft(draft);
   const nonEmptyPremises = safe.premises.map((p) => p.trim()).filter(Boolean);
   const hasExplicitTargets = safe.targets.length > 0;
+  const nonEmptyTargets = safe.targets.map((t) => t.trim()).filter(Boolean);
   const relations = nonEmptyPremises.map((p) => detectTopLevelRelation(p));
+  const ineqCount = relations.filter((r) => r === "ineq").length;
+  const firstTargetRel =
+    nonEmptyTargets.length === 1 ? detectTopLevelRelation(nonEmptyTargets[0]) : null;
+  const targetIsObjective =
+    safe.targets.length === 1 && (nonEmptyTargets.length === 0 || firstTargetRel === null);
 
   const isOverridden = safe.intentOverride !== "auto";
   let intent: ComposerDetectedIntent = "normal";
 
   if (safe.intentOverride === "single") {
     intent = "normal";
+  } else if (safe.intentOverride === "proglin") {
+    intent = "proglin";
   } else if (safe.intentOverride === "conditional") {
     intent = "conditional";
   } else if (safe.intentOverride === "system") {
     intent = relations.some((r) => r === "ineq") ? "system_ineq" : "system_eq";
   } else {
     if (hasExplicitTargets) {
-      intent = "conditional";
+      if (ineqCount >= 2 && targetIsObjective) {
+        intent = "proglin";
+      } else {
+        intent = "conditional";
+      }
     } else if (nonEmptyPremises.length >= 2) {
       const upperRels = relations.slice(0, -1);
       const lastRel = relations[relations.length - 1];
@@ -286,6 +312,15 @@ export function detectComposerIntent(draft: ComposerDraft): ComposerIntentInfo {
   const showPill = isOverridden || intent !== "normal";
 
   switch (intent) {
+    case "proglin":
+      return {
+        intent,
+        label: isOverridden ? "Program Linear (manual)" : "Program Linear",
+        shortLabel: "Proglin",
+        hint: "Kendala pertidaksamaan di atas dipakai untuk mencari nilai maksimum atau minimum fungsi tujuan.",
+        isOverridden,
+        showPill,
+      };
     case "system_eq":
       return {
         intent,
@@ -339,6 +374,36 @@ export function compileComposerToCanonical(
     .map((t) => normalizeExpr(t.trim()).trim())
     .filter(Boolean);
 
+  if (info.intent === "proglin") {
+    const goal: ProglinOptimizeGoal = safe.optimizeGoal === "min" ? "min" : "maks";
+    if (premises.length === 0) {
+      return {
+        intent: "proglin",
+        expressions: [],
+        isConditional: false,
+        isProglin: true,
+        missingPremises: true,
+      };
+    }
+    if (targets.length === 0) {
+      return {
+        intent: "proglin",
+        expressions: [],
+        isConditional: false,
+        isProglin: true,
+        missingPremises: false,
+      };
+    }
+    const cond = premises.join(" ; ");
+    return {
+      intent: "proglin",
+      expressions: targets.map((t) => `proglin(${goal}, ${t}, ${cond})`),
+      isConditional: false,
+      isProglin: true,
+      missingPremises: false,
+    };
+  }
+
   if (info.intent === "conditional") {
     if (targets.length > 0) {
       if (premises.length === 0) {
@@ -346,6 +411,7 @@ export function compileComposerToCanonical(
           intent: "conditional",
           expressions: [],
           isConditional: true,
+          isProglin: false,
           missingPremises: true,
         };
       }
@@ -354,6 +420,7 @@ export function compileComposerToCanonical(
         intent: "conditional",
         expressions: targets.map((t) => `jika(${cond}, ${t})`),
         isConditional: true,
+        isProglin: false,
         missingPremises: false,
       };
     }
@@ -365,6 +432,7 @@ export function compileComposerToCanonical(
         intent: "conditional",
         expressions: [`jika(${cond}, ${target})`],
         isConditional: true,
+        isProglin: false,
         missingPremises: false,
       };
     }
@@ -373,6 +441,7 @@ export function compileComposerToCanonical(
       intent: "conditional",
       expressions: [],
       isConditional: true,
+      isProglin: false,
       missingPremises: premises.length === 0,
     };
   }
@@ -382,6 +451,7 @@ export function compileComposerToCanonical(
       intent: info.intent,
       expressions: [],
       isConditional: false,
+      isProglin: false,
       missingPremises: false,
     };
   }
@@ -390,13 +460,67 @@ export function compileComposerToCanonical(
     intent: info.intent,
     expressions: [premises.join(" ; ")],
     isConditional: false,
+    isProglin: false,
     missingPremises: false,
   };
 }
 
 /**
- * Unpacks a canonical expression (`eq1 ; eq2` or `jika(eq1 ; eq2, target)`) back into
- * stacked Composer rows so users never have to edit raw `;` or `jika(...)` syntax.
+ * Extracts structured `(goal, objective, constraints)` from canonical or legacy `proglin(...)`.
+ */
+export function parseProglinForCard(
+  rawExpr: string,
+): { goal: ProglinOptimizeGoal; objective: string; constraints: string[] } | null {
+  const trimmed = rawExpr.trim();
+  const m = /^(?:proglin|linearprog)\s*\(([\s\S]+)\)$/i.exec(trimmed);
+  if (!m) return null;
+  const inner = m[1].trim();
+  const commaParts = splitTopLevelByChar(inner, ",").filter(Boolean);
+  if (commaParts.length < 2) return null;
+
+  const firstLower = commaParts[0].trim().toLowerCase();
+  let goal: ProglinOptimizeGoal = "maks";
+  let objective = "";
+  let rawConstraintParts: string[] = [];
+
+  if (/^(?:maks|max|maksimum|maksimalkan|maximize)$/.test(firstLower)) {
+    if (commaParts.length < 3) return null;
+    goal = "maks";
+    objective = commaParts[1].trim();
+    rawConstraintParts = commaParts.slice(2);
+  } else if (/^(?:min|minimum|minimalkan|minimize)$/.test(firstLower)) {
+    if (commaParts.length < 3) return null;
+    goal = "min";
+    objective = commaParts[1].trim();
+    rawConstraintParts = commaParts.slice(2);
+  } else {
+    const head = commaParts[0].trim();
+    const prefMatch = /^(max|maks|min)\s*:\s*([\s\S]+)$/i.exec(head);
+    if (prefMatch) {
+      goal = prefMatch[1].toLowerCase() === "min" ? "min" : "maks";
+      objective = prefMatch[2].trim();
+    } else {
+      goal = "maks";
+      objective = head;
+    }
+    rawConstraintParts = commaParts.slice(1);
+  }
+
+  objective = objective.replace(/^(?:Z|f\s*\([^)]*\))\s*=\s*/i, "").trim();
+  const constraints: string[] = [];
+  for (const part of rawConstraintParts) {
+    for (const seg of splitTopLevelByChar(part, ";")) {
+      const clean = seg.trim();
+      if (clean) constraints.push(clean);
+    }
+  }
+  if (!objective || constraints.length === 0) return null;
+  return { goal, objective, constraints };
+}
+
+/**
+ * Unpacks a canonical expression (`eq1 ; eq2`, `jika(...)`, or `proglin(...)`) back into
+ * stacked Composer rows so users never have to edit raw `;`, `jika(...)`, or `proglin(...)` syntax.
  */
 export function parseCanonicalToComposer(
   rawExpr: string,
@@ -405,6 +529,18 @@ export function parseCanonicalToComposer(
   const trimmed = rawExpr.trim();
   const safeZoom = sanitizeComposerZoom(zoomScale);
   if (!trimmed) return createEmptyComposerDraft(safeZoom);
+
+  // Match `proglin(...)` / `linearprog(...)` (canonical or legacy)
+  const proglin = parseProglinForCard(trimmed);
+  if (proglin) {
+    return normalizeComposerDraft({
+      premises: proglin.constraints.slice(0, COMPOSER_MAX_PREMISES),
+      targets: [proglin.objective],
+      optimizeGoal: proglin.goal,
+      intentOverride: "auto",
+      zoomScale: safeZoom,
+    });
+  }
 
   // Match `jika(<premises>, <target>)`
   const jikaMatch = /^jika\s*\(([\s\S]+)\)$/i.exec(trimmed);
@@ -420,6 +556,7 @@ export function parseCanonicalToComposer(
       return normalizeComposerDraft({
         premises: premises.length > 0 ? premises : [""],
         targets: target ? [target] : [],
+        optimizeGoal: "maks",
         intentOverride: "auto",
         zoomScale: safeZoom,
       });
@@ -431,6 +568,7 @@ export function parseCanonicalToComposer(
     return normalizeComposerDraft({
       premises: semiParts.slice(0, COMPOSER_MAX_PREMISES),
       targets: [],
+      optimizeGoal: "maks",
       intentOverride: "auto",
       zoomScale: safeZoom,
     });
@@ -439,6 +577,7 @@ export function parseCanonicalToComposer(
   return normalizeComposerDraft({
     premises: [trimmed],
     targets: [],
+    optimizeGoal: "maks",
     intentOverride: "auto",
     zoomScale: safeZoom,
   });
@@ -576,9 +715,10 @@ export function parsePastedMultiLineInput(
     const targets: string[] = [];
     let section: "premises" | "targets" = "premises";
     let rejectedNonMath = 0;
+    let detectedProglinGoal: ProglinOptimizeGoal | null = null;
 
     for (const line of rawLines) {
-      if (/^(?:diketahui|syarat|jika)\s*:?$/i.test(line)) {
+      if (/^(?:diketahui|syarat|jika|kendala)\s*:?$/i.test(line)) {
         section = "premises";
         continue;
       }
@@ -586,7 +726,34 @@ export function parsePastedMultiLineInput(
         section = "targets";
         continue;
       }
-      const prefixedPremise = /^(?:diketahui|syarat|jika)\s*:\s*(.+)$/i.exec(line);
+      const optHeaderOnly = /^(maksimalkan|maksimumkan|maksimum|minimalkan|minimumkan|minimum)\s*:?$/i.exec(line);
+      if (optHeaderOnly) {
+        detectedProglinGoal = /^min/i.test(optHeaderOnly[1]) ? "min" : "maks";
+        section = "targets";
+        continue;
+      }
+      const optInline =
+        /^(maksimalkan|maksimumkan|maksimum|minimalkan|minimumkan|minimum)(?:\s+nilai)?(?:\s*[:=]\s*|\s+)(.+)$/i.exec(
+          line,
+        );
+      if (optInline) {
+        detectedProglinGoal = /^min/i.test(optInline[1]) ? "min" : "maks";
+        const objClean = normalizePastedMathLatex(
+          stripLeadingMarker(optInline[2])
+            .replace(/^(?:Z|f\s*\([^)]*\))\s*=\s*/i, "")
+            .replace(/\?+$/, "")
+            .trim(),
+        );
+        if (looksLikeMathSegment(objClean)) {
+          targets.push(objClean);
+          // Lines following `Maksimalkan 3x + 4y` are constraints!
+          section = "premises";
+        } else {
+          rejectedNonMath += 1;
+        }
+        continue;
+      }
+      const prefixedPremise = /^(?:diketahui|syarat|jika|kendala)\s*:\s*(.+)$/i.exec(line);
       if (prefixedPremise) {
         section = "premises";
         const cleaned = normalizePastedMathLatex(stripLeadingMarker(prefixedPremise[1]));
@@ -623,6 +790,7 @@ export function parsePastedMultiLineInput(
         draft: normalizeComposerDraft({
           premises: premises.slice(0, COMPOSER_MAX_PREMISES),
           targets: targets.slice(0, COMPOSER_MAX_TARGETS),
+          optimizeGoal: detectedProglinGoal ?? "maks",
           intentOverride: "auto",
           zoomScale: safeZoom,
         }),

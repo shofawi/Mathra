@@ -543,6 +543,11 @@ fn global_linear_step_invariants_across_all_domains_and_20_practice_topics() {
         "2^2 * 2^3",
         "log(4) + log(25)",
         "proglin(max: 5*x + 4*y, x + y <= 6, 2*x + y <= 8)",
+        "proglin(maks, 3x + 4y, x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0)",
+        "proglin(min, 5x + 2y, x + y >= 6 ; 2x + y >= 8 ; x >= 0 ; y >= 0)",
+        "proglin(maks, x + y, x + y >= 6 ; x >= 0 ; y >= 0)",
+        "proglin(maks, 3x + 4y, x + y <= 2 ; x + y >= 5)",
+        "proglin(maks, 2x + 2y, x + y <= 8 ; x >= 0 ; y >= 0)",
         "komposisi(2*x + 3, x^2 - 1)",
         "invers((2*x + 1)/(x - 3))",
         "kompleks((3 + 4*i)/(1 - 2*i))",
@@ -1132,4 +1137,78 @@ fn oracle_v031_hardening_shortcuts_format_guard_approx_branch_and_ellipsis() {
     let brute_dec: i64 = (2..=100).step_by(2).sum();
     assert_eq!(dec_arith.answer, ExactValue::from_int(brute_dec));
     assert!(mathra_core::eval_ellipsis_series_str("2 + 4 + 8 + ... + 100", &env).is_err());
+}
+
+#[test]
+fn oracle_proglin_exact_and_edge_cases() {
+    let env = BTreeMap::new();
+
+    // 1. Maks at axis corner: Z = 40 at (0, 10)
+    let (_, _, _, _, sum1, v1, st1) = mathra_core::eval_linear_prog_str(
+        "proglin(maks, 3x + 4y, x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0)",
+    )
+    .unwrap();
+    assert_eq!(v1.status, "optimal");
+    assert_eq!(v1.opt_z_str, "40");
+    assert_eq!((v1.opt_x_str.as_str(), v1.opt_y_str.as_str()), ("0", "10"));
+    assert_eq!(sum1.matches('=').count(), 1, "no double `=` in summary_latex");
+    assert!(st1.iter().any(|s| !s.sub_steps.is_empty()));
+
+    // 2. Maks at interior intersection: Z = 46 at (6, 4)
+    let (_, _, _, _, _, v2, _) = mathra_core::eval_linear_prog_str(
+        "proglin(maks, 5x + 4y, x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0)",
+    )
+    .unwrap();
+    assert_eq!(v2.status, "optimal");
+    assert_eq!(v2.opt_z_str, "46");
+    assert_eq!((v2.opt_x_str.as_str(), v2.opt_y_str.as_str()), ("6", "4"));
+
+    // 3. Min on unbounded-above feasible region: finite Z = 16 at (0, 8)
+    let (_, _, _, _, _, v3, _) = mathra_core::eval_linear_prog_str(
+        "proglin(min, 5x + 2y, x + y >= 6 ; 2x + y >= 8 ; x >= 0 ; y >= 0)",
+    )
+    .unwrap();
+    assert_eq!(v3.status, "optimal");
+    assert_eq!(v3.opt_z_str, "16");
+    assert_eq!((v3.opt_x_str.as_str(), v3.opt_y_str.as_str()), ("0", "8"));
+
+    // 4. Maks unbounded: must detect unboundedness honestly (never return fake corner)
+    let (_, _, _, disp4, _, v4, _) =
+        mathra_core::eval_linear_prog_str("proglin(maks, x + y, x + y >= 6 ; x >= 0 ; y >= 0)")
+            .unwrap();
+    assert_eq!(v4.status, "unbounded");
+    assert!(v4.opt_z_f64.is_none());
+    assert!(disp4.to_lowercase().contains("tak terbatas"));
+
+    // 5. Infeasible empty region
+    let (_, _, _, disp5, _, v5, _) =
+        mathra_core::eval_linear_prog_str("proglin(maks, 3x + 4y, x + y <= 2 ; x + y >= 5)")
+            .unwrap();
+    assert_eq!(v5.status, "infeasible");
+    assert!(v5.corners.is_empty());
+    assert!(disp5.to_lowercase().contains("kosong"));
+
+    // 6. Multiple optimal solutions along an entire edge
+    let (_, _, _, _, _, v6, _) =
+        mathra_core::eval_linear_prog_str("proglin(maks, 2x + 2y, x + y <= 8 ; x >= 0 ; y >= 0)")
+            .unwrap();
+    assert_eq!(v6.status, "multiple_optimal");
+    assert_eq!(v6.opt_z_str, "16");
+    assert_eq!(v6.optimal_points.len(), 2);
+
+    // 7. Custom variables (a, b) + exact fractional corners + both methods available
+    let q7 = "proglin(maks, 3a + 5b, 2a + b <= 5 ; a + 2b <= 4 ; a >= 0 ; b >= 0)";
+    let methods = available_methods(q7, &env);
+    assert_eq!(methods.len(), 2);
+    assert_eq!(methods[0].id, "sma_linear_prog");
+    assert_eq!(methods[1].id, "sma_linear_prog_selidik");
+    for m in &methods {
+        let out = generate_steps_by_method(q7, &m.id, &env).unwrap();
+        assert_global_step_invariants(&out, &format!("proglin_ab::{}", m.id));
+    }
+    let (_, _, _, _, _, v7, _) = mathra_core::eval_linear_prog_selidik_str(q7).unwrap();
+    assert!(v7.search_line_mode);
+    assert_eq!((v7.var_x.as_str(), v7.var_y.as_str()), ("a", "b"));
+    assert_eq!(v7.opt_z_str, "11");
+    assert!(v7.corners.iter().any(|c| c.x_str == "5/2" && c.y_str == "0"));
 }

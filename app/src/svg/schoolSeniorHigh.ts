@@ -12,95 +12,231 @@ export function renderSeniorHighVisual(
   tex: (latex: string) => string,
 ): string {
   if (visual.kind === "linear_prog") {
-    const W = 320;
-    const H = 240;
-    const padL = 36;
-    const padB = 30;
+    const W = 340;
+    const H = 248;
+    const padL = 38;
+    const padB = 32;
     const padT = 22;
-    const padR = 24;
-    const maxX = Math.max(4, ...visual.corners.map((c) => c.x_f64)) * 1.2;
-    const maxY = Math.max(4, ...visual.corners.map((c) => c.y_f64)) * 1.2;
-    const mapX = (x: number) => padL + (x / maxX) * (W - padL - padR);
-    const mapY = (y: number) => H - padB - (y / maxY) * (H - padT - padB);
+    const padR = 26;
+    const varX = visual.var_x || "x";
+    const varY = visual.var_y || "y";
+    const status = visual.status || "optimal";
+
+    const allXs: number[] = [0];
+    const allYs: number[] = [0];
+    for (const c of visual.corners) {
+      if (Number.isFinite(c.x_f64)) allXs.push(c.x_f64);
+      if (Number.isFinite(c.y_f64)) allYs.push(c.y_f64);
+    }
+    for (const [px, py] of visual.polygon) {
+      if (Number.isFinite(px)) allXs.push(px);
+      if (Number.isFinite(py)) allYs.push(py);
+    }
+    if (allXs.length === 1 && allYs.length === 1) {
+      for (const ln of visual.lines) {
+        if (Math.abs(ln.a) > 1e-9) {
+          const x0 = ln.c / ln.a;
+          if (Number.isFinite(x0) && Math.abs(x0) < 1e4) allXs.push(x0);
+        }
+        if (Math.abs(ln.b) > 1e-9) {
+          const y0 = ln.c / ln.b;
+          if (Number.isFinite(y0) && Math.abs(y0) < 1e4) allYs.push(y0);
+        }
+      }
+    }
+
+    const rawMinX = Math.min(...allXs);
+    const rawMaxX = Math.max(4, ...allXs);
+    const rawMinY = Math.min(...allYs);
+    const rawMaxY = Math.max(4, ...allYs);
+    const spanX = Math.max(4, rawMaxX - rawMinX);
+    const spanY = Math.max(4, rawMaxY - rawMinY);
+    const minX = rawMinX < 0 ? rawMinX - spanX * 0.15 : 0;
+    const maxX = rawMaxX + spanX * 0.18;
+    const minY = rawMinY < 0 ? rawMinY - spanY * 0.15 : 0;
+    const maxY = rawMaxY + spanY * 0.18;
+
+    const mapX = (x: number) => padL + ((x - minX) / (maxX - minX)) * (W - padL - padR);
+    const mapY = (y: number) => H - padB - ((y - minY) / (maxY - minY)) * (H - padT - padB);
+    const axisXScreenY = Math.max(padT, Math.min(H - padB, mapY(0)));
+    const axisYScreenX = Math.max(padL, Math.min(W - padR, mapX(0)));
+
+    const clipLineToBox = (
+      a: number,
+      b: number,
+      c: number,
+    ): [[number, number], [number, number]] | null => {
+      const pts: [number, number][] = [];
+      const eps = 1e-9;
+      if (Math.abs(b) > eps) {
+        for (const x of [minX, maxX]) {
+          const y = (c - a * x) / b;
+          if (y >= minY - eps && y <= maxY + eps) pts.push([x, Math.max(minY, Math.min(maxY, y))]);
+        }
+      }
+      if (Math.abs(a) > eps) {
+        for (const y of [minY, maxY]) {
+          const x = (c - b * y) / a;
+          if (x >= minX - eps && x <= maxX + eps) pts.push([Math.max(minX, Math.min(maxX, x)), y]);
+        }
+      }
+      const uniq: [number, number][] = [];
+      for (const p of pts) {
+        if (!uniq.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-4)) uniq.push(p);
+      }
+      return uniq.length >= 2 ? [uniq[0], uniq[1]] : null;
+    };
 
     const polyPts = visual.polygon
       .map(([x, y]) => `${mapX(x).toFixed(1)},${mapY(y).toFixed(1)}`)
       .join(" ");
 
     let linesSvg = "";
-    const lineCols = ["#0ea5e9", "#8b5cf6", "#f59e0b", "#ec4899"];
+    const lineCols = ["#0ea5e9", "#8b5cf6", "#f59e0b", "#ec4899", "#06b6d4", "#14b8a6"];
     visual.lines.forEach((ln, idx) => {
-      const col = lineCols[idx % lineCols.length];
-      let p1: [number, number] | null = null;
-      let p2: [number, number] | null = null;
-      if (Math.abs(ln.b) > 1e-9 && Math.abs(ln.a) > 1e-9) {
-        const yAt0 = ln.c / ln.b;
-        const xAt0 = ln.c / ln.a;
-        p1 = [0, Math.min(maxY, Math.max(0, yAt0))];
-        p2 = [Math.min(maxX, Math.max(0, xAt0)), 0];
-      } else if (Math.abs(ln.a) > 1e-9) {
-        const x0 = ln.c / ln.a;
-        p1 = [x0, 0];
-        p2 = [x0, maxY];
-      } else if (Math.abs(ln.b) > 1e-9) {
-        const y0 = ln.c / ln.b;
-        p1 = [0, y0];
-        p2 = [maxX, y0];
+      // Skip pure axis bounds x=0 / y=0 since axes are already drawn
+      if ((Math.abs(ln.b) < 1e-9 && Math.abs(ln.c) < 1e-9) || (Math.abs(ln.a) < 1e-9 && Math.abs(ln.c) < 1e-9)) {
+        return;
       }
-      if (p1 && p2) {
-        linesSvg += `<line x1="${mapX(p1[0]).toFixed(1)}" y1="${mapY(p1[1]).toFixed(1)}" x2="${mapX(p2[0]).toFixed(1)}" y2="${mapY(p2[1]).toFixed(1)}" stroke="${col}" stroke-width="1.6" stroke-dasharray="4 3"/>`;
+      const seg = clipLineToBox(ln.a, ln.b, ln.c);
+      if (seg) {
+        const col = lineCols[idx % lineCols.length];
+        linesSvg += `<line x1="${mapX(seg[0][0]).toFixed(1)}" y1="${mapY(seg[0][1]).toFixed(1)}" x2="${mapX(seg[1][0]).toFixed(1)}" y2="${mapY(seg[1][1]).toFixed(1)}" stroke="${col}" stroke-width="1.6" stroke-dasharray="4 3"/>`;
       }
     });
+
+    // Optional Garis Selidik iso-profit line through optimal value
+    let searchLineSvg = "";
+    if (
+      visual.search_line_mode &&
+      typeof visual.obj_cx === "number" &&
+      typeof visual.obj_cy === "number" &&
+      typeof visual.opt_z_f64 === "number" &&
+      (Math.abs(visual.obj_cx) > 1e-9 || Math.abs(visual.obj_cy) > 1e-9)
+    ) {
+      const kOpt = visual.opt_z_f64 - (visual.obj_c0 ?? 0);
+      const seg = clipLineToBox(visual.obj_cx, visual.obj_cy, kOpt);
+      if (seg) {
+        searchLineSvg = `<line x1="${mapX(seg[0][0]).toFixed(1)}" y1="${mapY(seg[0][1]).toFixed(1)}" x2="${mapX(seg[1][0]).toFixed(1)}" y2="${mapY(seg[1][1]).toFixed(1)}" stroke="#f43f5e" stroke-width="2.2" stroke-dasharray="6 3"/>`;
+      }
+    }
+
+    // Highlight optimal edge when multiple optimal corners exist
+    let optEdgeSvg = "";
+    const optCorners = visual.corners.filter((c) => c.is_optimal);
+    if (status === "multiple_optimal" && optCorners.length >= 2) {
+      const a = optCorners[0];
+      const b = optCorners[optCorners.length - 1];
+      optEdgeSvg = `<line x1="${mapX(a.x_f64).toFixed(1)}" y1="${mapY(a.y_f64).toFixed(1)}" x2="${mapX(b.x_f64).toFixed(1)}" y2="${mapY(b.y_f64).toFixed(1)}" stroke="#10b981" stroke-width="3.4" stroke-linecap="round"/>`;
+    }
 
     const dotsSvg = visual.corners
       .map((c) => {
         const px = mapX(c.x_f64);
         const py = mapY(c.y_f64);
         const col = c.is_optimal ? "#10b981" : "#0ea5e9";
+        const labelX = px + 7 > W - 64 ? px - 52 : px + 7;
+        const labelY = py - 6 < padT + 8 ? py + 14 : py - 6;
         return `
           <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${c.is_optimal ? "6" : "4.2"}" fill="${col}" stroke="var(--paper)" stroke-width="1.5"/>
-          <text x="${(px + 7).toFixed(1)}" y="${(py - 5).toFixed(1)}" font-size="10" font-weight="800" font-family="var(--font-mono)" fill="${col}">(${esc(c.x_str)},${esc(c.y_str)})</text>
+          <text x="${labelX.toFixed(1)}" y="${labelY.toFixed(1)}" font-size="10" font-weight="800" font-family="var(--font-mono)" fill="${col}">(${esc(c.x_str)},${esc(c.y_str)})</text>
         `;
       })
       .join("");
 
     const lpSvg = `<svg xmlns="http://www.w3.org/2000/svg" class="human-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
       <rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="12" fill="var(--paper)" stroke="var(--line)"/>
-      <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="var(--svg-axis)" stroke-width="1.5"/>
-      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${H - padB}" stroke="var(--svg-axis)" stroke-width="1.5"/>
-      <text x="${W - padR + 8}" y="${H - padB + 4}" font-size="10.5" font-weight="700" fill="var(--ink-muted)">x</text>
-      <text x="${padL - 4}" y="${padT - 6}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--ink-muted)">y</text>
+      <line x1="${padL}" y1="${axisXScreenY.toFixed(1)}" x2="${W - padR}" y2="${axisXScreenY.toFixed(1)}" stroke="var(--svg-axis)" stroke-width="1.5"/>
+      <line x1="${axisYScreenX.toFixed(1)}" y1="${padT}" x2="${axisYScreenX.toFixed(1)}" y2="${H - padB}" stroke="var(--svg-axis)" stroke-width="1.5"/>
+      <text x="${W - padR + 8}" y="${(axisXScreenY + 4).toFixed(1)}" font-size="10.5" font-weight="700" fill="var(--ink-muted)">${esc(varX)}</text>
+      <text x="${axisYScreenX.toFixed(1)}" y="${padT - 6}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--ink-muted)">${esc(varY)}</text>
       ${polyPts ? `<polygon points="${polyPts}" fill="rgba(16,185,129,0.20)" stroke="#10b981" stroke-width="1.8"/>` : ""}
       ${linesSvg}
+      ${optEdgeSvg}
+      ${searchLineSvg}
       ${dotsSvg}
     </svg>`;
+
+    const bannerRight =
+      status === "infeasible"
+        ? `Status: <strong>Daerah layak kosong</strong>`
+        : status === "unbounded"
+          ? `Status: <strong>${visual.maximize ? "Nilai maksimum" : "Nilai minimum"} tak terbatas</strong>`
+          : status === "multiple_optimal"
+            ? `Optimum (tak tunggal): <strong>Z = ${esc(visual.opt_z_str)}</strong>`
+            : status === "open_boundary"
+              ? `Batas terbuka: <strong>Z → ${esc(visual.opt_z_str)}</strong> di (${esc(visual.opt_x_str)}, ${esc(visual.opt_y_str)})`
+              : `Optimum: <strong>Z = ${esc(visual.opt_z_str)}</strong> di (${esc(visual.opt_x_str)}, ${esc(visual.opt_y_str)})`;
+
+    const graphPayloadJson = JSON.stringify({
+      constraints: visual.constraint_exprs ?? visual.lines.map((l) => l.label),
+      objectiveLabel: visual.objective_label,
+      maximize: visual.maximize,
+      status,
+      optZStr: visual.opt_z_str,
+      optXStr: visual.opt_x_str,
+      optYStr: visual.opt_y_str,
+      varX,
+      varY,
+      corners: visual.corners.map((c) => [c.x_f64, c.y_f64]),
+      optimalPoints:
+        visual.optimal_points && visual.optimal_points.length > 0
+          ? visual.optimal_points
+          : optCorners.map((c) => [c.x_f64, c.y_f64]),
+    }).replace(/"/g, "&quot;");
+
+    const statusNoteHtml = visual.status_note
+      ? `<div class="proglin-status-note">${esc(visual.status_note)}</div>`
+      : "";
+
+    const tableHtml =
+      visual.corners.length > 0
+        ? `<div class="horner-table-wrap">
+            <table class="truth-table">
+              <thead>
+                <tr><th>Titik Pojok (${esc(varX)}, ${esc(varY)})</th><th>Nilai Z</th><th class="is-final">Status</th></tr>
+              </thead>
+              <tbody>
+                ${visual.corners
+                  .map(
+                    (c) => `
+                    <tr>
+                      <td>(${esc(c.x_str)}, ${esc(c.y_str)})</td>
+                      <td><strong>${esc(c.z_str)}</strong></td>
+                      <td class="is-final"><span class="truth-pill ${c.is_optimal ? "is-true" : "is-false"}">${
+                        c.is_optimal
+                          ? status === "open_boundary"
+                            ? "Batas terbuka"
+                            : visual.maximize
+                              ? "Maksimum"
+                              : "Minimum"
+                          : "Layak"
+                      }</span></td>
+                    </tr>`,
+                  )
+                  .join("")}
+              </tbody>
+            </table>
+          </div>`
+        : "";
 
     return `
       <div class="human-visual-stage">
         <div class="horner-banner">
           <span>${esc(visual.objective_label)}</span>
-          <span>Optimum: <strong>Z = ${esc(visual.opt_z_str)}</strong> di (${esc(visual.opt_x_str)}, ${esc(visual.opt_y_str)})</span>
+          <span>${bannerRight}</span>
         </div>
+        ${statusNoteHtml}
         <div class="human-svg-wrap">${lpSvg}</div>
-        <div class="horner-table-wrap">
-          <table class="truth-table">
-            <thead>
-              <tr><th>Titik Pojok</th><th>Nilai Z</th><th class="is-final">Status</th></tr>
-            </thead>
-            <tbody>
-              ${visual.corners
-                .map(
-                  (c) => `
-                  <tr>
-                    <td>(${esc(c.x_str)}, ${esc(c.y_str)})</td>
-                    <td><strong>${esc(c.z_str)}</strong></td>
-                    <td class="is-final"><span class="truth-pill ${c.is_optimal ? "is-true" : "is-false"}">${c.is_optimal ? (visual.maximize ? "Maksimum" : "Minimum") : "Layak"}</span></td>
-                  </tr>`,
-                )
-                .join("")}
-            </tbody>
-          </table>
+        <div class="proglin-stage-actions">
+          <button
+            class="btn-subtle proglin-graph-jump-btn"
+            type="button"
+            data-proglin-graph-open="1"
+            data-proglin-payload="${graphPayloadJson}"
+          >Lihat Daerah di Grafik ↗</button>
         </div>
+        ${tableHtml}
       </div>
     `;
   }

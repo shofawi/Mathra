@@ -22,37 +22,11 @@ use crate::steps::{LinearStep, LinearStepKind};
 // Structured visual trace types (Rust -> IPC -> Frontend SVG)
 // ============================================================================
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LpCornerPoint {
-    pub x_str: String,
-    pub y_str: String,
-    pub x_f64: f64,
-    pub y_f64: f64,
-    pub z_str: String,
-    pub z_f64: f64,
-    pub is_optimal: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LpLineSpec {
-    pub label: String,
-    pub a: f64,
-    pub b: f64,
-    pub c: f64,
-    pub is_le: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LinearProgVisualTrace {
-    pub maximize: bool,
-    pub objective_label: String,
-    pub lines: Vec<LpLineSpec>,
-    pub polygon: Vec<(f64, f64)>,
-    pub corners: Vec<LpCornerPoint>,
-    pub opt_x_str: String,
-    pub opt_y_str: String,
-    pub opt_z_str: String,
-}
+// Re-export exact 2-variable linear programming engine from `crate::proglin`.
+pub use crate::proglin::{
+    LinearProgVisualTrace, LpCornerPoint, LpLineSpec, eval_linear_prog_selidik_str,
+    eval_linear_prog_str,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FuncCompInvVisualTrace {
@@ -323,361 +297,7 @@ pub fn is_senior_high_direct_expr_str(raw: &str) -> bool {
     )
 }
 
-// ============================================================================
-// 1. Program Linear 2 Variabel (Exact Rational Corner-Point Method)
-// ============================================================================
-
-/// Extracts `(a, b, c)` from a linear expression `a*x + b*y + c`.
-fn extract_linear_2d(expr: &Expr) -> Result<(RBig, RBig, RBig), MathError> {
-    let zero = RBig::ZERO;
-    let one = RBig::ONE;
-    match expr {
-        Expr::Literal(ExactValue::Rational(r)) => Ok((zero.clone(), zero, r.clone())),
-        Expr::Var(v) if v == "x" => Ok((one, zero.clone(), zero)),
-        Expr::Var(v) if v == "y" => Ok((zero.clone(), one, zero)),
-        Expr::Unary { op: UnaryOp::Neg, expr: inner } => {
-            let (a, b, c) = extract_linear_2d(inner)?;
-            Ok((-a, -b, -c))
-        }
-        Expr::Unary { op: UnaryOp::Pos, expr: inner } => extract_linear_2d(inner),
-        Expr::Binary { op: BinaryOp::Add, left: l, right: r } => {
-            let (a1, b1, c1) = extract_linear_2d(l)?;
-            let (a2, b2, c2) = extract_linear_2d(r)?;
-            Ok((a1 + a2, b1 + b2, c1 + c2))
-        }
-        Expr::Binary { op: BinaryOp::Sub, left: l, right: r } => {
-            let (a1, b1, c1) = extract_linear_2d(l)?;
-            let (a2, b2, c2) = extract_linear_2d(r)?;
-            Ok((a1 - a2, b1 - b2, c1 - c2))
-        }
-        Expr::Binary { op: BinaryOp::Mul, left: l, right: r } => {
-            let (a1, b1, c1) = extract_linear_2d(l)?;
-            let (a2, b2, c2) = extract_linear_2d(r)?;
-            if a1.is_zero() && b1.is_zero() {
-                Ok((&c1 * &a2, &c1 * &b2, &c1 * &c2))
-            } else if a2.is_zero() && b2.is_zero() {
-                Ok((&c2 * &a1, &c2 * &b1, &c2 * &c1))
-            } else {
-                Err(MathError::InvalidStepInput("Program linear hanya mendukung persamaan linear x dan y.".into()))
-            }
-        }
-        Expr::Binary { op: BinaryOp::Div, left: l, right: r } => {
-            let (a1, b1, c1) = extract_linear_2d(l)?;
-            let (a2, b2, c2) = extract_linear_2d(r)?;
-            if !a2.is_zero() || !b2.is_zero() || c2.is_zero() {
-                return Err(MathError::InvalidStepInput("Pembagi pada program linear harus konstanta bukan nol.".into()));
-            }
-            Ok((a1 / &c2, b1 / &c2, c1 / c2))
-        }
-        _ => Err(MathError::InvalidStepInput("Kendala/tujuan program linear harus berbentuk ax + by.".into())),
-    }
-}
-
-pub fn eval_linear_prog_str(
-    raw: &str,
-) -> Result<(String, String, String, String, String, LinearProgVisualTrace, Vec<LinearStep>), MathError> {
-    let s = sanitize_latex_decorations(raw);
-    let inner = fast_call_inner(s.trim(), &["proglin", "linearprog"]).ok_or_else(|| {
-        MathError::InvalidStepInput(
-            "Format: proglin(max: 5*x + 4*y, x + y <= 6, 2*x + y <= 8)".into(),
-        )
-    })?;
-    let parts = split_top_commas(inner);
-    if parts.len() < 2 {
-        return Err(MathError::InvalidStepInput(
-            "Program linear butuh fungsi tujuan dan minimal 1 kendala.".into(),
-        ));
-    }
-
-    let obj_raw = parts[0].trim();
-    let obj_lower = obj_raw.to_ascii_lowercase();
-    let (maximize, obj_expr_str) = if let Some(rest) = obj_lower.strip_prefix("max:") {
-        (true, obj_raw[obj_raw.len() - rest.len()..].trim())
-    } else if let Some(rest) = obj_lower.strip_prefix("maks:") {
-        (true, obj_raw[obj_raw.len() - rest.len()..].trim())
-    } else if let Some(rest) = obj_lower.strip_prefix("min:") {
-        (false, obj_raw[obj_raw.len() - rest.len()..].trim())
-    } else {
-        (true, obj_raw)
-    };
-    let obj_ast = parse_expr(obj_expr_str)?;
-    let (cx, cy, c0) = extract_linear_2d(&obj_ast)?;
-
-    // Parse constraints: a*x + b*y <= rhs  (or >= rhs)
-    #[derive(Clone)]
-    struct Constraint {
-        a: RBig,
-        b: RBig,
-        rhs: RBig,
-        is_le: bool,
-        label: String,
-    }
-    let mut constraints: Vec<Constraint> = Vec::new();
-    let mut has_x_nonneg = false;
-    let mut has_y_nonneg = false;
-
-    for raw_c in &parts[1..] {
-        let c_str = raw_c
-            .replace("\\le", "<=")
-            .replace("\\ge", ">=")
-            .replace('≤', "<=")
-            .replace('≥', ">=");
-        let (lhs_s, rhs_s, is_le) = if let Some((l, r)) = c_str.split_once("<=") {
-            (l.trim(), r.trim(), true)
-        } else if let Some((l, r)) = c_str.split_once(">=") {
-            (l.trim(), r.trim(), false)
-        } else {
-            return Err(MathError::InvalidStepInput(format!(
-                "Kendala `{raw_c}` harus memakai <= atau >="
-            )));
-        };
-        let (al, bl, cl) = extract_linear_2d(&parse_expr(lhs_s)?)?;
-        let (ar, br, cr) = extract_linear_2d(&parse_expr(rhs_s)?)?;
-        let a = al - ar;
-        let b = bl - br;
-        let rhs = cr - cl;
-        if a > RBig::ZERO && b.is_zero() && rhs.is_zero() && !is_le {
-            has_x_nonneg = true;
-        }
-        if a.is_zero() && b > RBig::ZERO && rhs.is_zero() && !is_le {
-            has_y_nonneg = true;
-        }
-        constraints.push(Constraint {
-            a,
-            b,
-            rhs,
-            is_le,
-            label: raw_c.trim().to_string(),
-        });
-    }
-    if !has_x_nonneg {
-        constraints.push(Constraint {
-            a: RBig::ONE,
-            b: RBig::ZERO,
-            rhs: RBig::ZERO,
-            is_le: false,
-            label: "x >= 0".into(),
-        });
-    }
-    if !has_y_nonneg {
-        constraints.push(Constraint {
-            a: RBig::ZERO,
-            b: RBig::ONE,
-            rhs: RBig::ZERO,
-            is_le: false,
-            label: "y >= 0".into(),
-        });
-    }
-
-    // Intersect every pair of boundary lines exactly using Cramer's rule
-    let mut feasible_pts: Vec<(RBig, RBig)> = Vec::new();
-    for i in 0..constraints.len() {
-        for j in (i + 1)..constraints.len() {
-            let c1 = &constraints[i];
-            let c2 = &constraints[j];
-            let det = &c1.a * &c2.b - &c2.a * &c1.b;
-            if det.is_zero() {
-                continue;
-            }
-            let x = (&c1.rhs * &c2.b - &c2.rhs * &c1.b) / &det;
-            let y = (&c1.a * &c2.rhs - &c2.a * &c1.rhs) / &det;
-            let ok = constraints.iter().all(|cn| {
-                let lhs_val = &cn.a * &x + &cn.b * &y;
-                if cn.is_le { lhs_val <= cn.rhs } else { lhs_val >= cn.rhs }
-            });
-            if ok && !feasible_pts.iter().any(|(px, py)| px == &x && py == &y) {
-                feasible_pts.push((x, y));
-            }
-        }
-    }
-
-    if feasible_pts.is_empty() {
-        return Err(MathError::InvalidStepInput(
-            "Tidak ada daerah layak (kendala saling bertentangan).".into(),
-        ));
-    }
-
-    // Order polygon vertices counter-clockwise around centroid
-    let n_f = feasible_pts.len() as f64;
-    let mean_x = feasible_pts.iter().map(|(x, _)| rbig_to_f64(x)).sum::<f64>() / n_f;
-    let mean_y = feasible_pts.iter().map(|(_, y)| rbig_to_f64(y)).sum::<f64>() / n_f;
-    feasible_pts.sort_by(|(x1, y1), (x2, y2)| {
-        let a1 = (rbig_to_f64(y1) - mean_y).atan2(rbig_to_f64(x1) - mean_x);
-        let a2 = (rbig_to_f64(y2) - mean_y).atan2(rbig_to_f64(x2) - mean_x);
-        a1.total_cmp(&a2)
-    });
-
-    // Evaluate objective Z at each corner point
-    let z_vals: Vec<RBig> = feasible_pts
-        .iter()
-        .map(|(x, y)| &cx * x + &cy * y + &c0)
-        .collect();
-    let mut best_idx = 0usize;
-    for i in 1..z_vals.len() {
-        let better = if maximize {
-            z_vals[i] > z_vals[best_idx]
-        } else {
-            z_vals[i] < z_vals[best_idx]
-        };
-        if better {
-            best_idx = i;
-        }
-    }
-
-    let opt_x_s = fmt_rbig_clean(&feasible_pts[best_idx].0);
-    let opt_y_s = fmt_rbig_clean(&feasible_pts[best_idx].1);
-    let opt_z_s = fmt_rbig_clean(&z_vals[best_idx]);
-    let kind_word = if maximize { "Maksimum" } else { "Minimum" };
-
-    let corners: Vec<LpCornerPoint> = feasible_pts
-        .iter()
-        .enumerate()
-        .map(|(i, (x, y))| LpCornerPoint {
-            x_str: fmt_rbig_clean(x),
-            y_str: fmt_rbig_clean(y),
-            x_f64: rbig_to_f64(x),
-            y_f64: rbig_to_f64(y),
-            z_str: fmt_rbig_clean(&z_vals[i]),
-            z_f64: rbig_to_f64(&z_vals[i]),
-            is_optimal: z_vals[i] == z_vals[best_idx],
-        })
-        .collect();
-
-    let polygon: Vec<(f64, f64)> = corners.iter().map(|c| (c.x_f64, c.y_f64)).collect();
-    let lines: Vec<LpLineSpec> = constraints
-        .iter()
-        .filter(|c| !(c.a.is_zero() && c.rhs.is_zero()) && !(c.b.is_zero() && c.rhs.is_zero()))
-        .map(|c| LpLineSpec {
-            label: c.label.clone(),
-            a: rbig_to_f64(&c.a),
-            b: rbig_to_f64(&c.b),
-            c: rbig_to_f64(&c.rhs),
-            is_le: c.is_le,
-        })
-        .collect();
-
-    let fmt_rbig_tex = |r: &RBig| -> String {
-        if r.denominator().is_one() {
-            r.numerator().to_string()
-        } else {
-            format!(r"\frac{{{}}}{{{}}}", r.numerator(), r.denominator())
-        }
-    };
-    let kind_lower = if maximize { "maksimum" } else { "minimum" };
-    let corner_subs: Vec<LinearStep> = feasible_pts
-        .iter()
-        .enumerate()
-        .take(8)
-        .map(|(i, (x, y))| {
-            let xs = &corners[i].x_str;
-            let ys = &corners[i].y_str;
-            let zs = &corners[i].z_str;
-            let x_tex = fmt_rbig_tex(x);
-            let y_tex = fmt_rbig_tex(y);
-            let z_tex = fmt_rbig_tex(&z_vals[i]);
-            let tx = &cx * x;
-            let ty = &cy * y;
-
-            let mut raw_parts = Vec::new();
-            let mut eval_parts = Vec::new();
-            if !cx.is_zero() {
-                raw_parts.push(format!(r"{}\left({x_tex}\right)", fmt_rbig_tex(&cx)));
-                eval_parts.push(fmt_rbig_tex(&tx));
-            }
-            if !cy.is_zero() {
-                if raw_parts.is_empty() {
-                    raw_parts.push(format!(r"{}\left({y_tex}\right)", fmt_rbig_tex(&cy)));
-                    eval_parts.push(fmt_rbig_tex(&ty));
-                } else if cy < RBig::ZERO {
-                    raw_parts.push(format!(r"- {}\left({y_tex}\right)", fmt_rbig_tex(&cy.clone().abs())));
-                    if ty < RBig::ZERO {
-                        eval_parts.push(format!("- {}", fmt_rbig_tex(&ty.clone().abs())));
-                    } else {
-                        eval_parts.push(format!("+ {}", fmt_rbig_tex(&ty)));
-                    }
-                } else {
-                    raw_parts.push(format!(r"+ {}\left({y_tex}\right)", fmt_rbig_tex(&cy)));
-                    if ty < RBig::ZERO {
-                        eval_parts.push(format!("- {}", fmt_rbig_tex(&ty.clone().abs())));
-                    } else {
-                        eval_parts.push(format!("+ {}", fmt_rbig_tex(&ty)));
-                    }
-                }
-            }
-            if !c0.is_zero() || raw_parts.is_empty() {
-                if raw_parts.is_empty() {
-                    raw_parts.push(fmt_rbig_tex(&c0));
-                    eval_parts.push(fmt_rbig_tex(&c0));
-                } else if c0 < RBig::ZERO {
-                    let abs_c0 = fmt_rbig_tex(&c0.clone().abs());
-                    raw_parts.push(format!("- {abs_c0}"));
-                    eval_parts.push(format!("- {abs_c0}"));
-                } else {
-                    let pos_c0 = fmt_rbig_tex(&c0);
-                    raw_parts.push(format!("+ {pos_c0}"));
-                    eval_parts.push(format!("+ {pos_c0}"));
-                }
-            }
-            let eq = format!(
-                r"Z\left({x_tex}, {y_tex}\right) = {} = {} = {z_tex}",
-                raw_parts.join(" "),
-                eval_parts.join(" ")
-            );
-            let desc = if corners[i].is_optimal {
-                format!("Titik pojok $({xs}, {ys})$ menghasilkan nilai {kind_lower} $Z = {zs}$")
-            } else {
-                format!("Uji titik pojok $({xs}, {ys})$ ke fungsi tujuan")
-            };
-            LinearStep::new(LinearStepKind::CombineLikeTerms, desc, eq.clone(), eq)
-        })
-        .collect();
-
-    let steps = vec![
-        LinearStep::new(
-            LinearStepKind::Initial,
-            format!(
-                "Tentukan daerah himpunan penyelesaian (DHP) dari {} kendala di kuadran I",
-                constraints.len()
-            ),
-            format!(r"\text{{Tujuan ({kind_word})}}"),
-            format!(r"Z = {}", obj_ast.to_latex()),
-        ),
-        LinearStep::new(
-            LinearStepKind::CombineLikeTerms,
-            format!("Substitusikan seluruh {} titik pojok daerah layak ke fungsi tujuan $Z$", corners.len()),
-            r"\text{Titik pojok}",
-            format!(r"{}\;\text{{titik layak}}", corners.len()),
-        )
-        .with_sub_steps(corner_subs),
-        LinearStep::new(
-            LinearStepKind::Conclude,
-            format!("Nilai {kind_lower} tercapai pada $Z = {opt_z_s}$ di titik pojok $({opt_x_s}, {opt_y_s})$"),
-            format!(r"Z_{{\text{{{kind_word}}}}}"),
-            format!(r"{opt_z_s}\;\text{{di}}\;({opt_x_s}, {opt_y_s})"),
-        ),
-    ];
-
-    let visual = LinearProgVisualTrace {
-        maximize,
-        objective_label: format!("{kind_word} Z = {obj_expr_str}"),
-        lines,
-        polygon,
-        corners,
-        opt_x_str: opt_x_s.clone(),
-        opt_y_str: opt_y_s.clone(),
-        opt_z_str: opt_z_s.clone(),
-    };
-
-    Ok((
-        "sma_linear_prog".into(),
-        format!("Program Linear 2 Variabel ({kind_word})"),
-        format!(r"\text{{proglin}}({obj_expr_str})"),
-        format!("Z_{} = {opt_z_s} di ({opt_x_s}, {opt_y_s})", if maximize { "max" } else { "min" }),
-        format!(r"Z = {opt_z_s}\;\text{{di}}\;({opt_x_s}, {opt_y_s})"),
-        visual,
-        steps,
-    ))
-}
+// 1. Program Linear 2 Variabel is implemented in `crate::proglin` and re-exported above.
 
 // ============================================================================
 // 2. Fungsi Komposisi & Fungsi Invers (Exact Symbolic + Plot Trace)
@@ -705,7 +325,7 @@ fn subst_var(expr: &Expr, var: &str, repl: &Expr) -> Expr {
 
 /// Extracts `(a, b)` if `expr` is linear `a*x + b` with exact rational coefficients.
 fn extract_linear_1d(expr: &Expr) -> Option<(RBig, RBig)> {
-    let (ax, ay, c) = extract_linear_2d(expr).ok()?;
+    let (ax, ay, c) = crate::proglin::extract_linear_2d_vars(expr, "x", "y").ok()?;
     if !ay.is_zero() {
         return None;
     }
@@ -1727,16 +1347,21 @@ mod tests {
 
     #[test]
     fn wave5_senior_high_sub_steps_and_inline_katex() {
-        // 1. Program Linear: corner-point objective substitutions
+        // 1. Program Linear: corner-point intersections (step 1) & objective substitutions (step 2)
         let (_, _, _, _, _, _, lp_steps) =
             eval_linear_prog_str("proglin(max: 5*x + 4*y, x + y <= 6, 2*x + y <= 8)").unwrap();
         assert_flat_clean(&lp_steps, "proglin");
         assert!(
             lp_steps[1].sub_steps.len() >= 3,
-            "proglin corner step must show substitutions: {:?}",
+            "proglin corner step must show intersections: {:?}",
             lp_steps[1].sub_steps
         );
-        assert!(lp_steps[1].sub_steps.iter().any(|s| s.left_latex.contains("= 26")));
+        assert!(
+            lp_steps[2].sub_steps.len() >= 3,
+            "proglin eval step must show substitutions: {:?}",
+            lp_steps[2].sub_steps
+        );
+        assert!(lp_steps[2].sub_steps.iter().any(|s| s.left_latex.contains("= 26")));
 
         // 2. Fungsi Komposisi & Invers
         let (_, _, _, _, _, _, comp_steps) =

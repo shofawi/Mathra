@@ -149,6 +149,20 @@ export interface DragOverrideInfo {
   sy: number;
 }
 
+export interface ProglinGraphPayload {
+  constraints: string[];
+  objectiveLabel: string;
+  maximize: boolean;
+  status: string;
+  optZStr: string;
+  optXStr: string;
+  optYStr: string;
+  varX?: string;
+  varY?: string;
+  corners: [number, number][];
+  optimalPoints: [number, number][];
+}
+
 export interface AppActions {
   hideVirtualKeyboard: () => void;
   isNarrowScreen: () => boolean;
@@ -180,6 +194,7 @@ export interface AppActions {
   detectCurveParameters: () => Promise<void>;
   renderCurvesList: () => void;
   plotExpressionInGraph: (expr: string, replaceAll?: boolean) => Promise<void>;
+  openProglinInGraph: (rawExpr: string, payload?: ProglinGraphPayload | null) => Promise<void>;
   closeOverlay: () => void;
   findOverlappingBoardCard: (
     clientX: number,
@@ -497,6 +512,7 @@ export function createAppContext(root: HTMLElement): AppContext {
     detectCurveParameters: noopAsync,
     renderCurvesList: noop,
     plotExpressionInGraph: noopAsync,
+    openProglinInGraph: noopAsync,
     closeOverlay,
     findOverlappingBoardCard: () => null,
     findOverlappingSubterm: () => null,

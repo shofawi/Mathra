@@ -1,6 +1,7 @@
-import { isTauriRuntime, listCurveParameters } from "../bridge";
+import { generateBlockSteps, isTauriRuntime, listCurveParameters } from "../bridge";
 import { MathraCanvas3Layer } from "../canvas3Layer";
 import { classifyGraphExpression, getGraphKindBadge } from "../graph/implicitPlot";
+import { parseProglinForCard } from "../ui/composerModel";
 import {
   escapeHtml,
   renderKatexHtml,
@@ -9,6 +10,7 @@ import {
 import {
   type AppContext,
   type GraphParamSlider,
+  type ProglinGraphPayload,
   CURVE_PALETTE,
 } from "./appContext";
 
@@ -28,8 +30,77 @@ export function mountGraphController(ctx: AppContext): void {
     });
   };
 
+  let activeProglinOverlay: ProglinGraphPayload | null = null;
+  let proglinOverlayEl = document.getElementById("graph-proglin-overlay");
+  if (!proglinOverlayEl) {
+    proglinOverlayEl = document.createElement("div");
+    proglinOverlayEl.id = "graph-proglin-overlay";
+    proglinOverlayEl.className = "graph-proglin-overlay";
+    proglinOverlayEl.hidden = true;
+    graphStage.appendChild(proglinOverlayEl);
+  }
+
+  const renderProglinGraphOverlay = () => {
+    if (!proglinOverlayEl) return;
+    if (!activeProglinOverlay) {
+      proglinOverlayEl.hidden = true;
+      proglinOverlayEl.innerHTML = "";
+      return;
+    }
+    const data = activeProglinOverlay;
+    proglinOverlayEl.hidden = false;
+    const pinsHtml = (data.optimalPoints ?? [])
+      .filter(([px, py]) => Number.isFinite(px) && Number.isFinite(py))
+      .map(([px, py], idx) => {
+        const sx = ctx.state.graphCanvas.worldToScreenX(px);
+        const sy = ctx.state.graphCanvas.worldToScreenY(py);
+        const label =
+          idx === 0 && data.optXStr && data.optYStr && data.optXStr !== "-"
+            ? `(${data.optXStr}, ${data.optYStr})`
+            : `(${Number(px.toFixed(2))}, ${Number(py.toFixed(2))})`;
+        return `
+          <div class="graph-proglin-pin" style="left:${sx.toFixed(1)}px;top:${sy.toFixed(1)}px">
+            <span class="graph-proglin-pin-dot"></span>
+            <span class="graph-proglin-pin-label">${escapeHtml(label)}</span>
+          </div>
+        `;
+      })
+      .join("");
+
+    const summaryText =
+      data.status === "infeasible"
+        ? "Daerah layak kosong"
+        : data.status === "unbounded"
+          ? `${data.maximize ? "Nilai maksimum" : "Nilai minimum"} tak terbatas`
+          : data.status === "multiple_optimal"
+            ? `${data.maximize ? "Maksimum" : "Minimum"} Z = ${data.optZStr} (tak tunggal)`
+            : data.status === "open_boundary"
+              ? `Batas terbuka Z → ${data.optZStr} di (${data.optXStr}, ${data.optYStr})`
+              : data.optZStr && data.optZStr !== "-"
+                ? `${data.maximize ? "Maksimum" : "Minimum"} Z = ${data.optZStr} di (${data.optXStr}, ${data.optYStr})`
+                : data.objectiveLabel;
+
+    proglinOverlayEl.innerHTML = `
+      ${pinsHtml}
+      <div class="graph-proglin-badge" role="status">
+        <span>${escapeHtml(summaryText)}</span>
+        <button class="graph-proglin-badge-close" type="button" title="Tutup penanda Program Linear" aria-label="Tutup penanda Program Linear">×</button>
+      </div>
+    `;
+    proglinOverlayEl
+      .querySelector(".graph-proglin-badge-close")
+      ?.addEventListener("click", (ce) => {
+        ce.stopPropagation();
+        activeProglinOverlay = null;
+        renderProglinGraphOverlay();
+      });
+  };
+
   ctx.state.graphCanvas = new MathraCanvas3Layer(graphStage, {
     boardOnly: false,
+    onViewportTransform: () => {
+      if (activeProglinOverlay) renderProglinGraphOverlay();
+    },
     onImplicitSamples: (visibleCurves, samples) => {
       curveErrorById.clear();
       visibleCurves.forEach((c, i) => {
@@ -482,6 +553,8 @@ export function mountGraphController(ctx: AppContext): void {
     if (replaceAll) {
       curves.length = 0;
       curveErrorById.clear();
+      activeProglinOverlay = null;
+      renderProglinGraphOverlay();
     }
     const color = CURVE_PALETTE[curves.length % CURVE_PALETTE.length];
     curves.push({ id: `c_${Date.now()}`, expression: expr, color, visible: true });
@@ -503,6 +576,153 @@ export function mountGraphController(ctx: AppContext): void {
     pushGraphParamsToCanvas();
     ctx.state.graphCanvas.setCurves([...curves]);
   };
+
+  const normalizeConstraintToXY = (expr: string, varX?: string, varY?: string): string => {
+    let out = expr
+      .replace(/\\leq|\\le|≤/g, "<=")
+      .replace(/\\geq|\\ge|≥/g, ">=")
+      .trim();
+    if (varX && varX !== "x" && /^[a-zA-Z]$/.test(varX)) {
+      out = out.replace(new RegExp(`\\b${varX}\\b`, "g"), "x");
+    }
+    if (varY && varY !== "y" && /^[a-zA-Z]$/.test(varY)) {
+      out = out.replace(new RegExp(`\\b${varY}\\b`, "g"), "y");
+    }
+    return out;
+  };
+
+  const openProglinInGraph = async (
+    rawExpr: string,
+    providedPayload: ProglinGraphPayload | null = null,
+  ) => {
+    let payload: ProglinGraphPayload | null = providedPayload;
+    if (!payload && rawExpr.trim()) {
+      if (isTauriRuntime()) {
+        try {
+          const out = await generateBlockSteps(rawExpr, "sma_linear_prog");
+          if (out.kind === "human_visual" && out.visual?.kind === "linear_prog") {
+            const v = out.visual;
+            payload = {
+              constraints:
+                v.constraint_exprs && v.constraint_exprs.length > 0
+                  ? v.constraint_exprs
+                  : v.lines.map((l) => l.label),
+              objectiveLabel: v.objective_label,
+              maximize: v.maximize,
+              status: v.status ?? "optimal",
+              optZStr: v.opt_z_str,
+              optXStr: v.opt_x_str,
+              optYStr: v.opt_y_str,
+              varX: v.var_x ?? "x",
+              varY: v.var_y ?? "y",
+              corners: v.corners.map((c) => [c.x_f64, c.y_f64]),
+              optimalPoints:
+                v.optimal_points && v.optimal_points.length > 0
+                  ? v.optimal_points
+                  : v.corners.filter((c) => c.is_optimal).map((c) => [c.x_f64, c.y_f64]),
+            };
+          }
+        } catch {
+          // Fall back to local parser below if backend call fails
+        }
+      }
+      if (!payload) {
+        const parsed = parseProglinForCard(rawExpr);
+        if (parsed) {
+          payload = {
+            constraints: parsed.constraints,
+            objectiveLabel: `${parsed.goal === "min" ? "Minimum" : "Maksimum"} Z = ${parsed.objective}`,
+            maximize: parsed.goal !== "min",
+            status: "preview",
+            optZStr: "-",
+            optXStr: "-",
+            optYStr: "-",
+            varX: "x",
+            varY: "y",
+            corners: [],
+            optimalPoints: [],
+          };
+        }
+      }
+    }
+
+    if (!payload || payload.constraints.length === 0) {
+      showToast("Kendala Program Linear belum bisa dimuat ke grafik");
+      return;
+    }
+
+    curves.length = 0;
+    curveErrorById.clear();
+    const stamp = Date.now();
+    payload.constraints.forEach((cExpr, idx) => {
+      const normalized = normalizeConstraintToXY(cExpr, payload?.varX, payload?.varY);
+      if (!normalized) return;
+      curves.push({
+        id: `c_lp_${stamp}_${idx}`,
+        expression: normalized,
+        color: CURVE_PALETTE[idx % CURVE_PALETTE.length],
+        visible: true,
+      });
+    });
+
+    activeProglinOverlay = payload;
+    renderCurvesList();
+    ctx.actions.closeOverlay();
+    ctx.actions.switchModeTab("graph");
+    renderParamsList();
+    renderParamDetectBar();
+    pushGraphParamsToCanvas();
+    ctx.state.graphCanvas.setCurves([...curves]);
+
+    requestAnimationFrame(() => {
+      ctx.state.graphCanvas.resize(false);
+      const pts = [
+        ...(payload?.corners ?? []),
+        ...(payload?.optimalPoints ?? []),
+      ].filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
+      if (pts.length > 0) {
+        let minX = Math.min(0, ...pts.map((p) => p[0]));
+        let maxX = Math.max(4, ...pts.map((p) => p[0]));
+        let minY = Math.min(0, ...pts.map((p) => p[1]));
+        let maxY = Math.max(4, ...pts.map((p) => p[1]));
+        const padX = Math.max(1.5, (maxX - minX) * 0.25);
+        const padY = Math.max(1.5, (maxY - minY) * 0.25);
+        minX -= padX * 0.4;
+        minY -= padY * 0.4;
+        maxX += padX;
+        maxY += padY;
+        ctx.state.graphCanvas.fitWorldBounds(minX, minY, maxX, maxY, 52);
+      } else {
+        ctx.state.graphCanvas.fitWorldBounds(-1, -1, 14, 14, 52);
+      }
+      renderProglinGraphOverlay();
+    });
+
+    showToast(
+      payload.varX && payload.varY && (payload.varX !== "x" || payload.varY !== "y")
+        ? `Daerah kendala dimuat di Grafik 2D (sumbu x = ${payload.varX}, y = ${payload.varY})`
+        : "Daerah kendala dan titik optimum dimuat di Grafik 2D",
+    );
+  };
+
+  // Delegated click handler for `Lihat Daerah di Grafik ↗` buttons on Board cards and step cards.
+  document.addEventListener("click", (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>(
+      "[data-proglin-graph-open]",
+    );
+    if (!btn) return;
+    ev.stopPropagation();
+    const rawExpr = btn.dataset.proglinExpr ?? "";
+    let payload: ProglinGraphPayload | null = null;
+    if (btn.dataset.proglinPayload) {
+      try {
+        payload = JSON.parse(btn.dataset.proglinPayload) as ProglinGraphPayload;
+      } catch {
+        payload = null;
+      }
+    }
+    void openProglinInGraph(rawExpr, payload);
+  });
 
   document.querySelectorAll<HTMLButtonElement>(".graph-preset-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
@@ -530,6 +750,7 @@ export function mountGraphController(ctx: AppContext): void {
   ctx.actions.detectCurveParameters = detectCurveParameters;
   ctx.actions.renderCurvesList = renderCurvesList;
   ctx.actions.plotExpressionInGraph = plotExpressionInGraph;
+  ctx.actions.openProglinInGraph = openProglinInGraph;
 
   if (!isTauriRuntime()) {
     const errEl = document.getElementById("board-error");

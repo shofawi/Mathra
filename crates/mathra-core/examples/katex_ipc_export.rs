@@ -114,6 +114,13 @@ fn main() {
         "ncr(10, 3)",
         // Senior high (SMA)
         "proglin(max: 5*x + 4*y, x + y <= 6, 2*x + y <= 8)",
+        "proglin(maks, 3x + 4y, x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0)",
+        "proglin(maks, 5x + 4y, x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0)",
+        "proglin(min, 5x + 2y, x + y >= 6 ; 2x + y >= 8 ; x >= 0 ; y >= 0)",
+        "proglin(maks, x + y, x + y >= 6 ; x >= 0 ; y >= 0)",
+        "proglin(maks, 3x + 4y, x + y <= 2 ; x + y >= 5)",
+        "proglin(maks, 2x + 2y, x + y <= 8 ; x >= 0 ; y >= 0)",
+        "proglin(maks, 3a + 5b, 2a + b <= 5 ; a + 2b <= 4 ; a >= 0 ; b >= 0)",
         "komposisi(2*x + 3, x^2 - 1)",
         "invers((2*x + 1)/(x - 3))",
         "kompleks((3 + 4*i)/(1 - 2*i))",

@@ -396,9 +396,16 @@ function parseHtmlInto(html, root, doc) {
       const attrStr = m[3] || "";
       const attrRe = /([a-zA-Z0-9_:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
       let am;
+      const decodeAttr = (s) =>
+        String(s)
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'")
+          .replace(/&lt;/g, "<")
+          .replace(/&gt;/g, ">")
+          .replace(/&amp;/g, "&");
       while ((am = attrRe.exec(attrStr)) !== null) {
         const k = am[1];
-        const v = am[2] ?? am[3] ?? am[4] ?? "";
+        const v = decodeAttr(am[2] ?? am[3] ?? am[4] ?? "");
         el.setAttribute(k, v);
       }
       stack[stack.length - 1].appendChild(el);
@@ -828,7 +835,7 @@ assert.ok(tplSearch, "Journey 4: Templat search input must exist");
 tplSearch.value = "proglin";
 tplSearch.dispatchEvent(new MockEvent("input"));
 const filteredTplCards = doc.querySelectorAll("#keypad-tpl-list .keypad-tpl-card");
-assert.equal(filteredTplCards.length, 1, `Journey 4: search 'proglin' should match 1 card, got ${filteredTplCards.length}`);
+assert.equal(filteredTplCards.length, 2, `Journey 4: search 'proglin' should match 2 canonical cards, got ${filteredTplCards.length}`);
 filteredTplCards[0].click();
 const mathInputEl = doc.getElementById("math-input");
 assert.ok(
@@ -971,12 +978,72 @@ assert.ok(
 );
 // Open context menu on conditional card and run Rust-exported conditional solver steps!
 condCard.dispatchEvent(new MockEvent("contextmenu", { clientX: 250, clientY: 180 }));
-await new Promise((r) => setTimeout(r, 25));
+await new Promise((r) => setTimeout(r, 50));
 const condMethod = doc.querySelector(".ctx-method");
 assert.ok(condMethod, "Journey 6: conditional solver method must appear in card menu");
 condMethod.click();
 await new Promise((r) => setTimeout(r, 35));
 assertZeroKatexErrors("Journey 6: end-to-end Diketahui -> Cari nilai multi-target + Jika/Cari cards");
+
+// ---------------------------------------------------------------------------
+// GOLDEN JOURNEY 7: Program Linear End-to-End (Composer + Maks/Min -> Kartu Papan -> Grafik 2D)
+// ---------------------------------------------------------------------------
+doc.querySelector('.mode-tab[data-tab="board"]')?.click();
+await new Promise((r) => setTimeout(r, 20));
+mathInput.value = "x + y <= 10";
+mathInput.dispatchEvent(new MockEvent("input", { bubbles: true }));
+addPremiseBtn.click();
+const lpExtra1 = doc.querySelectorAll("#composer-premises-extra math-field");
+lpExtra1[0].value = "2x + y <= 16";
+lpExtra1[0].dispatchEvent(new MockEvent("input", { bubbles: true }));
+addPremiseBtn.click();
+const lpExtra2 = doc.querySelectorAll("#composer-premises-extra math-field");
+lpExtra2[1].value = "x >= 0";
+lpExtra2[1].dispatchEvent(new MockEvent("input", { bubbles: true }));
+addPremiseBtn.click();
+const lpExtra3 = doc.querySelectorAll("#composer-premises-extra math-field");
+lpExtra3[2].value = "y >= 0";
+lpExtra3[2].dispatchEvent(new MockEvent("input", { bubbles: true }));
+addTargetBtn.click();
+const lpTargetFields = doc.querySelectorAll("#composer-targets-list math-field");
+lpTargetFields[0].value = "3x + 4y";
+lpTargetFields[0].dispatchEvent(new MockEvent("input", { bubbles: true }));
+
+const lpGoalGroup = doc.getElementById("composer-proglin-goal");
+const lpMaksBtn = doc.getElementById("btn-proglin-maks");
+const lpMinBtn = doc.getElementById("btn-proglin-min");
+assert.ok(lpGoalGroup && lpMaksBtn && lpMinBtn, "Journey 7: Proglin Maks/Min toggle must exist");
+assert.equal(lpGoalGroup.hidden, false, "Journey 7: Proglin Maks/Min toggle must become visible");
+assert.ok(
+  intentPillEl.textContent.includes("Program Linear"),
+  `Journey 7: expected Program Linear intent pill, got: ${intentPillEl.textContent}`,
+);
+// Test toggling Min -> Maks cleanly
+lpMinBtn.click();
+assert.equal(lpMinBtn.getAttribute("aria-pressed"), "true");
+lpMaksBtn.click();
+assert.equal(lpMaksBtn.getAttribute("aria-pressed"), "true");
+
+const upsertsBeforeLp = ipcCalls.filter((c) => c.cmd === "upsert_board_block").length;
+doc.getElementById("btn-add-block")?.click();
+await new Promise((r) => setTimeout(r, 35));
+const upsertsAfterLp = ipcCalls.filter((c) => c.cmd === "upsert_board_block").length;
+assert.equal(upsertsAfterLp - upsertsBeforeLp, 1, "Journey 7: submitting Proglin must create 1 card");
+
+const proglinCard = doc.querySelectorAll(".board-card").find((c) => c.querySelector(".proglin-card-block"));
+assert.ok(proglinCard, "Journey 7: Proglin card must render structured Kendala/Maksimalkan block on Board");
+assert.ok(
+  proglinCard.textContent.includes("Kendala") && proglinCard.textContent.includes("Maksimalkan"),
+  "Journey 7: Proglin card must display human-readable Kendala and Maksimalkan labels",
+);
+const jumpGraphBtn = proglinCard.querySelector(".proglin-graph-jump-btn");
+assert.ok(jumpGraphBtn, "Journey 7: Proglin card must show 'Lihat Daerah di Grafik ↗' button");
+jumpGraphBtn.click();
+await new Promise((r) => setTimeout(r, 45));
+assert.ok(doc.getElementById("panel-graph").classList.contains("active"), "Journey 7: clicking 'Lihat Daerah di Grafik ↗' must switch to Grafik tab");
+const lpCurveRows = doc.querySelectorAll("#curve-list .curve-row");
+assert.equal(lpCurveRows.length, 4, `Journey 7: all 4 Proglin constraints must load into Grafik curve list, got ${lpCurveRows.length}`);
+assertZeroKatexErrors("Journey 7: Proglin Composer -> Board Card -> 2D Graph bridge");
 
 assert.equal(consoleErrors.length, 0, `Console errors during Golden Journeys: ${consoleErrors.join(" | ")}`);
 
@@ -1265,14 +1332,36 @@ async function runRealChromiumLayoutGuard(chromeBin) {
     proc = launched.proc;
     userDataDir = launched.userDataDir;
 
-    // Get first page target WebSocket
+    // Get first page target WebSocket (poll briefly for initial headless page target registration)
     const parsedWs = new URL(launched.wsUrl);
     const targetsPort = parsedWs.port || String(launched.cdpPort);
-    const targetsRes = await fetch(`http://127.0.0.1:${targetsPort}/json/list`, {
-      signal: AbortSignal.timeout(5000),
-    });
-    const targets = await targetsRes.json();
-    const pageTarget = targets.find((t) => t.type === "page") || targets[0];
+    let pageTarget = null;
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const targetsRes = await fetch(`http://127.0.0.1:${targetsPort}/json/list`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      const targets = await targetsRes.json();
+      pageTarget = targets.find((t) => t.type === "page") || targets[0] || null;
+      if (pageTarget?.webSocketDebuggerUrl) break;
+      if (attempt === 10) {
+        try {
+          const created = await fetch(`http://127.0.0.1:${targetsPort}/json/new?about:blank`, {
+            method: "PUT",
+            signal: AbortSignal.timeout(5000),
+          });
+          if (created.ok) {
+            const t = await created.json();
+            if (t?.webSocketDebuggerUrl) {
+              pageTarget = t;
+              break;
+            }
+          }
+        } catch {
+          // continue polling /json/list
+        }
+      }
+      await new Promise((r) => setTimeout(r, 120));
+    }
     assert.ok(pageTarget?.webSocketDebuggerUrl, "No CDP page target found");
 
     ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
@@ -1581,11 +1670,28 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         };
         const keypadSidebar = document.getElementById("keypad-sidebar");
 
-        // Verify Composer multi-line (5+ Cari nilai rows), Zoom A+, Focus mode, and ⌨ abc without MathLive double keyboard
+        // Verify Proglin Maks|Min toggle visibility & zero horizontal clipping on Desktop & Mobile 360x800
         if (document.querySelectorAll("#composer-premises-extra math-field").length === 0) {
           document.getElementById("btn-composer-add-premise")?.click();
         }
-        for (let i = 0; i < 5; i += 1) {
+        const mf0 = document.getElementById("math-input");
+        const mf1 = document.querySelector("#composer-premises-extra math-field");
+        if (mf0) { mf0.value = "x + y <= 10"; mf0.dispatchEvent(new Event("input", { bubbles: true })); }
+        if (mf1) { mf1.value = "2x + y <= 16"; mf1.dispatchEvent(new Event("input", { bubbles: true })); }
+        document.getElementById("btn-composer-add-target")?.click();
+        const tf0 = document.querySelector("#composer-targets-list math-field");
+        if (tf0) { tf0.value = "3x + 4y"; tf0.dispatchEvent(new Event("input", { bubbles: true })); }
+        await nextFrame();
+        const proglinToggleVisible = !document.getElementById("composer-proglin-goal")?.hidden;
+        const proglinToggleIssues = checkVisibleRects([
+          "#composer-proglin-goal",
+          "#btn-proglin-maks",
+          "#btn-proglin-min",
+          "#composer-intent-pill",
+        ]);
+
+        // Verify Composer multi-line (5+ Cari nilai rows), Zoom A+, Focus mode, and ⌨ abc without MathLive double keyboard
+        for (let i = 0; i < 4; i += 1) {
           document.getElementById("btn-composer-add-target")?.click();
         }
         document.getElementById("btn-composer-zoom-in")?.click();
@@ -1643,6 +1749,8 @@ async function runRealChromiumLayoutGuard(chromeBin) {
 
         const katexErrs = document.querySelectorAll(".katex-error").length;
         return {
+          proglinToggleVisible,
+          proglinToggleIssues,
           composerMultiOverflow,
           composerIssues,
           focusHiddenKeypad,
@@ -1666,6 +1774,16 @@ async function runRealChromiumLayoutGuard(chromeBin) {
       assert.deepEqual(metrics.keypadIssues, [], `[${vp.name}] Keypad Templat layout issues: ${metrics.keypadIssues.join("; ")}`);
       assert.ok(metrics.tplListOverflow <= 1, `[${vp.name}] Keypad Templat list internal overflow: +${metrics.tplListOverflow}px`);
       assert.ok(metrics.insertedTplVal.length > 0, `[${vp.name}] Clicking a Keypad Templat card must fill math-input`);
+      assert.equal(
+        metrics.proglinToggleVisible,
+        true,
+        `[${vp.name}] Proglin Maks|Min toggle must be visible for 2 inequalities + 1 target`,
+      );
+      assert.deepEqual(
+        metrics.proglinToggleIssues,
+        [],
+        `[${vp.name}] Proglin toggle layout issues: ${metrics.proglinToggleIssues.join("; ")}`,
+      );
       assert.ok(metrics.composerMultiOverflow <= 1, `[${vp.name}] Composer multi-line horizontal overflow: +${metrics.composerMultiOverflow}px`);
       assert.deepEqual(metrics.composerIssues, [], `[${vp.name}] Composer layout issues: ${metrics.composerIssues.join("; ")}`);
       assert.equal(metrics.focusHiddenKeypad, true, `[${vp.name}] Composer Focus mode must fold keypad body`);
@@ -1705,5 +1823,5 @@ if (chromeBin) {
 console.error = origErr;
 const elapsedMs = (performance.now() - tStart).toFixed(0);
 console.log(
-  `[Layer 3] Golden User Journeys (6/6) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
+  `[Layer 3] Golden User Journeys (7/7) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
 );

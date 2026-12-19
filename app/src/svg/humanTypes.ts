@@ -204,6 +204,18 @@ export type HumanVisualTraceView =
       opt_x_str: string;
       opt_y_str: string;
       opt_z_str: string;
+      var_x?: string;
+      var_y?: string;
+      status?: string;
+      constraint_exprs?: string[];
+      objective_expr?: string;
+      obj_cx?: number;
+      obj_cy?: number;
+      obj_c0?: number;
+      opt_z_f64?: number | null;
+      optimal_points?: [number, number][];
+      status_note?: string | null;
+      search_line_mode?: boolean;
     }
   | {
       kind: "func_comp_inv";

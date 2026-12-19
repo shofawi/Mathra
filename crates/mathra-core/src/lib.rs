@@ -18,6 +18,7 @@ pub mod methods;
 pub mod number_theory;
 pub mod ode_num;
 pub mod plotter;
+pub mod proglin;
 pub mod radix;
 pub mod senior_high;
 pub mod shortcuts;
@@ -118,10 +119,13 @@ pub use radix::{
     RadixBitRow, RadixBitWeight, RadixDivRow, RadixEvalResult, RadixNibble, RadixVisualTrace,
     eval_radix_expr_str, is_radix_expr_str,
 };
+pub use proglin::{
+    LinearProgVisualTrace, LpCornerPoint, LpLineSpec, eval_linear_prog_selidik_str,
+    eval_linear_prog_str,
+};
 pub use senior_high::{
-    BinomialBarItem, ComplexArgandVisualTrace, FuncCompInvVisualTrace, LinearProgVisualTrace,
-    LpCornerPoint, LpLineSpec, ProbBayesBinomVisualTrace, eval_complex_str, eval_func_comp_inv_str,
-    eval_linear_prog_str, eval_prob_bayes_binom_str, is_complex_expr_str,
+    BinomialBarItem, ComplexArgandVisualTrace, FuncCompInvVisualTrace, ProbBayesBinomVisualTrace,
+    eval_complex_str, eval_func_comp_inv_str, eval_prob_bayes_binom_str, is_complex_expr_str,
     is_func_comp_inv_expr_str, is_linear_prog_expr_str, is_prob_bayes_binom_expr_str,
     is_senior_high_direct_expr_str,
 };

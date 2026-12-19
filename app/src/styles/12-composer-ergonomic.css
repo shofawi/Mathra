@@ -65,6 +65,12 @@
   color: var(--ink-indigo);
 }
 
+.composer-intent-pill[data-intent-kind="proglin"] {
+  border-color: color-mix(in srgb, var(--emerald) 55%, var(--line));
+  background: color-mix(in srgb, var(--emerald) 16%, var(--paper));
+  color: var(--ink-indigo);
+}
+
 .composer-view-controls {
   display: inline-flex;
   align-items: center;
@@ -187,6 +193,50 @@
 
 .composer-group-label[hidden] {
   display: none;
+}
+
+.composer-targets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.composer-proglin-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  flex-shrink: 0;
+}
+
+.composer-proglin-toggle[hidden] {
+  display: none;
+}
+
+.proglin-goal-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-indigo);
+  font: 700 10.5px/1 var(--font-sans);
+  padding: 4px 8px;
+  min-height: 22px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.proglin-goal-btn:hover:not(.is-active) {
+  background: color-mix(in srgb, var(--vector-cyan) 14%, transparent);
+}
+
+.proglin-goal-btn.is-active {
+  background: var(--ink-indigo);
+  color: var(--paper);
 }
 
 .composer-group-label.is-target {
@@ -597,4 +647,121 @@
   line-height: 1.3;
   overflow-x: auto;
   overflow-y: hidden;
+}
+
+.cond-card-tag.is-proglin-goal {
+  background: color-mix(in srgb, var(--emerald) 18%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--emerald) 48%, var(--line));
+  color: var(--ink-indigo);
+}
+
+.proglin-card-actions,
+.proglin-stage-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-top: 6px;
+}
+
+.proglin-graph-jump-btn {
+  font: 700 11px/1.15 var(--font-sans);
+  padding: 5px 9px;
+  min-height: 28px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--vector-cyan) 44%, var(--line));
+  background: color-mix(in srgb, var(--vector-cyan) 12%, var(--paper));
+  color: var(--ink-indigo);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.proglin-graph-jump-btn:hover {
+  border-color: var(--vector-cyan);
+  background: color-mix(in srgb, var(--vector-cyan) 22%, var(--paper));
+}
+
+.proglin-status-note {
+  margin: 4px 0 6px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--amber) 42%, var(--line));
+  background: color-mix(in srgb, var(--amber) 12%, var(--paper));
+  color: var(--ink-indigo);
+  font: 600 11.5px/1.38 var(--font-sans);
+}
+
+/* Studio Grafik 2D Proglin optimum overlay (mounted inside #graph-stage without modifying canvas3Layer.ts) */
+.graph-proglin-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  overflow: hidden;
+}
+
+.graph-proglin-overlay[hidden] {
+  display: none;
+}
+
+.graph-proglin-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.graph-proglin-pin-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #10b981;
+  border: 2px solid var(--paper);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.34);
+  flex-shrink: 0;
+}
+
+.graph-proglin-pin-label {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--surface-elevated);
+  border: 1px solid color-mix(in srgb, #10b981 55%, var(--line));
+  color: var(--ink-indigo);
+  font: 800 11px/1.1 var(--font-mono);
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
+}
+
+.graph-proglin-badge {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  max-width: min(320px, calc(100% - 24px));
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--surface-elevated);
+  border: 1px solid color-mix(in srgb, #10b981 48%, var(--line));
+  color: var(--ink-indigo);
+  font: 700 11.5px/1.25 var(--font-sans);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+  pointer-events: auto;
+}
+
+.graph-proglin-badge-close {
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font: 700 14px/1 var(--font-sans);
+  cursor: pointer;
+  padding: 0 3px;
+  min-width: 20px;
+  min-height: 20px;
+}
+
+.graph-proglin-badge-close:hover {
+  color: var(--ink-indigo);
 }

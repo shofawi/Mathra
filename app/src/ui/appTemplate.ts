@@ -146,7 +146,19 @@ export function appTemplate(): string {
               </div>
 
               <div id="composer-targets-section" class="composer-group composer-group-targets" hidden>
-                <div class="composer-group-label is-target">Cari nilai</div>
+                <div class="composer-targets-head">
+                  <div id="composer-targets-label" class="composer-group-label is-target">Cari nilai</div>
+                  <div
+                    id="composer-proglin-goal"
+                    class="composer-proglin-toggle"
+                    role="group"
+                    aria-label="Tujuan optimasi program linear"
+                    hidden
+                  >
+                    <button id="btn-proglin-maks" class="proglin-goal-btn is-active" type="button" data-proglin-goal="maks" aria-pressed="true" title="Cari nilai maksimum fungsi tujuan">Maks</button>
+                    <button id="btn-proglin-min" class="proglin-goal-btn" type="button" data-proglin-goal="min" aria-pressed="false" title="Cari nilai minimum fungsi tujuan">Min</button>
+                  </div>
+                </div>
                 <div id="composer-targets-list" class="composer-extra-list"></div>
               </div>
             </div>

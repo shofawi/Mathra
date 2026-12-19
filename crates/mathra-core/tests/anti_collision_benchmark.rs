@@ -697,6 +697,8 @@ fn test_full_prefix_and_boundary_anti_collision_matrix() {
     // AND route to its exact expected method ID in `available_methods`.
     let prefix_cases: &[(&str, ExtendedRoute, &str)] = &[
         ("proglin(max: 5*x + 4*y, x + y <= 6, 2*x + y <= 8)", ExtendedRoute::LinearProg, "sma_linear_prog"),
+        ("proglin(maks, 3x + 4y, x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0)", ExtendedRoute::LinearProg, "sma_linear_prog"),
+        ("proglin(min, 5x + 2y, x + y >= 6 ; 2x + y >= 8 ; x >= 0 ; y >= 0)", ExtendedRoute::LinearProg, "sma_linear_prog"),
         ("komposisi(2*x + 3, x^2 - 1)", ExtendedRoute::FuncCompInv, "sma_func_comp_inv"),
         ("invers((2*x + 1)/(x - 3))", ExtendedRoute::FuncCompInv, "sma_func_comp_inv"),
         ("kompleks((3 + 4*i)/(1 - 2*i))", ExtendedRoute::ComplexArgand, "sma_complex_argand"),
