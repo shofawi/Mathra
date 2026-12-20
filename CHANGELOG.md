@@ -2,6 +2,34 @@
 
 Seluruh perubahan penting pada Mathra dicatat di berkas ini.
 
+## [0.3.2] - 2026-12-20 (Mathra-Cosmos-v0.3.2 · Cosmos Prover)
+
+### Program Linear (Proglin) dari Composer sampai Grafik 2D
+- Composer otomatis mengenali soal Program Linear saat pengguna memasukkan minimal dua pertidaksamaan kendala beserta satu fungsi tujuan, lalu memunculkan pilihan `Maks` / `Min` langsung di baris tujuan.
+- Mesin Proglin dihitung secara eksak memakai pecahan rasional (`RBig`) untuk metode **Uji Titik Pojok** maupun **Garis Selidik**, lengkap dengan deteksi daerah kosong, solusi tak terbatas, solusi optimal berganda di sepanjang sisi, serta dukungan nama variabel bebas (seperti $a$ dan $b$).
+- Tombol **`Lihat Daerah di Grafik ↗`** pada kartu langkah Proglin langsung mengirim kendala dan arsiran daerah himpunan penyelesaian ke Studio Grafik 2D.
+
+### Mode `Buktikan` identitas dan Fungsi Sebagian (`piecewise`)
+- Menambahkan pembuktian identitas simbolik `buktikan(ruas_kiri, ruas_kanan)` untuk aljabar, trigonometri (termasuk identitas Pythagoras dan sudut rangkap), serta bentuk rasional/akar. Hasilnya ditampilkan dengan status **`Terbukti`**, **`Terbantahkan`** lengkap dengan angka penyangkal konkret, atau **`Cocok secara numerik`** bila hanya terverifikasi lewat uji titik.
+- Menambahkan analisis **Fungsi Sebagian** (`piecewise(...)`, 2 hingga 8 cabang, termasuk selang majemuk dan `lainnya`) untuk evaluasi titik, pemeriksaan irisan domain, dan uji kontinuitas di setiap titik batas (kontinu, diskontinu lompat, atau lubang dapat dihapus).
+- Tombol **`Lihat di Grafik ↗`** pada kartu Fungsi Sebagian langsung menggambar tiap cabang sesuai batas domainnya beserta penanda titik penuh (`●`) dan titik kosong (`○`). Tab `Templat` Keypad kini berisi **46 templat** siap klik.
+
+### Kamera Papan Utama gaya Figma, 60fps *Single World Stage*, & Mode Terang *Soft Daylight*
+- Menggeser papan kini memakai gulir roda/touchpad yang halus tanpa mengubah zoom, sedangkan zoom memakai `Ctrl` + scroll atau cubit dua jari yang berjangkar tepat pada posisi kursor atau titik tengah cubitan (`35%–220%`).
+- Kartu soal baru dan kartu `Cara hitung` ditempatkan otomatis di ruang kosong bebas tumpang tindih dengan lencana **`Baru`**, dilengkapi tombol **`Terbaru`** dan **`Fit`** di dock kamera.
+- Seluruh kartu di papan kini digerakkan lewat satu wadah transformasi tunggal (`#board-world-stage`) yang dipasangkan dengan *Offscreen Tile Cache* beranggaran maksimal 1 petak baru per frame, sehingga pan/zoom tetap 60fps tanpa efek planet/nebula menghilang sesaat. Tersedia juga tombol **`Acak Latar`** di bar `Alat` untuk mengacak susunan latar Orbital secara persisten.
+- Mode Terang diselaraskan ke palet *Soft Daylight* (bilah atas, dock, dan sidebar terang lembut di atas kanvas `#e6ebf1` dengan nebula bebas *banding* dan kontras teks WCAG `>= 4.5:1`), sementara Mode Gelap tetap utuh.
+
+### Pedagogi langkah, salin per langkah, & perbaikan visual
+- Persamaan linear mentah seperti `8665 - 6954 = x` kini mempertahankan bentuk aslinya di Langkah 1, menguraikan penyederhanaan lewat `Dari mana?`, dan menukar ruas secara simetris tanpa memunculkan langkah buatan `-x = -1711`.
+- Integral tentu memprioritaskan Teorema Dasar Kalkulus (FTC) di urutan pertama lengkap dengan rincian substitusi batas atas dan bawah.
+- Setiap baris langkah kini memiliki tombol salin yang hanya menyalin rumus murni agar bisa langsung ditempel kembali ke Papan Utama tanpa error, di samping tombol `Salin semua` untuk salinan teks rapi.
+- Memperbaiki kotak perbandingan `(f ∘ g)(x)` dan `(g ∘ f)(x)` pada Fungsi Komposisi/Invers yang sebelumnya pecah vertikal, memperbaiki rantai tanda `=` keliru pada langkah awal Komposisi, Bayes, Polinomial Horner, Proglin Garis Selidik, Piecewise, dan `jika(...)`, serta mencegah baris terakhir kartu langkah bertumpuk saat `Dari mana?` dibuka.
+
+### Optimasi bundel & jaring pengaman otomatis
+- Memecah bundel produksi Vite ke beberapa chunk terpisah (`vendor-mathlive`, `vendor-katex`, `mathra-visuals`, `mathra-practice`, `mathra-skins`, dan `index` inti `398 kB`).
+- Memperluas jaring verifikasi otomatis: Universal Output Linter (termasuk detektor rantai `=` keliru), LOC Guard `<= 1.500` baris dengan ratchet nol-pertumbuhan, serta *Visual Widget Geometry Sweep* pada Chromium CDP nyata di Layar Penuh `150%` (viewport `1280×800` dan `360×800`) dan penjagaan retensi kartu.
+
 ## [0.3.1] - 2026-12-18 (Mathra-Cosmos-v0.3.1 · Cosmos Trickster)
 
 ### Composer soal multi-baris yang lebih lega

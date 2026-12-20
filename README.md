@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.3.1%20Cosmos%20Trickster-0284c7?style=flat-square" alt="Versi" /></a>
+  <a href="https://github.com/shofawi/Mathra/releases"><img src="https://img.shields.io/badge/Versi-v0.3.2%20Cosmos%20Prover-0284c7?style=flat-square" alt="Versi" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lisensi-GPL--3.0-10b981?style=flat-square" alt="Lisensi GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-8b5cf6?style=flat-square" alt="Platform" />
   <img src="https://img.shields.io/badge/Offline-100%25%20Lokal-f59e0b?style=flat-square" alt="Offline" />
@@ -43,9 +43,16 @@ Mathra dirancang sebagai ruang belajar matematika visual tempat pengguna bisa be
 | :---: | :---: | :---: | :---: |
 | <img src="preview/photo_51545.png" alt="Widget Vektor dan Geometri 2D" width="185" /> | <img src="preview/photo_51546.png" alt="Perkalian Pecahan Grid Luas" width="185" /> | <img src="preview/photo_51544.png" alt="Perkalian Bersusun Spotlight" width="185" /> | <img src="preview/photo_51541.png" alt="Katalog Rumus Mathra" width="185" /> |
 
-## Pembaruan v0.3.1 · Mathra-Cosmos-v0.3.1 (Cosmos Trickster)
+## Pembaruan v0.3.2 · Mathra-Cosmos-v0.3.2 (Cosmos Prover)
 
 Lihat catatan lengkap seluruh versi di [CHANGELOG.md](CHANGELOG.md).
+
+- Program Linear (Proglin) end-to-end: toggle `Maks`/`Min` langsung di Composer, solver pecahan eksak (`RBig`) untuk metode Titik Pojok dan Garis Selidik (termasuk daerah kosong, tak terbatas, dan solusi optimal berganda), serta tombol `Lihat Daerah di Grafik ↗` ke Studio Grafik 2D.
+- Mode `Buktikan` identitas dan Fungsi Sebagian (`piecewise`): pembuktian simbolik aljabar, trigonometri, dan rasional dengan status `Terbukti`, `Terbantahkan` (dengan angka penyangkal), atau `Cocok secara numerik`; analisis fungsi sebagian 2–8 cabang dengan uji kontinuitas batas serta grafik titik penuh (`●`) dan titik kosong (`○`). Total templat siap klik di tab `Templat` Keypad kini 46 pola.
+- Kamera papan gaya Figma, *Single World Stage* 60fps, dan Mode Terang *Soft Daylight*: zoom berjangkar ke kursor atau cubitan dua jari (`35%–220%`), penempatan kartu bebas tumpang tindih dengan lencana `Baru` dan tombol `Terbaru`, *Offscreen Tile Cache* beranggaran 1 petak baru per frame (bebas kedip hilang-muncul), tombol `Acak Latar` persisten, serta Mode Terang yang lembut dan ramah mata (WCAG `>= 4.5:1`).
+- Pedagogi langkah lebih alami, salin rumus per langkah, dan jaring pengaman visual: langkah linear mentah dan prioritas FTC integral lebih rapi, salin 1 langkah langsung bisa ditempel ulang ke papan, kotak `(f ∘ g)(x)`/`(g ∘ f)(x)` dan rantai `=` keliru diperbaiki, ditambah pemecahan chunk produksi Vite serta pemeriksaan geometri otomatis di Chromium CDP.
+
+## Pembaruan v0.3.1 · Mathra-Cosmos-v0.3.1 (Cosmos Trickster)
 
 - Composer soal multi-baris: kotak soal melebar penuh dengan zoom rumus (`A−` / `A+`), mode fokus (`⤢`), tombol `+ Baris` tanpa perlu mengetik `;`, tombol `+ Cari nilai` (hingga 8 target), serta panel huruf Latin dan Yunani bawaan (`⌨ abc`) yang mencegah keyboard ganda di Android.
 - Soal bersyarat `jika(...)` dan deret bertitik tiga (`...`): menyelesaikan bentuk resiprokal, simetris, blok aljabar, rasio homogen, hingga substitusi berantai $\pm$ dengan penyaring syarat (`m > 0`) dan kartu **`Jika` / `Cari`** di Papan Utama. Deret panjang bertitik tiga (`2018 + 2019 + ... + 2048`, geometri, dan teleskopik) dihitung langsung secara eksak.
