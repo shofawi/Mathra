@@ -355,6 +355,35 @@ fn fmt_linear_1d_expr(a: &RBig, b: &RBig) -> String {
     }
 }
 
+/// Joins independent math definitions/clauses on one display line without chaining `=`.
+pub(crate) fn join_math_clauses(clauses: &[String]) -> String {
+    clauses.join(r",\quad ")
+}
+
+/// Removes textbook-redundant `\cdot` between a numeric coefficient and a variable/group
+/// (e.g. `-2 \cdot x -> -2x`, `-2 \cdot \left( -> -2\left(`), keeping numeric×numeric intact.
+fn clean_func_latex(expr: &Expr) -> String {
+    let raw = expr.to_latex();
+    let needle = r" \cdot ";
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw.as_str();
+    while let Some(pos) = rest.find(needle) {
+        let before = &rest[..pos];
+        let after = &rest[pos + needle.len()..];
+        let prev_is_digit = before.as_bytes().last().is_some_and(|b| b.is_ascii_digit());
+        let next_safe = after.as_bytes().first().is_some_and(|b| b.is_ascii_alphabetic())
+            || after.starts_with(r"\left(")
+            || after.starts_with(r"\sqrt");
+        out.push_str(before);
+        if !(prev_is_digit && next_safe) {
+            out.push_str(needle);
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 pub fn eval_func_comp_inv_str(
     raw: &str,
 ) -> Result<(String, String, String, String, String, FuncCompInvVisualTrace, Vec<LinearStep>), MathError> {
@@ -381,12 +410,16 @@ pub fn eval_func_comp_inv_str(
         let g2 = g_ast.eval_f64("x", sample_x, &empty_f64);
         let fg2 = fg_ast.eval_f64("x", sample_x, &empty_f64);
 
-        let f_tex = f_ast.to_latex();
-        let g_tex = g_ast.to_latex();
-        let fg_raw_tex = fg_raw_ast.to_latex();
-        let gf_raw_tex = gf_raw_ast.to_latex();
-        let fg_tex = fg_ast.to_latex();
-        let gf_tex = gf_ast.to_latex();
+        let f_tex = clean_func_latex(&f_ast);
+        let g_tex = clean_func_latex(&g_ast);
+        let fg_raw_tex = clean_func_latex(&fg_raw_ast);
+        let gf_raw_tex = clean_func_latex(&gf_raw_ast);
+        let fg_tex = clean_func_latex(&fg_ast);
+        let gf_tex = clean_func_latex(&gf_ast);
+        let given_clauses = join_math_clauses(&[
+            format!(r"f(x) = {f_tex}"),
+            format!(r"g(x) = {g_tex}"),
+        ]);
 
         let mut fg_subs = vec![LinearStep::new(
             LinearStepKind::CombineLikeTerms,
@@ -420,9 +453,9 @@ pub fn eval_func_comp_inv_str(
         let steps = vec![
             LinearStep::new(
                 LinearStepKind::Initial,
-                r"Fungsi komposisi $(f \circ g)(x)$ memasukkan seluruh rumus $g(x)$ ke setiap $x$ di $f(x)$",
-                format!(r"f(x) = {f_tex}"),
-                format!(r"g(x) = {g_tex}"),
+                r"Fungsi komposisi $(f \circ g)(x)$ mengganti setiap $x$ di $f(x)$ dengan rumus $g(x)$",
+                given_clauses.clone(),
+                given_clauses,
             ),
             LinearStep::new(
                 LinearStepKind::CombineLikeTerms,
@@ -1243,12 +1276,18 @@ pub fn eval_prob_bayes_binom_str(
             ),
         )];
 
+        let bayes_given = join_math_clauses(&[
+            format!(r"P(A) = {pa_s}"),
+            format!(r"P(A') = {pna_s}"),
+            format!(r"P(B|A) = {pba_s}"),
+            format!(r"P(B|A') = {pbna_s}"),
+        ]);
         let steps = vec![
             LinearStep::new(
                 LinearStepKind::Initial,
                 format!("Bangun cabang pohon peluang dari $P(A) = {pa_s}$ dan komplemennya $P(A') = {pna_s}$"),
-                format!(r"P(A) = {pa_s},\; P(A') = {pna_s}"),
-                format!(r"P(B|A) = {pba_s},\; P(B|A') = {pbna_s}"),
+                bayes_given.clone(),
+                bayes_given,
             ),
             LinearStep::new(
                 LinearStepKind::CombineLikeTerms,

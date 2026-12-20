@@ -35,7 +35,7 @@ import {
 } from "./appContext";
 
 export function mountWidgetsAndSheetsController(ctx: AppContext): void {
-  const { boardToolsDock, stage, spatialLayer, sheetBarEl } = ctx.dom;
+  const { boardToolsDock, stage, worldStage, sheetBarEl } = ctx.dom;
   const {
     floatingSteps,
     boardWidgets,
@@ -64,8 +64,8 @@ export function mountWidgetsAndSheetsController(ctx: AppContext): void {
       el.style.left = "";
       el.style.top = "";
     } else {
-      if (el.parentElement !== spatialLayer) {
-        spatialLayer.appendChild(el);
+      if (el.parentElement !== worldStage) {
+        worldStage.appendChild(el);
       }
       const savedZ = cardZMap.get(w.id);
       if (savedZ !== undefined) {
@@ -281,7 +281,6 @@ export function mountWidgetsAndSheetsController(ctx: AppContext): void {
     let origSx = 0;
     let origSy = 0;
     let dragZ = 1;
-    let dragInVectorZoom = false;
     let moving = false;
 
     headEl.addEventListener("pointerdown", (pe) => {
@@ -299,7 +298,6 @@ export function mountWidgetsAndSheetsController(ctx: AppContext): void {
       origSx = Math.round(ctx.state.canvas.worldToScreenX(w.x));
       origSy = Math.round(ctx.state.canvas.worldToScreenY(w.y));
       dragZ = ctx.actions.getCardZoom();
-      dragInVectorZoom = el.classList.contains("is-vector-zoom") && dragZ > 1.001;
       moving = true;
       document.body.classList.add("is-card-dragging");
       el.classList.add("dragging");
@@ -310,12 +308,7 @@ export function mountWidgetsAndSheetsController(ctx: AppContext): void {
       const dy = pe.clientY - startY;
       const nsx = origSx + dx;
       const nsy = origSy + dy;
-      if (dragInVectorZoom) {
-        // Pertahankan CSS zoom di z > 1 dan geser lewat GPU delta agar widget tetap tajam dan bebas bayangan 1 frame.
-        el.style.transform = `translate3d(${(dx / dragZ).toFixed(2)}px, ${(dy / dragZ).toFixed(2)}px, 0)`;
-      } else {
-        ctx.actions.positionWorldCard(el, nsx, nsy, dragZ, true);
-      }
+      ctx.actions.positionWorldCard(el, nsx, nsy, dragZ, true);
       w.x = ctx.state.canvas.screenToWorldX(nsx);
       w.y = ctx.state.canvas.screenToWorldY(nsy);
       ctx.actions.syncStepCardThemesAndBranches({ kind: "widget", id: w.id, sx: nsx, sy: nsy }, true);
@@ -323,7 +316,6 @@ export function mountWidgetsAndSheetsController(ctx: AppContext): void {
     const stopDrag = () => {
       if (moving) {
         moving = false;
-        dragInVectorZoom = false;
         el.classList.remove("dragging");
         document.body.classList.remove("is-card-dragging");
         ctx.actions.positionWorldCard(el, ctx.state.canvas.worldToScreenX(w.x), ctx.state.canvas.worldToScreenY(w.y), ctx.actions.getCardZoom(), false);
@@ -334,7 +326,7 @@ export function mountWidgetsAndSheetsController(ctx: AppContext): void {
     headEl.addEventListener("pointerup", stopDrag);
     headEl.addEventListener("pointercancel", stopDrag);
 
-    spatialLayer.appendChild(el);
+    worldStage.appendChild(el);
     if (!silent) {
       ctx.actions.toggleDrawer("none");
       showToast(`${w.title} ditaruh di papan`);

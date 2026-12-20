@@ -850,11 +850,15 @@ fn try_solve_symmetric(
     };
     let sign_sym = if sp.is_plus { "+" } else { "-" };
 
+    let sym_given = crate::senior_high::join_math_clauses(&[
+        format!(r"{a} {sign_sym} {b} = {s_tex}"),
+        format!(r"{a}{b} = {p_tex}"),
+    ]);
     let mut steps = vec![make_step(
         LinearStepKind::Initial,
         "Catat syarat jumlah/selisih dan hasil kali yang diketahui.".to_string(),
-        format!(r"{a} {sign_sym} {b} = {s_tex}"),
-        format!(r"{a}{b} = {p_tex}"),
+        sym_given.clone(),
+        sym_given,
         Vec::new(),
     )];
 

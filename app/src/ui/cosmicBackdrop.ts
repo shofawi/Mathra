@@ -1,5 +1,10 @@
-// Latar kosmik prosedural bersama untuk Sektor Latihan (Fixed Seed) dan Papan Utama Orbital (Infinite Chunk + Parallax).
+// Latar kosmik prosedural bersama untuk Sektor Latihan (Fixed Seed) dan Papan Utama Orbital (Offscreen Tile Cache).
 import type { BoardCanvasPalette } from "../boardTheme";
+import {
+  type CosmicTileCache,
+  resolveCosmicTileRes,
+  sharedCosmicTileCache,
+} from "./cosmicTileCache";
 
 export const COSMIC_CHUNK_SIZE = 512;
 export const COSMIC_MAX_NEBULA_RADIUS = 240;
@@ -36,6 +41,15 @@ export interface CosmicInfiniteParams {
   palette: BoardCanvasPalette | null;
   worldSeed?: number;
   includeLandmarks?: boolean;
+  dpr?: number;
+  tileCache?: CosmicTileCache;
+  maxNewTilesPerFrame?: number;
+}
+
+export interface CosmicInfiniteDrawResult {
+  hasPendingTiles: boolean;
+  newTilesRasterized: number;
+  cachedTilesDrawn: number;
 }
 
 interface NebulaPalette {
@@ -43,26 +57,27 @@ interface NebulaPalette {
   light: [string, string, string];
 }
 
+// Palet kosmik atmosferik yang lembut agar kartu KaTeX di atasnya tetap kontras dan nyaman dibaca.
 const NEBULA_PALETTES: NebulaPalette[] = [
   {
-    dark: ["56, 189, 248", "99, 102, 241", "45, 212, 191"],
-    light: ["14, 165, 233", "99, 102, 241", "20, 184, 166"],
+    dark: ["37, 99, 235", "99, 102, 241", "20, 184, 166"],
+    light: ["56, 189, 248", "129, 140, 248", "45, 212, 191"],
   },
   {
-    dark: ["139, 92, 246", "244, 114, 182", "56, 189, 248"],
-    light: ["124, 58, 237", "219, 39, 119", "2, 132, 199"],
+    dark: ["99, 102, 241", "139, 92, 246", "56, 189, 248"],
+    light: ["129, 140, 248", "167, 139, 250", "56, 189, 248"],
   },
   {
-    dark: ["34, 211, 238", "59, 130, 246", "168, 85, 247"],
-    light: ["8, 145, 178", "37, 99, 235", "147, 51, 234"],
+    dark: ["14, 116, 144", "59, 130, 246", "124, 58, 237"],
+    light: ["34, 211, 238", "96, 165, 250", "167, 139, 250"],
   },
   {
-    dark: ["245, 158, 11", "168, 85, 247", "56, 189, 248"],
-    light: ["217, 119, 6", "126, 34, 206", "2, 132, 199"],
+    dark: ["59, 130, 246", "168, 85, 247", "217, 119, 6"],
+    light: ["96, 165, 250", "192, 132, 252", "245, 158, 11"],
   },
   {
-    dark: ["16, 185, 129", "56, 189, 248", "99, 102, 241"],
-    light: ["5, 150, 105", "2, 132, 199", "79, 70, 229"],
+    dark: ["15, 118, 110", "37, 99, 235", "139, 92, 246"],
+    light: ["45, 212, 191", "96, 165, 250", "129, 140, 248"],
   },
 ];
 
@@ -139,23 +154,37 @@ function sampleGaussian(rng: () => number): number {
   return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
 }
 
+interface CachedSpaceGrad {
+  width: number;
+  height: number;
+  isDark: boolean;
+  grad: CanvasGradient;
+}
+
+const spaceGradientCache = new WeakMap<CanvasRenderingContext2D, CachedSpaceGrad>();
+
 function drawSpaceGradient(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   isDark: boolean,
 ): void {
-  const grad = ctx.createLinearGradient(0, 0, width * 0.35, height);
-  if (isDark) {
-    grad.addColorStop(0, "#090b1c");
-    grad.addColorStop(0.55, "#070a18");
-    grad.addColorStop(1, "#04060f");
-  } else {
-    grad.addColorStop(0, "#ebf1fb");
-    grad.addColorStop(0.55, "#e3ecf9");
-    grad.addColorStop(1, "#d8e4f5");
+  let cached = spaceGradientCache.get(ctx);
+  if (!cached || cached.width !== width || cached.height !== height || cached.isDark !== isDark) {
+    const grad = ctx.createLinearGradient(0, 0, width * 0.35, height);
+    if (isDark) {
+      grad.addColorStop(0, "#090b1c");
+      grad.addColorStop(0.55, "#070a18");
+      grad.addColorStop(1, "#04060f");
+    } else {
+      grad.addColorStop(0, "#e6ebf1");
+      grad.addColorStop(0.55, "#e2e8ef");
+      grad.addColorStop(1, "#dde4ec");
+    }
+    cached = { width, height, isDark, grad };
+    spaceGradientCache.set(ctx, cached);
   }
-  ctx.fillStyle = grad;
+  ctx.fillStyle = cached.grad;
   ctx.fillRect(0, 0, width, height);
 }
 
@@ -565,7 +594,213 @@ function drawCosmicLandmarkCanvas(
   ctx.restore();
 }
 
-export function drawCosmicInfiniteChunks(params: CosmicInfiniteParams): void {
+/** Clears the shared offscreen cosmic tile cache (called on theme switch or Acak Latar). */
+export function clearCosmicTileCache(): void {
+  sharedCosmicTileCache.clear();
+}
+
+/** Draws a soft atmospheric nebula cloud that fades smoothly to alpha 0 (band-free in Light Mode). */
+function drawSoftAtmosphericNebula(
+  ctx: CanvasRenderingContext2D,
+  sx: number,
+  sy: number,
+  radius: number,
+  rgbOuter: string,
+  rgbInner: string,
+  peakAlpha: number,
+  wispDx: number,
+  wispDy: number,
+  isDark: boolean,
+): void {
+  if (!isDark) {
+    // Light Mode anti-banding: single wide, ultra-gentle 3-stop wash avoids 8-bit concentric rings on #e6ebf1.
+    const wideR = radius * 1.2;
+    const washGrad = ctx.createRadialGradient(sx, sy, 0, sx, sy, wideR);
+    washGrad.addColorStop(0, `rgba(${rgbOuter}, ${peakAlpha.toFixed(4)})`);
+    washGrad.addColorStop(0.55, `rgba(${rgbInner}, ${(peakAlpha * 0.36).toFixed(4)})`);
+    washGrad.addColorStop(1, `rgba(${rgbInner}, 0)`);
+    ctx.fillStyle = washGrad;
+    ctx.beginPath();
+    ctx.arc(sx, sy, wideR, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  // Dark Mode: 5-stop wide outer atmospheric veil + soft offset inner cosmic wisp.
+  const outerGrad = ctx.createRadialGradient(sx, sy, 0, sx, sy, radius);
+  outerGrad.addColorStop(0, `rgba(${rgbOuter}, ${peakAlpha.toFixed(4)})`);
+  outerGrad.addColorStop(0.26, `rgba(${rgbOuter}, ${(peakAlpha * 0.68).toFixed(4)})`);
+  outerGrad.addColorStop(0.52, `rgba(${rgbOuter}, ${(peakAlpha * 0.34).toFixed(4)})`);
+  outerGrad.addColorStop(0.78, `rgba(${rgbOuter}, ${(peakAlpha * 0.1).toFixed(4)})`);
+  outerGrad.addColorStop(1, `rgba(${rgbOuter}, 0)`);
+  ctx.fillStyle = outerGrad;
+  ctx.beginPath();
+  ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  const innerR = radius * 0.62;
+  const innerPeak = peakAlpha * 0.62;
+  const ix = sx + wispDx;
+  const iy = sy + wispDy;
+  const innerGrad = ctx.createRadialGradient(ix, iy, 0, ix, iy, innerR);
+  innerGrad.addColorStop(0, `rgba(${rgbInner}, ${innerPeak.toFixed(4)})`);
+  innerGrad.addColorStop(0.38, `rgba(${rgbInner}, ${(innerPeak * 0.45).toFixed(4)})`);
+  innerGrad.addColorStop(0.75, `rgba(${rgbInner}, ${(innerPeak * 0.12).toFixed(4)})`);
+  innerGrad.addColorStop(1, `rgba(${rgbInner}, 0)`);
+  ctx.fillStyle = innerGrad;
+  ctx.beginPath();
+  ctx.arc(ix, iy, innerR, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/**
+ * Deterministically rasterizes one `512×512` cosmic tile `(cx, cy)` with 3×3 neighbor sampling
+ * for nebulae and rare planets so clouds and rings never clip at tile boundaries.
+ */
+export function rasterizeCosmicTile(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  worldSeed: number,
+  isDark: boolean,
+  includeLandmarks: boolean,
+): void {
+  const S = COSMIC_CHUNK_SIZE;
+  const starPalette = isDark ? DARK_STAR_RGB : LIGHT_STAR_RGB;
+  const seedPalOffset = Math.abs(worldSeed | 0) % NEBULA_PALETTES.length;
+
+  // Lapis 1: Nebula atmosferik lembut dengan 3x3 neighbor sampling (0 garis sambungan)
+  ctx.save();
+  if (isDark) {
+    ctx.globalCompositeOperation = "screen";
+  }
+  for (let ny = cy - 1; ny <= cy + 1; ny++) {
+    for (let nx = cx - 1; nx <= cx + 1; nx++) {
+      const chance = hashChunk2D(nx, ny, worldSeed, 11);
+      if (chance > 0.62) continue;
+
+      const palIdx =
+        (Math.floor(hashChunk2D(nx, ny, worldSeed, 17) * NEBULA_PALETTES.length) + seedPalOffset) %
+        NEBULA_PALETTES.length;
+      const colors = isDark ? NEBULA_PALETTES[palIdx].dark : NEBULA_PALETTES[palIdx].light;
+      const puffCount = chance < 0.24 ? 2 : 1;
+      const ox = (nx - cx) * S;
+      const oy = (ny - cy) * S;
+
+      for (let p = 0; p < puffCount; p++) {
+        const salt = 31 + p * 19;
+        const rx = hashChunk2D(nx, ny, worldSeed, salt);
+        const ry = hashChunk2D(nx, ny, worldSeed, salt + 3);
+        const rFrac = hashChunk2D(nx, ny, worldSeed, salt + 7);
+        const colIdx = Math.floor(hashChunk2D(nx, ny, worldSeed, salt + 11) * colors.length);
+        const colIdx2 = (colIdx + 1) % colors.length;
+
+        const sx = ox + rx * S;
+        const sy = oy + ry * S;
+        const radius = Math.min(228, 128 + rFrac * 100);
+        if (sx + radius < 0 || sx - radius > S || sy + radius < 0 || sy - radius > S) {
+          continue;
+        }
+
+        const peakAlpha = isDark ? 0.058 + rFrac * 0.032 : 0.015 + rFrac * 0.011;
+        const wispAngle = hashChunk2D(nx, ny, worldSeed, salt + 13) * Math.PI * 2;
+        const wispDist = radius * 0.22;
+        drawSoftAtmosphericNebula(
+          ctx,
+          sx,
+          sy,
+          radius,
+          colors[colIdx],
+          colors[colIdx2],
+          peakAlpha,
+          Math.cos(wispAngle) * wispDist,
+          Math.sin(wispAngle) * wispDist,
+          isDark,
+        );
+      }
+    }
+  }
+  ctx.restore();
+
+  // Lapis 1B: Landmark kosmik langka (planet bercincin, pulsar, lubang hitam mikro) dengan 3x3 neighbor sampling
+  if (includeLandmarks) {
+    for (let ny = cy - 1; ny <= cy + 1; ny++) {
+      for (let nx = cx - 1; nx <= cx + 1; nx++) {
+        const spec = pickSuperCellLandmark(nx, ny, worldSeed);
+        if (!spec) continue;
+        const sx = (nx - cx + spec.rx) * S;
+        const sy = (ny - cy + spec.ry) * S;
+        const pad = COSMIC_MAX_LANDMARK_RADIUS + 14;
+        if (sx < -pad || sx > S + pad || sy < -pad || sy > S + pad) continue;
+        drawCosmicLandmarkCanvas(ctx, sx, sy, spec, 1.0, isDark);
+      }
+    }
+  }
+
+  // Lapis 2: Bintang mikro organik (16 per petak, lembut & proporsional)
+  for (let i = 0; i < 16; i++) {
+    const salt = 101 + i * 13;
+    const rx = 0.03 + hashChunk2D(cx, cy, worldSeed, salt) * 0.94;
+    const ry = 0.03 + hashChunk2D(cx, cy, worldSeed, salt + 3) * 0.94;
+    const sx = rx * S;
+    const sy = ry * S;
+
+    const rSize = hashChunk2D(cx, cy, worldSeed, salt + 5);
+    const rCol = hashChunk2D(cx, cy, worldSeed, salt + 7);
+    const col = starPalette[Math.floor(rCol * starPalette.length)];
+    const radius = 0.55 + rSize * 0.9;
+    const alpha = isDark ? 0.18 + rSize * 0.38 : 0.14 + rSize * 0.22;
+
+    ctx.fillStyle = `rgba(${col}, ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Lapis 3: 2 sampai 3 bintang vektor halus + garis rasi tipis dalam petak
+  const vStars: Array<{ x: number; y: number; r: number; rgb: string; eight: boolean }> = [];
+  const vCount = hashChunk2D(cx, cy, worldSeed, 401) < 0.42 ? 3 : 2;
+  for (let v = 0; v < vCount; v++) {
+    const salt = 421 + v * 23;
+    const rx = 0.12 + hashChunk2D(cx, cy, worldSeed, salt) * 0.76;
+    const ry = 0.12 + hashChunk2D(cx, cy, worldSeed, salt + 5) * 0.76;
+    const sx = rx * S;
+    const sy = ry * S;
+    const r = 3.1 + hashChunk2D(cx, cy, worldSeed, salt + 9) * 3.1;
+    const colIdx = Math.floor(hashChunk2D(cx, cy, worldSeed, salt + 13) * starPalette.length);
+    const eight = v === 0 && hashChunk2D(cx, cy, worldSeed, salt + 17) < 0.38;
+    vStars.push({ x: sx, y: sy, r, rgb: starPalette[colIdx], eight });
+  }
+
+  if (vStars.length >= 2 && hashChunk2D(cx, cy, worldSeed, 509) < 0.62) {
+    ctx.save();
+    ctx.strokeStyle = isDark ? "rgba(148, 178, 228, 0.10)" : "rgba(30, 58, 138, 0.10)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 6]);
+    ctx.beginPath();
+    for (let k = 0; k < vStars.length - 1; k++) {
+      ctx.moveTo(vStars[k].x, vStars[k].y);
+      ctx.lineTo(vStars[k + 1].x, vStars[k + 1].y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  for (const st of vStars) {
+    drawVectorStarCanvas(ctx, st.x, st.y, st.r, st.rgb, isDark ? 0.48 : 0.32, st.eight);
+  }
+}
+
+/** Deterministic feature summary for a chunk & seed (used in unit tests to verify seed variation). */
+export function describeCosmicTileSignature(cx: number, cy: number, worldSeed: number): string {
+  const c = hashChunk2D(cx, cy, worldSeed, 11).toFixed(5);
+  const p = hashChunk2D(cx, cy, worldSeed, 17).toFixed(5);
+  const s = hashChunk2D(cx, cy, worldSeed, 101).toFixed(5);
+  const l = pickSuperCellLandmark(cx, cy, worldSeed)?.kind ?? "none";
+  return `${c}|${p}|${s}|${l}`;
+}
+
+export function drawCosmicInfiniteChunks(params: CosmicInfiniteParams): CosmicInfiniteDrawResult {
   const {
     ctx,
     width,
@@ -577,152 +812,77 @@ export function drawCosmicInfiniteChunks(params: CosmicInfiniteParams): void {
     palette,
     worldSeed = COSMIC_DEFAULT_WORLD_SEED,
     includeLandmarks = false,
+    dpr = 1,
+    tileCache = sharedCosmicTileCache,
+    maxNewTilesPerFrame,
   } = params;
 
-  // Lapis 0: Gradasi dasar ruang hanya saat pengguna tidak memakai Board Tint kustom (`palette === null`).
+  // Lapis 0: Gradasi dasar ruang ter-cache saat tidak memakai Board Tint kustom (`palette === null`).
   if (palette === null) {
     drawSpaceGradient(ctx, width, height, isDark);
   }
 
   const zoom = clampCosmicZoom(scale);
   const chunkPx = COSMIC_CHUNK_SIZE * zoom;
-  const starPalette = isDark ? DARK_STAR_RGB : LIGHT_STAR_RGB;
+  const shiftX = (originX - width * 0.5) * 0.32;
+  const shiftY = (originY - height * 0.5) * 0.32;
+  const minCx = Math.floor(-shiftX / chunkPx);
+  const maxCx = Math.floor((width - shiftX) / chunkPx);
+  const minCy = Math.floor(-shiftY / chunkPx);
+  const maxCy = Math.floor((height - shiftY) / chunkPx);
+  const themeKey: "dark" | "light" = isDark ? "dark" : "light";
+  const tileRes = resolveCosmicTileRes(dpr);
+  const canDrawImage = typeof ctx.drawImage === "function";
+  const tileBudget =
+    typeof maxNewTilesPerFrame === "number" && Number.isFinite(maxNewTilesPerFrame)
+      ? Math.max(0, Math.floor(maxNewTilesPerFrame))
+      : Number.POSITIVE_INFINITY;
+  let newTilesRasterized = 0;
+  let cachedTilesDrawn = 0;
+  let hasPendingTiles = false;
 
-  // Lapis 1: Nebula gas prosedural per chunk 512x512 (paralaks 0.2x, overscan +1 chunk, radius <= 240px)
-  const nebShiftX = (originX - width * 0.5) * 0.2;
-  const nebShiftY = (originY - height * 0.5) * 0.2;
-  const nebMinCx = Math.floor(-nebShiftX / chunkPx) - 1;
-  const nebMaxCx = Math.floor((width - nebShiftX) / chunkPx) + 1;
-  const nebMinCy = Math.floor(-nebShiftY / chunkPx) - 1;
-  const nebMaxCy = Math.floor((height - nebShiftY) / chunkPx) + 1;
+  // Lapis 1..3: Tempel petak offscreen ter-cache dengan anggaran rasterisasi per-frame (0 spike saat pan/zoom!)
+  for (let cy = minCy; cy <= maxCy; cy++) {
+    const y0 = Math.floor(cy * chunkPx + shiftY);
+    const y1 = Math.floor((cy + 1) * chunkPx + shiftY);
+    const dh = y1 - y0;
+    if (dh <= 0) continue;
 
-  ctx.save();
-  if (isDark) {
-    ctx.globalCompositeOperation = "screen";
-  }
-  for (let cy = nebMinCy; cy <= nebMaxCy; cy++) {
-    for (let cx = nebMinCx; cx <= nebMaxCx; cx++) {
-      const chance = hashChunk2D(cx, cy, worldSeed, 11);
-      if (chance > 0.58) continue;
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      const x0 = Math.floor(cx * chunkPx + shiftX);
+      const x1 = Math.floor((cx + 1) * chunkPx + shiftX);
+      const dw = x1 - x0;
+      if (dw <= 0) continue;
 
-      const palIdx = Math.floor(hashChunk2D(cx, cy, worldSeed, 17) * NEBULA_PALETTES.length);
-      const colors = isDark ? NEBULA_PALETTES[palIdx].dark : NEBULA_PALETTES[palIdx].light;
-      const puffCount = chance < 0.22 ? 2 : 1;
-
-      for (let p = 0; p < puffCount; p++) {
-        const salt = 31 + p * 19;
-        const rx = hashChunk2D(cx, cy, worldSeed, salt);
-        const ry = hashChunk2D(cx, cy, worldSeed, salt + 3);
-        const rFrac = hashChunk2D(cx, cy, worldSeed, salt + 7);
-        const colIdx = Math.floor(hashChunk2D(cx, cy, worldSeed, salt + 11) * colors.length);
-
-        const sx = (cx + rx) * chunkPx + nebShiftX;
-        const sy = (cy + ry) * chunkPx + nebShiftY;
-        const radius = Math.min(COSMIC_MAX_NEBULA_RADIUS, (115 + rFrac * 120) * zoom);
-        if (sx + radius < 0 || sx - radius > width || sy + radius < 0 || sy - radius > height) {
+      if (canDrawImage) {
+        const parts = { theme: themeKey, seed: worldSeed, chunkX: cx, chunkY: cy, tileRes };
+        let tile = tileCache.getCached(parts);
+        if (tile) {
+          cachedTilesDrawn += 1;
+        } else if (newTilesRasterized < tileBudget) {
+          tile = tileCache.getOrRasterize(parts, (tileCtx) =>
+            rasterizeCosmicTile(tileCtx, cx, cy, worldSeed, isDark, includeLandmarks),
+          );
+          if (tile) {
+            newTilesRasterized += 1;
+          }
+        } else {
+          hasPendingTiles = true;
           continue;
         }
 
-        const peakAlpha = isDark ? 0.095 + rFrac * 0.045 : 0.065 + rFrac * 0.03;
-        const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, radius);
-        grad.addColorStop(0, `rgba(${colors[colIdx]}, ${peakAlpha.toFixed(3)})`);
-        grad.addColorStop(0.55, `rgba(${colors[colIdx]}, ${(peakAlpha * 0.38).toFixed(3)})`);
-        grad.addColorStop(1, `rgba(${colors[colIdx]}, 0)`);
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(sx, sy, radius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-  ctx.restore();
-
-  // Landmark kosmik langka khusus Papan Utama Orbital (`includeLandmarks: true`), paralaks 0.25x & Super-Cell Gating.
-  if (includeLandmarks) {
-    const lmShiftX = (originX - width * 0.5) * 0.25;
-    const lmShiftY = (originY - height * 0.5) * 0.25;
-    const lmMinCx = Math.floor(-lmShiftX / chunkPx) - 1;
-    const lmMaxCx = Math.floor((width - lmShiftX) / chunkPx) + 1;
-    const lmMinCy = Math.floor(-lmShiftY / chunkPx) - 1;
-    const lmMaxCy = Math.floor((height - lmShiftY) / chunkPx) + 1;
-
-    for (let cy = lmMinCy; cy <= lmMaxCy; cy++) {
-      for (let cx = lmMinCx; cx <= lmMaxCx; cx++) {
-        const spec = pickSuperCellLandmark(cx, cy, worldSeed);
-        if (!spec) continue;
-        const sx = (cx + spec.rx) * chunkPx + lmShiftX;
-        const sy = (cy + spec.ry) * chunkPx + lmShiftY;
-        const pad = COSMIC_MAX_LANDMARK_RADIUS + 12;
-        if (sx < -pad || sx > width + pad || sy < -pad || sy > height + pad) continue;
-        drawCosmicLandmarkCanvas(ctx, sx, sy, spec, zoom, isDark);
-      }
-    }
-  }
-
-  // Lapis 2, 3 & 4: Bintang mikro, bintang vektor 4/8-titik, dan garis rasi tipis per chunk (paralaks 0.45x, overscan +1)
-  const starShiftX = (originX - width * 0.5) * 0.45;
-  const starShiftY = (originY - height * 0.5) * 0.45;
-  const stMinCx = Math.floor(-starShiftX / chunkPx) - 1;
-  const stMaxCx = Math.floor((width - starShiftX) / chunkPx) + 1;
-  const stMinCy = Math.floor(-starShiftY / chunkPx) - 1;
-  const stMaxCy = Math.floor((height - starShiftY) / chunkPx) + 1;
-
-  for (let cy = stMinCy; cy <= stMaxCy; cy++) {
-    for (let cx = stMinCx; cx <= stMaxCx; cx++) {
-      // 18 bintang mikro per chunk
-      for (let i = 0; i < 18; i++) {
-        const salt = 101 + i * 13;
-        const rx = hashChunk2D(cx, cy, worldSeed, salt);
-        const ry = hashChunk2D(cx, cy, worldSeed, salt + 3);
-        const sx = (cx + rx) * chunkPx + starShiftX;
-        const sy = (cy + ry) * chunkPx + starShiftY;
-        if (sx < -6 || sx > width + 6 || sy < -6 || sy > height + 6) continue;
-
-        const rSize = hashChunk2D(cx, cy, worldSeed, salt + 5);
-        const rCol = hashChunk2D(cx, cy, worldSeed, salt + 7);
-        const col = starPalette[Math.floor(rCol * starPalette.length)];
-        const radius = 0.55 + rSize * 0.95;
-        const alpha = isDark ? 0.2 + rSize * 0.42 : 0.16 + rSize * 0.24;
-
-        ctx.fillStyle = `rgba(${col}, ${alpha.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(sx, sy, radius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // 2 sampai 3 bintang vektor tajam (4-titik & 8-titik) + rasi putus-putus tipis dalam chunk
-      const vStars: Array<{ x: number; y: number; r: number; rgb: string; eight: boolean }> = [];
-      const vCount = hashChunk2D(cx, cy, worldSeed, 401) < 0.45 ? 3 : 2;
-      for (let v = 0; v < vCount; v++) {
-        const salt = 421 + v * 23;
-        const rx = 0.12 + hashChunk2D(cx, cy, worldSeed, salt) * 0.76;
-        const ry = 0.12 + hashChunk2D(cx, cy, worldSeed, salt + 5) * 0.76;
-        const sx = (cx + rx) * chunkPx + starShiftX;
-        const sy = (cy + ry) * chunkPx + starShiftY;
-        const r = (3.4 + hashChunk2D(cx, cy, worldSeed, salt + 9) * 3.4) * zoom;
-        const colIdx = Math.floor(hashChunk2D(cx, cy, worldSeed, salt + 13) * starPalette.length);
-        const eight = v === 0 && hashChunk2D(cx, cy, worldSeed, salt + 17) < 0.42;
-        vStars.push({ x: sx, y: sy, r, rgb: starPalette[colIdx], eight });
-      }
-
-      if (vStars.length >= 2 && hashChunk2D(cx, cy, worldSeed, 509) < 0.65) {
-        ctx.save();
-        ctx.strokeStyle = isDark ? "rgba(148, 178, 228, 0.12)" : "rgba(30, 58, 138, 0.13)";
-        ctx.lineWidth = 1;
-        ctx.setLineDash([3, 6]);
-        ctx.beginPath();
-        for (let k = 0; k < vStars.length - 1; k++) {
-          ctx.moveTo(vStars[k].x, vStars[k].y);
-          ctx.lineTo(vStars[k + 1].x, vStars[k + 1].y);
+        if (tile) {
+          ctx.drawImage(tile as unknown as CanvasImageSource, x0, y0, dw, dh);
+          continue;
         }
-        ctx.stroke();
-        ctx.restore();
       }
 
-      for (const st of vStars) {
-        if (st.x < -16 || st.x > width + 16 || st.y < -16 || st.y > height + 16) continue;
-        drawVectorStarCanvas(ctx, st.x, st.y, st.r, st.rgb, isDark ? 0.54 : 0.36, st.eight);
-      }
+      // Fallback aman untuk lingkungan non-browser / JSDOM tanpa kanvas offscreen 2D.
+      ctx.save();
+      ctx.translate(x0, y0);
+      ctx.scale(dw / COSMIC_CHUNK_SIZE, dh / COSMIC_CHUNK_SIZE);
+      rasterizeCosmicTile(ctx, cx, cy, worldSeed, isDark, includeLandmarks);
+      ctx.restore();
     }
   }
 
@@ -730,7 +890,7 @@ export function drawCosmicInfiniteChunks(params: CosmicInfiniteParams): void {
   const step = Math.max(24, Math.min(64, scale * 0.5)) * 4;
   const startX = ((originX % step) + step) % step;
   const startY = ((originY % step) + step) % step;
-  ctx.strokeStyle = isDark ? "rgba(148, 178, 228, 0.10)" : "rgba(30, 58, 138, 0.11)";
+  ctx.strokeStyle = isDark ? "rgba(148, 178, 228, 0.10)" : "rgba(71, 85, 105, 0.11)";
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let x = startX; x < width; x += step) {
@@ -744,4 +904,6 @@ export function drawCosmicInfiniteChunks(params: CosmicInfiniteParams): void {
     }
   }
   ctx.stroke();
+
+  return { hasPendingTiles, newTilesRasterized, cachedTilesDrawn };
 }

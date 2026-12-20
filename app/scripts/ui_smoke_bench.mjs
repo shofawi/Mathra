@@ -708,38 +708,40 @@ assert.equal(
 );
 assert.equal(papanActiveLayer.drawStats.strokes, 0, "Papan layer-active should have 0 strokes!");
 
-// Check Hybrid Crisp Zoom:
-// - Zoom-Out (`< 1.0`): GPU `translate3d(...) scale(...)` with zero CSS `zoom` (avoids WebKitGTK tile tearing!)
-// - Zoom-In (`> 1.0`): native vector CSS `zoom` with zero GPU `transform` (zero blur at 200%+!)
-const parseCardScale = (el) => {
-  const z = Number(el?.style?.zoom);
-  if (Number.isFinite(z) && z > 0) return z;
+// Check Single World Transform Stage Zoom:
+// - `#board-world-stage` holds the 1 single GPU `translate3d(...) scale(...)` transform across all zoom levels.
+// - Individual `.board-card` elements keep static world-pixel `translate3d(wx*56, -wy*56, 0)` with 0 per-card mutations!
+const worldStageEl = doc.getElementById("board-world-stage");
+assert.ok(worldStageEl, "Single World Stage (#board-world-stage) must exist inside #spatial-board-layer");
+const parseStageScale = (el) => {
   const m = String(el?.style?.transform ?? "").match(/scale\(([0-9.]+)\)/);
   return m ? Number(m[1]) : NaN;
 };
 const liveCards = doc.querySelectorAll(".board-card");
+const initialCardTransform = liveCards[0].style.transform;
 doc.getElementById("btn-zoom-out").click();
 doc.getElementById("btn-zoom-out").click();
 doc.getElementById("btn-zoom-out").click();
-const zoomedOut = parseCardScale(liveCards[0]);
-assert.ok(Number.isFinite(zoomedOut) && zoomedOut < 0.7, `Cards did not scale down on zoom-out: transform=${liveCards[0].style.transform}`);
-assert.ok(!liveCards[0].style.zoom, `Card must not use CSS zoom when z <= 1: ${liveCards[0].style.zoom}`);
+const zoomedOut = parseStageScale(worldStageEl);
+assert.ok(Number.isFinite(zoomedOut) && zoomedOut < 0.7, `World stage did not scale down on zoom-out: transform=${worldStageEl.style.transform}`);
+assert.equal(liveCards[0].style.transform, initialCardTransform, "Zoom-out must not mutate individual card transforms");
+assert.ok(!liveCards[0].style.zoom, `Card must not use legacy CSS zoom: ${liveCards[0].style.zoom}`);
 
 doc.getElementById("btn-reset-view").click();
 doc.getElementById("btn-zoom-in").click();
 doc.getElementById("btn-zoom-in").click();
-const zoomedIn = parseCardScale(liveCards[0]);
-assert.ok(Number.isFinite(zoomedIn) && zoomedIn > 1.2, `Cards did not scale up on zoom-in: zoom=${liveCards[0].style.zoom}`);
-assert.ok(!liveCards[0].style.transform, `Card must use crisp vector CSS zoom (no GPU transform blur) when z > 1: ${liveCards[0].style.transform}`);
+const zoomedIn = parseStageScale(worldStageEl);
+assert.ok(Number.isFinite(zoomedIn) && zoomedIn > 1.2, `World stage did not scale up on zoom-in: transform=${worldStageEl.style.transform}`);
+assert.equal(liveCards[0].style.transform, initialCardTransform, "Zoom-in must not mutate individual card transforms");
 
 doc.getElementById("btn-reset-view").click();
-const resetZoom = parseCardScale(liveCards[0]);
-assert.ok(Number.isFinite(resetZoom) && Math.abs(resetZoom - 1) < 0.05, `Reset view scale not ~1: ${liveCards[0].style.transform}`);
+const resetZoom = parseStageScale(worldStageEl);
+assert.ok(Number.isFinite(resetZoom) && Math.abs(resetZoom - 1) < 0.05, `Reset view scale not ~1: ${worldStageEl.style.transform}`);
 assert.equal(doc.getElementById("btn-reset-view").textContent, "100%", "Live zoom badge should show 100% after reset");
 
 // Check Fit All (`Pas-kan`) and Auto-Tidy (`Rapikan`) ergonomics buttons!
 doc.getElementById("btn-board-fit").click();
-const fitZoom = parseCardScale(liveCards[0]);
+const fitZoom = parseStageScale(worldStageEl);
 assert.ok(Number.isFinite(fitZoom) && fitZoom >= 0.35 && fitZoom <= 2.2, `Fit All produced invalid scale: ${fitZoom}`);
 doc.getElementById("btn-board-tidy").click();
 await new Promise((r) => setTimeout(r, 25));
@@ -999,6 +1001,31 @@ const avgMs = frameDurationsMs.reduce((a, b) => a + b, 0) / frameDurationsMs.len
 const p95Ms = frameDurationsMs[Math.floor(frameDurationsMs.length * 0.95)];
 const maxMs = frameDurationsMs[frameDurationsMs.length - 1];
 assert.ok(p95Ms < 16.6, `UI 80-card frame p95 exceeded 60fps budget: ${p95Ms.toFixed(2)} ms`);
+
+// Verify .is-camera-moving activates on interactive wheel pan and clears cleanly after ~120ms idle settle
+const stageEl = doc.getElementById("canvas-stage");
+const wheelPanEv = new MockEvent("wheel", { bubbles: true, cancelable: true });
+wheelPanEv.deltaX = 0;
+wheelPanEv.deltaY = 120;
+wheelPanEv.deltaMode = 0;
+wheelPanEv.ctrlKey = false;
+wheelPanEv.metaKey = false;
+wheelPanEv.shiftKey = false;
+stageEl.dispatchEvent(wheelPanEv);
+assert.equal(doc.body.classList.contains("is-camera-moving"), true, "Interactive wheel pan must activate .is-camera-moving");
+await new Promise((r) => setTimeout(r, 175));
+assert.equal(doc.body.classList.contains("is-camera-moving"), false, ".is-camera-moving must clear automatically after 120ms idle settle");
+
+// Verify Acak Latar button updates and persists mathra_backdrop_seed cleanly
+const shuffleBgBtn = doc.getElementById("btn-shuffle-bg");
+assert.ok(shuffleBgBtn, "Acak Latar button (#btn-shuffle-bg) must exist in Alat toolbar");
+shuffleBgBtn.click();
+const seed1 = globalThis.localStorage.getItem("mathra_backdrop_seed");
+assert.ok(seed1 && Number(seed1) > 0, `Acak Latar must persist positive mathra_backdrop_seed, got: ${seed1}`);
+shuffleBgBtn.click();
+const seed2 = globalThis.localStorage.getItem("mathra_backdrop_seed");
+assert.notEqual(seed2, seed1, "Second Acak Latar click must generate a different backdrop seed");
+assert.equal(consoleErrors.length, 0, `Console errors during smoke & camera idle check: ${consoleErrors.join(" | ")}`);
 
 console.log(
   `[Phase 3] Frontend UI Smoke & Interaction: PASS (0 console errors, 4 starter cards, 0 ghost-triangle strokes, zoom-scale OK, contextmenu guard OK, Lanjutan catalog OK, t-Test OK)`

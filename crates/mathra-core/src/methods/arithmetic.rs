@@ -33,6 +33,38 @@ pub(super) fn generate_fraction_gcd_steps(cleaned: &str) -> Result<MethodStepsOu
     let den_red = &b / &g_int;
 
     let result_latex = reduced.to_latex();
+    let mut gcd_subs = Vec::new();
+    if g_int > IBig::ONE {
+        let mut x = a.clone().unsigned_abs();
+        let mut y = b.clone().unsigned_abs();
+        let mut euclid_steps = 0usize;
+        while !y.is_zero() && euclid_steps < 4 {
+            let q = &x / &y;
+            let r = &x % &y;
+            let eq = format!(r"{x} = {y} \cdot {q} + {r}");
+            gcd_subs.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Cari FPB memakai pembagian berulang (algoritma Euclid)",
+                eq.clone(),
+                eq,
+            ));
+            x = y;
+            y = r;
+            euclid_steps += 1;
+        }
+        gcd_subs.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Bagi pembilang dengan FPB ${g}$"),
+            format!(r"{a} \div {g}"),
+            num_red.to_string(),
+        ));
+        gcd_subs.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Bagi penyebut dengan FPB ${g}$"),
+            format!(r"{b} \div {g}"),
+            den_red.to_string(),
+        ));
+    }
     let steps = vec![
         LinearStep {
             kind: LinearStepKind::Initial,
@@ -41,13 +73,13 @@ pub(super) fn generate_fraction_gcd_steps(cleaned: &str) -> Result<MethodStepsOu
             right_latex: format!(r"\frac{{{a}}}{{{b}}}"),
             sub_steps: Vec::new(),
         },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: format!("Cari $\\operatorname{{FPB}}({a}, {b}) = {g}$, lalu bagi pembilang dan penyebut dengan ${g}$"),
-            left_latex: format!(r"\frac{{{a} \div {g}}}{{{b} \div {g}}}"),
-            right_latex: format!(r"\frac{{{num_red}}}{{{den_red}}}"),
-            sub_steps: Vec::new(),
-        },
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            format!("Cari $\\operatorname{{FPB}}({a}, {b}) = {g}$, lalu bagi pembilang dan penyebut dengan ${g}$"),
+            format!(r"\frac{{{a} \div {g}}}{{{b} \div {g}}}"),
+            format!(r"\frac{{{num_red}}}{{{den_red}}}"),
+        )
+        .with_sub_steps(gcd_subs),
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: "Bentuk paling sederhana eksak".into(),

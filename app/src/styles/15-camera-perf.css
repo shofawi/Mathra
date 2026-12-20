@@ -1,0 +1,45 @@
+/* Camera 60fps Pan/Zoom Performance Mode (zero pop-in/pop-out, consistent Light & Dark surfaces) */
+
+/* Use consistent semi-opaque elevated surface on board floating chrome so starting/stopping
+   pan/zoom never flickers between blurred and solid surfaces on WebKitGTK & Android WebView. */
+.canvas-controls,
+.camera-dock-controls,
+.camera-reveal-pill,
+.board-sheet-bar,
+.pen-toolbar {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--surface-elevated);
+}
+
+/* Promote ONLY the single world stage during camera motion (zero per-card layer churn),
+   releasing cleanly after 120 ms idle. */
+body.is-camera-moving #board-world-stage {
+  will-change: transform;
+}
+
+body.is-camera-moving .board-card:not(.is-offscreen),
+body.is-camera-moving .step-float-card:not(.is-offscreen):not(.is-fullscreen),
+body.is-camera-moving .board-widget-card:not(.is-offscreen):not(.is-fullscreen) {
+  transition: none !important;
+}
+
+/* While actively dragging the background board canvas (pan gesture), skip hover hit-testing
+   across hundreds of KaTeX DOM nodes inside #spatial-board-layer. Never active on plain clicks,
+   card scrolling, or individual card drags. */
+body.is-camera-dragging #spatial-board-layer {
+  pointer-events: none !important;
+}
+
+body.is-camera-dragging #canvas-stage {
+  cursor: grabbing;
+}
+
+/* Compact Acak Latar button inside Alat bar */
+.tools-shuffle-bg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}

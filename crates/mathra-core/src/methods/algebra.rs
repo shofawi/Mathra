@@ -29,16 +29,28 @@ pub(super) fn generate_linear_balance_steps(
         let desc = match st.kind {
             LinearStepKind::Initial => "Persamaan awal (kedua ruas setara)".to_string(),
             LinearStepKind::MoveVariableTerm => format!(
-                "Kurangkan suku variabel `{}` yang sama pada kedua ruas",
+                "Kurangkan suku variabel ${}$ yang sama pada kedua ruas",
                 trace.variable
             ),
             LinearStepKind::MoveConstantTerm => {
-                "Kurangkan konstanta ruas kiri pada kedua ruas secara setara".to_string()
+                "Kurangkan konstanta yang sama pada kedua ruas agar tetap setara".to_string()
             }
-            LinearStepKind::CombineLikeTerms => "Sederhanakan kedua ruas".to_string(),
+            LinearStepKind::CombineLikeTerms => {
+                if st.description.contains("Tukar ruas") || st.description.contains("ruas kiri") || st.description.contains("ruas kanan") {
+                    st.description.clone()
+                } else {
+                    "Sederhanakan kedua ruas".to_string()
+                }
+            }
             LinearStepKind::DivideByCoefficient => st.description.clone(),
             LinearStepKind::Conclude => match &trace.solution {
-                LinearSolution::Unique(_) => "Nilai variabel akhir eksak".to_string(),
+                LinearSolution::Unique(_) => {
+                    if st.description.contains("simetri") {
+                        st.description.clone()
+                    } else {
+                        "Nilai variabel akhir eksak".to_string()
+                    }
+                }
                 _ => st.description.clone(),
             },
         };
@@ -47,7 +59,7 @@ pub(super) fn generate_linear_balance_steps(
             description: desc,
             left_latex: st.left_latex.clone(),
             right_latex: st.right_latex.clone(),
-            sub_steps: Vec::new(),
+            sub_steps: st.sub_steps.clone(),
         });
     }
 
@@ -98,8 +110,14 @@ fn build_linear_balance_visual(
     };
     let a = lhs1 - &b;
     let c = rhs1 - &d;
-    let coeff = &a - &c;
-    if coeff.is_zero() {
+    let swapped = a.is_zero() && c > RBig::ZERO;
+    let (eff_a, eff_b, eff_c, _eff_d) = if swapped {
+        (c.clone(), d.clone(), RBig::ZERO, b.clone())
+    } else {
+        (a.clone(), b.clone(), c.clone(), d.clone())
+    };
+    let eff_coeff = &eff_a - &eff_c;
+    if eff_coeff.is_zero() {
         return None;
     }
 
@@ -107,14 +125,23 @@ fn build_linear_balance_visual(
     let mut actions = Vec::new();
     for (idx, st) in steps.iter().enumerate() {
         let op_latex = match st.kind {
-            LinearStepKind::MoveVariableTerm if !c.is_zero() => {
-                Some(fmt_signed_var_term(&(-c.clone()), &trace.variable))
+            LinearStepKind::CombineLikeTerms if idx > 0 && st.description.contains("Sederhanakan ruas") => {
+                Some(r"\text{Sederhanakan}".to_string())
             }
-            LinearStepKind::MoveConstantTerm if !b.is_zero() => {
-                Some(fmt_signed_const(&(-b.clone())))
+            LinearStepKind::CombineLikeTerms if st.description.contains("Tukar ruas") => {
+                Some(r"\text{Tukar ruas}".to_string())
             }
-            LinearStepKind::DivideByCoefficient if coeff != RBig::ONE => {
-                Some(format!(r"\div {}", ExactValue::Rational(coeff.clone()).to_latex()))
+            LinearStepKind::Conclude if st.description.contains("Tukar ruas") => {
+                Some(r"\text{Tukar ruas}".to_string())
+            }
+            LinearStepKind::MoveVariableTerm if !eff_c.is_zero() => {
+                Some(fmt_signed_var_term(&(-eff_c.clone()), &trace.variable))
+            }
+            LinearStepKind::MoveConstantTerm if !eff_b.is_zero() => {
+                Some(fmt_signed_const(&(-eff_b.clone())))
+            }
+            LinearStepKind::DivideByCoefficient if eff_coeff != RBig::ONE => {
+                Some(format!(r"\div {}", ExactValue::Rational(eff_coeff.clone()).to_latex()))
             }
             _ => None,
         };
@@ -485,11 +512,17 @@ pub(super) fn build_linear_transpose_visual(
 
     let a = lhs1 - &b;
     let c = rhs1 - &d;
-    let coeff = &a - &c;
+    let swapped = a.is_zero() && c > RBig::ZERO;
+    let (eff_a, eff_b, eff_c, eff_d) = if swapped {
+        (c.clone(), d.clone(), RBig::ZERO, b.clone())
+    } else {
+        (a.clone(), b.clone(), c.clone(), d.clone())
+    };
+    let coeff = &eff_a - &eff_c;
     if coeff.is_zero() {
         return None;
     }
-    let rhs_val = &d - &b;
+    let rhs_val = &eff_d - &eff_b;
 
     let init_step = trace.steps.first()?;
     let move_var_step = trace
@@ -503,7 +536,7 @@ pub(super) fn build_linear_transpose_visual(
     let combine_step = trace
         .steps
         .iter()
-        .position(|s| s.kind == LinearStepKind::CombineLikeTerms)
+        .rposition(|s| s.kind == LinearStepKind::CombineLikeTerms)
         .unwrap_or(0);
     let div_step = trace
         .steps
@@ -515,18 +548,18 @@ pub(super) fn build_linear_transpose_visual(
         .position(|s| s.kind == LinearStepKind::Conclude)
         .unwrap_or_else(|| trace.steps.len().saturating_sub(1));
 
-    let (moved_var_from_latex, moved_var_to_latex) = if !c.is_zero() {
+    let (moved_var_from_latex, moved_var_to_latex) = if !eff_c.is_zero() {
         (
-            Some(fmt_signed_var_term(&c, &trace.variable)),
-            Some(fmt_signed_var_term(&(-c.clone()), &trace.variable)),
+            Some(fmt_signed_var_term(&eff_c, &trace.variable)),
+            Some(fmt_signed_var_term(&(-eff_c.clone()), &trace.variable)),
         )
     } else {
         (None, None)
     };
-    let (moved_const_from_latex, moved_const_to_latex) = if !b.is_zero() {
+    let (moved_const_from_latex, moved_const_to_latex) = if !eff_b.is_zero() {
         (
-            Some(fmt_signed_const(&b)),
-            Some(fmt_signed_const(&(-b.clone()))),
+            Some(fmt_signed_const(&eff_b)),
+            Some(fmt_signed_const(&(-eff_b.clone()))),
         )
     } else {
         (None, None)
@@ -549,7 +582,7 @@ pub(super) fn build_linear_transpose_visual(
         combine_step,
         coeff_latex: ExactValue::Rational(coeff.clone()).to_latex(),
         rhs_num_latex: ExactValue::Rational(rhs_val).to_latex(),
-        needs_div: coeff != RBig::ONE,
+        needs_div: div_step.is_some(),
         div_step,
         solution_latex: summary_latex.to_string(),
         conclude_step,

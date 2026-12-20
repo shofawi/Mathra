@@ -97,11 +97,15 @@ pub(crate) fn solve_chained_branches(
         .map(|c| condition_to_latex(c))
         .collect::<Vec<_>>()
         .join(r",\;\; ");
+    let initial_clauses = crate::senior_high::join_math_clauses(&[
+        all_conds_latex,
+        format!(r"\text{{Cari }}\; {target_latex}"),
+    ]);
     steps.push(make_step(
         LinearStepKind::Initial,
         "Catat seluruh syarat yang diketahui dan bentuk yang ingin dicari.".to_string(),
-        all_conds_latex,
-        format!(r"\text{{Cari }}\; {target_latex}"),
+        initial_clauses.clone(),
+        initial_clauses,
         Vec::new(),
     ));
 

@@ -151,7 +151,7 @@ pub use stats::{
 pub use steps::{
     ColumnMulTrace, LinearEquationTrace, LinearSolution, LinearStep, LinearStepKind,
     PartialProduct, PorogapitStep, PorogapitTrace, generate_column_multiplication,
-    generate_porogapit, solve_linear_equation,
+    generate_porogapit, solve_linear_equation, solve_linear_equation_with_raw,
 };
 pub use system::{SystemSolution, is_system_str, solve_system_str, split_system_equations};
 pub use units::{

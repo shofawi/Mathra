@@ -555,10 +555,15 @@ pub(crate) fn evaluate_parsed_piecewise(
         )
     };
 
+    let conclude_left = if summary_latex.contains('=') {
+        summary_latex.clone()
+    } else {
+        format!("{fname}({var})")
+    };
     steps.push(LinearStep::new(
         LinearStepKind::Conclude,
         format!("Ringkasan fungsi sebagian: {display}"),
-        format!("{fname}({var})"),
+        conclude_left,
         summary_latex.clone(),
     ));
 

@@ -20,6 +20,8 @@ import {
   drawCartesianVectorArrow,
   filterStrokesNotNearScreen,
 } from "./ui/boardInkRenderer";
+import { CameraFrameCoalescer } from "./ui/boardCameraPerf";
+import { COSMIC_DEFAULT_WORLD_SEED, clearCosmicTileCache } from "./ui/cosmicBackdrop";
 import {
   AUTO_PAN_DURATION_MS,
   BOARD_BASE_SCALE_PX,
@@ -95,6 +97,7 @@ export interface CanvasCallbacks {
   onStrokesChange?: () => void;
   onImplicitSamples?: (curves: CurveItem[], samples: (ImplicitGraphSampleDto | null)[]) => void;
   onPinchStart?: () => void;
+  onPanDragStateChange?: (active: boolean) => void;
 }
 
 /**
@@ -122,6 +125,7 @@ export class MathraCanvas3Layer {
   // Unified camera state (`originX`, `originY`, `scale`, zoom clamps `[0.35, 2.20]` on board).
   private cam: CameraState;
   private cameraAnimRafId: number | null = null;
+  private tilePumpRafId: number | null = null;
 
   private get originX(): number {
     return this.cam.originX;
@@ -178,7 +182,7 @@ export class MathraCanvas3Layer {
   private latestVisibleCurves: CurveItem[] = [];
   private branchLinks: BoardBranchLink[] = [];
 
-  // Multi-touch & pointer drag tracking (delegated to PinchPanTracker).
+  // Multi-touch & pointer drag tracking (delegated to PinchPanTracker + 1x rAF coalescer).
   private pointerTracker = new PinchPanTracker();
   private draggingPoint: DragPoint | null = null;
   private layer2DrawnInFrame = false;
@@ -186,6 +190,14 @@ export class MathraCanvas3Layer {
   private pointerMoved = false;
   private downStartX = 0;
   private downStartY = 0;
+  private canvasRect = { left: 0, top: 0, height: 600 };
+  private backdropSeed = COSMIC_DEFAULT_WORLD_SEED;
+  private isPanDragging = false;
+  private pendingGestureCam: CameraState | null = null;
+  private readonly cameraCoalescer = new CameraFrameCoalescer((next, interactive) => {
+    this.pendingGestureCam = null;
+    this.applyCameraState(next, interactive);
+  });
 
   private rafActivePending = false;
   private viewportFetchPending = false;
@@ -342,6 +354,7 @@ export class MathraCanvas3Layer {
   }
 
   public setTheme(theme: CanvasTheme): void {
+    if (this.theme !== theme) clearCosmicTileCache();
     this.theme = theme;
     this.drawLayer1Grid();
     if (this.boardOnly) {
@@ -352,23 +365,20 @@ export class MathraCanvas3Layer {
     }
   }
 
-  public setSnapToHalf(snap: boolean): void {
-    this.snapToHalf = snap;
+  public setBackdropSeed(seed: number): void {
+    this.backdropSeed = seed;
+    clearCosmicTileCache();
+    if (this.boardOnly) this.drawLayer1Grid();
   }
 
-  public getPoints(): [DragPoint, DragPoint] {
-    return this.points;
-  }
-
-  public getCameraState(): CameraState {
-    return { ...this.cam };
-  }
-
-  public getViewportSize(): { width: number; height: number } {
-    return { width: this.width, height: this.height };
-  }
+  public setSnapToHalf(snap: boolean): void { this.snapToHalf = snap; }
+  public getPoints(): [DragPoint, DragPoint] { return this.points; }
+  public getCameraState(): CameraState { return { ...this.cam }; }
+  public getViewportSize(): { width: number; height: number } { return { width: this.width, height: this.height }; }
 
   public cancelCameraAnimation(): void {
+    this.cameraCoalescer.cancel();
+    this.pendingGestureCam = null;
     if (this.cameraAnimRafId !== null) {
       if (typeof cancelAnimationFrame === "function") {
         cancelAnimationFrame(this.cameraAnimRafId);
@@ -525,6 +535,7 @@ export class MathraCanvas3Layer {
     if (rect.width < 10 || rect.height < 10) return;
     const w = Math.max(200, Math.floor(rect.width));
     const h = Math.max(200, Math.floor(rect.height));
+    this.canvasRect = { left: rect.left, top: rect.top, height: h };
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
 
     const prevW = this.width;
@@ -562,6 +573,7 @@ export class MathraCanvas3Layer {
 
     el.addEventListener("pointerdown", (e) => {
       this.cancelCameraAnimation();
+      this.refreshCanvasRect();
       el.setPointerCapture(e.pointerId);
       const pt = this.localPoint(e);
       const isPenAction = this.boardOnly && this.drawMode !== "off" && e.button !== 1;
@@ -637,9 +649,15 @@ export class MathraCanvas3Layer {
       }
 
       if (this.pointerTracker.pointerCount >= 2) {
-        const res = this.pointerTracker.pointerMove(e.pointerId, pt.x, pt.y, this.cam);
+        const res = this.pointerTracker.pointerMove(
+          e.pointerId,
+          pt.x,
+          pt.y,
+          this.pendingGestureCam ?? this.cam,
+        );
         if (res.changed) {
-          this.applyCameraState(res.cam, true);
+          this.pendingGestureCam = res.cam;
+          this.cameraCoalescer.enqueue(res.cam, true);
         }
         return;
       }
@@ -683,13 +701,24 @@ export class MathraCanvas3Layer {
         return;
       }
 
-      const res = this.pointerTracker.pointerMove(e.pointerId, pt.x, pt.y, this.cam);
+      const res = this.pointerTracker.pointerMove(
+        e.pointerId,
+        pt.x,
+        pt.y,
+        this.pendingGestureCam ?? this.cam,
+      );
       if (res.changed) {
-        this.applyCameraState(res.cam, true);
+        if (this.boardOnly && !this.isPanDragging) {
+          this.isPanDragging = true;
+          this.callbacks.onPanDragStateChange?.(true);
+        }
+        this.pendingGestureCam = res.cam;
+        this.cameraCoalescer.enqueue(res.cam, true);
       }
     });
 
     const endPointer = (e: PointerEvent) => {
+      this.cameraCoalescer.flushNow();
       const wasTap =
         e.type === "pointerup" &&
         !this.pointerMoved &&
@@ -702,6 +731,10 @@ export class MathraCanvas3Layer {
       this.pointerTracker.pointerUp(e.pointerId, this.cam, allowRemainingPan);
 
       if (this.pointerTracker.pointerCount === 0) {
+        if (this.isPanDragging) {
+          this.isPanDragging = false;
+          this.callbacks.onPanDragStateChange?.(false);
+        }
         if (this.boardOnly && this.activeStroke) {
           if (this.activeStroke.points.length >= 2) {
             this.strokes.push(this.activeStroke);
@@ -737,12 +770,19 @@ export class MathraCanvas3Layer {
         this.pointerTracker.reset();
         this.callbacks.onPinchStart?.();
       },
+      getCanvasRect: () => this.canvasRect,
     });
   }
 
-  private localPoint(e: MouseEvent | PointerEvent): { x: number; y: number } {
+  private refreshCanvasRect(): void {
     const r = this.activeCanvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    if (r.width > 0 || r.height > 0) {
+      this.canvasRect = { left: r.left, top: r.top, height: r.height || this.height };
+    }
+  }
+
+  private localPoint(e: MouseEvent | PointerEvent): { x: number; y: number } {
+    return { x: e.clientX - this.canvasRect.left, y: e.clientY - this.canvasRect.top };
   }
 
   private hitTestPoint(sx: number, sy: number): DragPoint | null {
@@ -912,8 +952,8 @@ export class MathraCanvas3Layer {
     const isDark = this.theme === "dark";
     const pal = this.boardPalette;
 
-    // Soft Drafting Paper (low-glare), Midnight Blueprint, or WCAG-safe custom tint background.
-    ctx.fillStyle = pal ? pal.canvasBg : isDark ? "#0F132B" : "#EBF0F7";
+    // Soft Daylight Drafting Paper (low-glare), Midnight Blueprint, or WCAG-safe custom tint background.
+    ctx.fillStyle = pal ? pal.canvasBg : isDark ? "#0F132B" : "#E6EBF1";
     ctx.fillRect(0, 0, this.width, this.height);
 
     // Optional Smooth Ambient Lighting radial glow on Layer 1 (zero 60fps overhead!).
@@ -950,7 +990,7 @@ export class MathraCanvas3Layer {
     }
 
     if (this.boardOnly) {
-      drawBoardBackdrop({
+      const hasPendingTiles = drawBoardBackdrop({
         ctx,
         width: this.width,
         height: this.height,
@@ -960,7 +1000,16 @@ export class MathraCanvas3Layer {
         isDark,
         style: this.boardBg,
         palette: pal,
+        worldSeed: this.backdropSeed,
+        dpr: this.dpr,
+        maxNewTilesPerFrame: 1,
       });
+      if (hasPendingTiles && this.tilePumpRafId === null && typeof requestAnimationFrame === "function") {
+        this.tilePumpRafId = requestAnimationFrame(() => {
+          this.tilePumpRafId = null;
+          this.drawLayer1Grid();
+        });
+      }
       return;
     }
 

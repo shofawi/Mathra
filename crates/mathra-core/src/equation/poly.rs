@@ -937,12 +937,13 @@ pub(super) fn try_solve_polynomial_deg3_4(
             format!("D = {}", discriminant.to_latex()),
         )];
         if q_roots.is_empty() {
+            let empty_eq = format!(r"{quad_tex} = 0 \implies \emptyset");
             steps.push(
                 LinearStep::new(
                     LinearStepKind::CombineLikeTerms,
                     format!("Faktor kuadrat ${quad_tex} = 0$ memiliki $D < 0$ sehingga tidak menambah akar real"),
-                    format!("{quad_tex} = 0"),
-                    r"\emptyset".to_string(),
+                    empty_eq.clone(),
+                    empty_eq,
                 )
                 .with_sub_steps(quad_subs),
             );
@@ -953,12 +954,13 @@ pub(super) fn try_solve_polynomial_deg3_4(
                 .map(|r| format!("{var} = {}", r.to_latex()))
                 .collect::<Vec<_>>()
                 .join(r",\ ");
+            let quad_eq = format!(r"{quad_tex} = 0 \implies {qr_tex}");
             steps.push(
                 LinearStep::new(
                     LinearStepKind::CombineLikeTerms,
                     format!("Selesaikan faktor kuadrat tersisa ${quad_tex} = 0$"),
-                    format!("{quad_tex} = 0"),
-                    qr_tex,
+                    quad_eq.clone(),
+                    quad_eq,
                 )
                 .with_sub_steps(quad_subs),
             );
@@ -984,11 +986,12 @@ pub(super) fn try_solve_polynomial_deg3_4(
         let lin_ev = ExactValue::Rational(lin_r.clone());
         let lin_tex = fmt_poly_desc_latex(&work_desc, var);
         factor_tokens.push(fmt_linear_root_factor(var, &lin_r));
+        let lin_eq = format!(r"{lin_tex} = 0 \implies {var} = {}", lin_ev.to_latex());
         steps.push(LinearStep::new(
             LinearStepKind::DivideByCoefficient,
             format!("Selesaikan faktor linear tersisa ${lin_tex} = 0$"),
-            format!("{lin_tex} = 0"),
-            format!("{var} = {}", lin_ev.to_latex()),
+            lin_eq.clone(),
+            lin_eq,
         ));
         exact_roots.push(lin_ev);
         format!("{} = 0", factor_tokens.join(""))

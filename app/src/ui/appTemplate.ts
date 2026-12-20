@@ -514,6 +514,7 @@ export function appTemplate(): string {
               <button id="btn-drawer-catalog" class="btn-subtle" type="button" data-tip="Katalog rumus siap pakai">Rumus</button>
               <button id="btn-add-note" class="btn-subtle" type="button" data-tip="Tambah kartu catatan teks">+ Catatan</button>
               <button id="btn-drawer-stats" class="btn-subtle" type="button" data-tip="Tambah Bangun 3D, 2D, Satuan, dan Statistika">+ Widget</button>
+              <button id="btn-shuffle-bg" class="btn-subtle tools-shuffle-bg-btn" type="button" data-tip="Acak susunan nebula, bintang, dan planet" aria-label="Acak Latar" title="Acak susunan nebula, bintang, dan planet"><span aria-hidden="true">✦</span><span>Acak Latar</span></button>
               <button id="btn-tools-fold" class="btn-subtle tools-fold-btn" type="button" data-tip="Sembunyikan bar alat" data-tip-align="right" aria-label="Sembunyikan bar alat">›</button>
             </div>
           </div>
@@ -690,6 +691,7 @@ export function appTemplate(): string {
 
           <div id="spatial-board-layer" class="spatial-board-layer">
             <div id="branch-cut-layer" class="branch-cut-layer"></div>
+            <div id="board-world-stage" class="board-world-stage"></div>
           </div>
           <button id="btn-exit-clean-ss" class="exit-clean-ss-pill" type="button" title="Keluar mode SS bersih (Esc)">Keluar SS (Esc)</button>
         </div>

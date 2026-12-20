@@ -1,0 +1,353 @@
+/* ============================================================================
+   Soft Daylight Light Mode, Single World Stage, & Step-Row Overlap Polish
+   (Strict: Dark Mode [data-theme="dark"] remains 100% untouched.)
+   ============================================================================ */
+
+/* --- 1. Single World Transform Stage --- */
+.board-world-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+/* --- 2. Step Card Last-Row Anti-Overlap & Layout Containment (Both Themes) --- */
+.step-float-card:not(.is-fullscreen) > .step-scroll-body {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 16px;
+}
+
+.steps-text-section,
+.steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.step-row {
+  flex-shrink: 0;
+  overflow: visible !important;
+  contain: layout style;
+}
+
+.step-row > .step-math-main {
+  overflow-x: auto;
+  overflow-y: visible;
+  padding-top: 4px;
+  padding-bottom: 8px;
+  flex-shrink: 0;
+}
+
+.step-row > .step-sub-wrap {
+  overflow: visible !important;
+  padding: 0 !important;
+  scrollbar-gutter: auto !important;
+  flex-shrink: 0;
+}
+
+.step-sublist,
+.step-sub-item {
+  overflow: visible;
+  flex-shrink: 0;
+}
+
+.step-sub-math {
+  overflow-x: auto;
+  overflow-y: visible;
+  padding-bottom: 6px;
+}
+
+/* --- 2B. Global Defensive Guard for Visual Formula Slots (Anti-Vertical-Collapse & Anti-Overlap) --- */
+.visual-compare-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.radix-base-pill,
+.visual-math-pill {
+  min-width: 0;
+}
+
+.visual-math-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 10px;
+  font-family: var(--font-sans);
+}
+
+.visual-math-pill > .visual-math-label {
+  display: block;
+  font-size: calc(10px * var(--step-font-scale, 1));
+  font-weight: 700;
+  color: var(--ink-muted);
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.visual-math-slot {
+  min-width: 0;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+  padding: 4px 2px 6px;
+  line-height: 1.35;
+  color: var(--ink-text);
+  font-size: calc(12.5px * var(--step-font-scale, 1));
+}
+
+/* Hard guard: KaTeX inside ANY visual stage or pill must never wrap/break token-by-token
+   under 100%..175% font scaling or narrow 360px viewports, while preserving KaTeX internal spans. */
+.human-visual-stage .katex,
+.radix-base-pill .katex,
+.visual-math-slot .katex {
+  white-space: nowrap;
+  word-break: normal !important;
+  overflow-wrap: normal !important;
+  line-height: 1.25;
+}
+
+.human-visual-stage [class*="-math"],
+.human-visual-stage .radix-base-pill > strong {
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 460px) {
+  .visual-compare-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* --- 3. Soft Daylight Light Mode (Low-Glare Harmony, WCAG >= 4.5:1) --- */
+:root:not([data-theme="dark"]),
+[data-theme="light"] {
+  --ink-indigo: #1e293b;
+  --ink-deep: #0f172a;
+  --ink-text: #1e293b;
+  --ink: #1e293b;
+  --ink-muted: #475569;
+  --muted: #475569;
+  --muted-text: #475569;
+  --svg-axis: #1e293b;
+  --vector-cyan: #2563eb;
+  --vector-cyan-dark: #1d4ed8;
+  --accent: #2563eb;
+  --accent-border: rgba(37, 99, 235, 0.28);
+  --paper: #e6ebf1;
+  --surface: #f4f6f9;
+  --surface-card: #fafbfd;
+  --surface-elevated: rgba(250, 251, 253, 0.96);
+  --line: #cbd5e1;
+  --line-strong: #64748b;
+  --line-soft: #d5dce6;
+  --shadow-card: 0 4px 16px rgba(15, 23, 42, 0.07);
+  --shadow-menu: 0 10px 28px rgba(15, 23, 42, 0.12);
+}
+
+/* Topbar & Topbar Reveal Pill: Soft Light Surface (replaces dark #171740) */
+:root:not([data-theme="dark"]) .topbar,
+[data-theme="light"] .topbar {
+  background: rgba(244, 246, 249, 0.96);
+  color: #1e293b;
+  border-bottom: 1px solid #d5dce6;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+}
+
+:root:not([data-theme="dark"]) .topbar::after,
+[data-theme="light"] .topbar::after {
+  opacity: 0.28;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(37, 99, 235, 0.45) 30%,
+    rgba(99, 102, 241, 0.4) 65%,
+    transparent 100%
+  );
+}
+
+:root:not([data-theme="dark"]) .brand,
+[data-theme="light"] .brand {
+  color: #1e293b;
+}
+
+:root:not([data-theme="dark"]) .topbar-reveal-pill,
+[data-theme="light"] .topbar-reveal-pill {
+  background: rgba(244, 246, 249, 0.95);
+  color: #1e293b;
+  border-color: #d5dce6;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+:root:not([data-theme="dark"]) .topbar-reveal-pill:hover,
+:root:not([data-theme="dark"]) .topbar-reveal-pill:focus-visible,
+[data-theme="light"] .topbar-reveal-pill:hover,
+[data-theme="light"] .topbar-reveal-pill:focus-visible {
+  background: #fafbfd;
+  color: #1d4ed8;
+  border-color: #93c5fd;
+}
+
+:root:not([data-theme="dark"]) .mode-tabs,
+[data-theme="light"] .mode-tabs {
+  background: #e8eef5;
+  border: 1px solid #d5dce6;
+}
+
+:root:not([data-theme="dark"]) .mode-tab,
+[data-theme="light"] .mode-tab {
+  color: #475569;
+}
+
+:root:not([data-theme="dark"]) .mode-tab:hover,
+[data-theme="light"] .mode-tab:hover {
+  color: #1e293b;
+  background: rgba(37, 99, 235, 0.08);
+}
+
+:root:not([data-theme="dark"]) .mode-tab.active,
+[data-theme="light"] .mode-tab.active {
+  background: #2563eb;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.24);
+}
+
+:root:not([data-theme="dark"]) .icon-btn,
+[data-theme="light"] .icon-btn {
+  background: #fafbfd;
+  color: #1e293b;
+  border-color: #d5dce6;
+}
+
+:root:not([data-theme="dark"]) .icon-btn:hover:not(:disabled),
+[data-theme="light"] .icon-btn:hover:not(:disabled) {
+  background: #e0ecff;
+  color: #1e40af;
+  border-color: #93c5fd;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.14);
+}
+
+:root:not([data-theme="dark"]) .top-sep,
+[data-theme="light"] .top-sep {
+  background: #cbd5e1;
+}
+
+/* Floating Board Chrome (Alat, Camera Dock, Sheet Bar, Pen Toolbar, Keypad Sidebar) */
+:root:not([data-theme="dark"]) .canvas-controls,
+:root:not([data-theme="dark"]) .camera-dock-controls,
+:root:not([data-theme="dark"]) .camera-reveal-pill,
+:root:not([data-theme="dark"]) .tools-reveal-pill,
+:root:not([data-theme="dark"]) .board-sheet-bar,
+:root:not([data-theme="dark"]) .pen-toolbar,
+:root:not([data-theme="dark"]) .edge-reveal-tab,
+[data-theme="light"] .canvas-controls,
+[data-theme="light"] .camera-dock-controls,
+[data-theme="light"] .camera-reveal-pill,
+[data-theme="light"] .tools-reveal-pill,
+[data-theme="light"] .board-sheet-bar,
+[data-theme="light"] .pen-toolbar,
+[data-theme="light"] .edge-reveal-tab {
+  background: rgba(244, 246, 249, 0.95);
+  color: #1e293b;
+  border-color: #d5dce6;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+:root:not([data-theme="dark"]) .edge-reveal-tab:hover,
+[data-theme="light"] .edge-reveal-tab:hover {
+  background: #e0ecff;
+  color: #1e40af;
+  border-color: #93c5fd;
+}
+
+:root:not([data-theme="dark"]) .keypad-sidebar,
+[data-theme="light"] .keypad-sidebar {
+  background: #f4f6f9;
+  border-right-color: #d5dce6;
+  box-shadow: 4px 0 18px rgba(15, 23, 42, 0.06);
+}
+
+:root:not([data-theme="dark"]) .keypad-tab.active,
+[data-theme="light"] .keypad-tab.active {
+  background: #e0ecff;
+  color: #1e40af;
+  border-color: #93c5fd;
+}
+
+/* Elevated Soft-White Cards & Composer */
+:root:not([data-theme="dark"]) .board-card,
+:root:not([data-theme="dark"]) .step-float-card,
+:root:not([data-theme="dark"]) .board-widget-card,
+:root:not([data-theme="dark"]) .composer-shell,
+[data-theme="light"] .board-card,
+[data-theme="light"] .step-float-card,
+[data-theme="light"] .board-widget-card,
+[data-theme="light"] .composer-shell {
+  background: #fafbfd;
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.07);
+}
+
+/* Primary Buttons & Calm Ink Blue Chips */
+:root:not([data-theme="dark"]) .btn-primary,
+[data-theme="light"] .btn-primary {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #1d4ed8;
+}
+
+:root:not([data-theme="dark"]) .btn-primary:hover:not(:disabled),
+[data-theme="light"] .btn-primary:hover:not(:disabled) {
+  background: #1d4ed8;
+  color: #ffffff;
+}
+
+:root:not([data-theme="dark"]) .btn-subtle,
+[data-theme="light"] .btn-subtle {
+  background: #fafbfd;
+  color: #1e293b;
+  border-color: #cbd5e1;
+}
+
+:root:not([data-theme="dark"]) .btn-subtle:hover:not(:disabled),
+[data-theme="light"] .btn-subtle:hover:not(:disabled) {
+  background: #edf2f7;
+  border-color: #94a3b8;
+}
+
+:root:not([data-theme="dark"]) .btn-subtle.is-on,
+:root:not([data-theme="dark"]) .step-player-btn.is-active,
+:root:not([data-theme="dark"]) .step-sub-toggle,
+:root:not([data-theme="dark"]) .composer-intent-pill,
+[data-theme="light"] .btn-subtle.is-on,
+[data-theme="light"] .step-player-btn.is-active,
+[data-theme="light"] .step-sub-toggle,
+[data-theme="light"] .composer-intent-pill {
+  background: #e0ecff;
+  color: #1e40af;
+  border-color: #93c5fd;
+}
+
+:root:not([data-theme="dark"]) .toast-chip,
+[data-theme="light"] .toast-chip {
+  background: #1e293b;
+  color: #f8fafc;
+  border-color: #3b82f6;
+}

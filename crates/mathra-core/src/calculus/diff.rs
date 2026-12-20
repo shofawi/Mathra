@@ -508,15 +508,17 @@ pub(super) fn format_unevaluated_diff(expr: &Expr, var: &str, upper: &Expr, lowe
             ..
         }
     ) || lo.to_latex().starts_with('-');
+    let hi_raw = super::integral_substeps::polish_mul_neg_latex(&hi.to_latex());
+    let lo_raw = super::integral_substeps::polish_mul_neg_latex(&lo.to_latex());
     let hi_tex = if hi_is_sum {
-        format!(r"\left({}\right)", hi.to_latex())
+        format!(r"\left({hi_raw}\right)")
     } else {
-        hi.to_latex()
+        hi_raw
     };
     let lo_tex = if lo_needs_paren {
-        format!(r"\left({}\right)", lo.to_latex())
+        format!(r"\left({lo_raw}\right)")
     } else {
-        lo.to_latex()
+        lo_raw
     };
     format!("{hi_tex} - {lo_tex}")
 }
@@ -745,6 +747,72 @@ fn build_derivative_sub_steps(ast: &Expr, var: &str, deriv: &Expr) -> Vec<Linear
                     deriv.to_latex(),
                 ),
             ]
+        }
+        Expr::Binary {
+            op: BinaryOp::Add | BinaryOp::Sub,
+            ..
+        } => {
+            fn collect_diff_terms(expr: &Expr, is_neg: bool, out: &mut Vec<(bool, Expr)>) {
+                match expr {
+                    Expr::Binary {
+                        op: BinaryOp::Add,
+                        left,
+                        right,
+                    } => {
+                        collect_diff_terms(left, is_neg, out);
+                        collect_diff_terms(right, is_neg, out);
+                    }
+                    Expr::Binary {
+                        op: BinaryOp::Sub,
+                        left,
+                        right,
+                    } => {
+                        collect_diff_terms(left, is_neg, out);
+                        collect_diff_terms(right, !is_neg, out);
+                    }
+                    Expr::Unary {
+                        op: UnaryOp::Neg,
+                        expr: inner,
+                    } => collect_diff_terms(inner, !is_neg, out),
+                    Expr::Unary {
+                        op: UnaryOp::Pos,
+                        expr: inner,
+                    } => collect_diff_terms(inner, is_neg, out),
+                    other => out.push((is_neg, other.clone())),
+                }
+            }
+            let mut terms = Vec::new();
+            collect_diff_terms(ast, false, &mut terms);
+            if terms.len() < 2 || terms.len() > 6 {
+                return Vec::new();
+            }
+            let mut subs = Vec::new();
+            for (is_neg, term) in terms {
+                let signed = if is_neg {
+                    simplify_expr(&Expr::Unary {
+                        op: UnaryOp::Neg,
+                        expr: Box::new(term),
+                    })
+                } else {
+                    term
+                };
+                let Ok(dt) = differentiate_expr(&signed, var) else {
+                    continue;
+                };
+                let t_tex = signed.to_latex();
+                let desc = if !signed.referenced_vars().contains(var) {
+                    "Turunan konstanta selalu bernilai $0$".to_string()
+                } else {
+                    format!("Turunkan suku ${t_tex}$ terhadap ${var}$")
+                };
+                subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    desc,
+                    format!(r"\frac{{d}}{{d{var}}}\left({t_tex}\right)"),
+                    dt.to_latex(),
+                ));
+            }
+            subs
         }
         _ => Vec::new(),
     }

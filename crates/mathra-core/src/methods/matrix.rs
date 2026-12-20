@@ -50,6 +50,28 @@ pub(super) fn generate_matrix_det_steps(
             [m[0][0].to_latex(), m[0][1].to_latex()],
             [m[1][0].to_latex(), m[1][1].to_latex()],
         ];
+        let fmt_det_atom = |v: &ExactValue| -> String {
+            let t = v.to_latex();
+            if v.is_negative() || t.contains(r"\frac") {
+                format!(r"\left({t}\right)")
+            } else {
+                t
+            }
+        };
+        let det2_subs = vec![
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Kalikan elemen diagonal utama ($a \\cdot d$)",
+                format!(r"{} \cdot {}", fmt_det_atom(&m[0][0]), fmt_det_atom(&m[1][1])),
+                ad.to_latex(),
+            ),
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Kalikan elemen diagonal samping ($b \\cdot c$)",
+                format!(r"{} \cdot {}", fmt_det_atom(&m[0][1]), fmt_det_atom(&m[1][0])),
+                bc.to_latex(),
+            ),
+        ];
         let steps = vec![
             LinearStep {
                 kind: LinearStepKind::Initial,
@@ -61,13 +83,13 @@ pub(super) fn generate_matrix_det_steps(
                 ),
                 sub_steps: Vec::new(),
             },
-            LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: "Hitung hasil kali kedua diagonal".into(),
-                left_latex: r"\det(A)".into(),
-                right_latex: format!("{} - {}", ad.to_latex(), fmt_sub_rhs_latex(&bc)),
-                sub_steps: Vec::new(),
-            },
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Hitung hasil kali kedua diagonal",
+                r"\det(A)",
+                format!("{} - {}", ad.to_latex(), fmt_sub_rhs_latex(&bc)),
+            )
+            .with_sub_steps(det2_subs),
             LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: "Kurangkan untuk dapat determinan eksak".into(),

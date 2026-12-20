@@ -130,6 +130,12 @@ pub fn parse_calculus_query(input: &str) -> Option<CalculusQuery> {
 }
 
 fn parse_latex_integral(mut rest: &str) -> Option<CalculusQuery> {
+    rest = rest.trim_start();
+    if let Some(after) = rest.strip_prefix(r"\limits") {
+        rest = after;
+    } else if let Some(after) = rest.strip_prefix(r"\nolimits") {
+        rest = after;
+    }
     let mut lower: Option<String> = None;
     let mut upper: Option<String> = None;
 
@@ -171,25 +177,63 @@ fn parse_latex_integral(mut rest: &str) -> Option<CalculusQuery> {
     }
 }
 
+fn trim_trailing_latex_spaces(mut s: &str) -> &str {
+    loop {
+        let t = s.trim_end();
+        if let Some(prev) = t
+            .strip_suffix(r"\,")
+            .or_else(|| t.strip_suffix(r"\;"))
+            .or_else(|| t.strip_suffix(r"\:"))
+            .or_else(|| t.strip_suffix(r"\!"))
+            .or_else(|| t.strip_suffix(r"\quad"))
+            .or_else(|| t.strip_suffix(r"\qquad"))
+        {
+            s = prev;
+        } else {
+            return t;
+        }
+    }
+}
+
 fn split_trailing_differential(s: &str) -> (String, String) {
     let trimmed = s.trim();
-    // Look for trailing `d<single_letter>` optionally preceded by whitespace.
     let bytes = trimmed.as_bytes();
-    if bytes.len() >= 2 {
-        let last = bytes[bytes.len() - 1] as char;
-        let prev = bytes[bytes.len() - 2] as char;
-        if prev == 'd' && last.is_ascii_alphabetic() {
-            let raw_before_d = &trimmed[..bytes.len() - 2];
-            // Ensure `d` isn't part of an identifier like `mod` or `end` (check before trimming whitespace!).
-            let valid_boundary = raw_before_d.is_empty()
-                || !raw_before_d
-                    .chars()
-                    .last()
-                    .is_some_and(|c| c.is_ascii_alphabetic());
-            let before_d = raw_before_d.trim_end();
-            if valid_boundary && !before_d.is_empty() {
-                return (before_d.to_string(), last.to_string());
+    if bytes.is_empty() {
+        return (String::new(), "x".to_string());
+    }
+    let last = bytes[bytes.len() - 1] as char;
+    if !last.is_ascii_alphabetic() {
+        return (trimmed.to_string(), "x".to_string());
+    }
+
+    let before_var = &trimmed[..bytes.len() - 1];
+
+    // Explicit LaTeX differential markers: `\text{d}x`, `\mathrm{d}x`, `\operatorname{d}x`, `\differentialD x`
+    let before_var_trim = before_var.trim_end();
+    for marker in [
+        r"\text{d}",
+        r"\mathrm{d}",
+        r"\operatorname{d}",
+        r"\differentialD",
+    ] {
+        if let Some(raw_before) = before_var_trim.strip_suffix(marker) {
+            let body = trim_trailing_latex_spaces(raw_before);
+            if !body.is_empty() {
+                return (body.to_string(), last.to_string());
             }
+        }
+    }
+
+    // Plain `dx` or `d x` with non-alphabetic boundary before `d` (avoids splitting `mod`, `end`, `rad`).
+    if let Some(raw_before_d) = before_var_trim.strip_suffix('d') {
+        let valid_boundary = raw_before_d.is_empty()
+            || !raw_before_d
+                .chars()
+                .last()
+                .is_some_and(|c| c.is_ascii_alphabetic());
+        let body = trim_trailing_latex_spaces(raw_before_d);
+        if valid_boundary && !body.is_empty() {
+            return (body.to_string(), last.to_string());
         }
     }
     (trimmed.to_string(), "x".to_string())
@@ -270,21 +314,61 @@ fn extract_braced(s: &str) -> Option<(String, &str)> {
 
 fn extract_braced_or_token(s: &str) -> Option<(String, &str)> {
     let s = s.trim_start();
+    if s.is_empty() {
+        return None;
+    }
     if s.starts_with('{') {
         return extract_braced(s);
     }
-    let mut end = 0usize;
-    for (idx, ch) in s.char_indices() {
-        if ch.is_whitespace() || ch == '^' || ch == '_' {
+    // Single LaTeX command token such as `\pi` or `\infty`.
+    if let Some(after_bs) = s.strip_prefix('\\') {
+        let mut cmd_end = 1usize;
+        for (idx, ch) in after_bs.char_indices() {
+            if ch.is_ascii_alphabetic() {
+                cmd_end = 1 + idx + ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        return Some((s[..cmd_end].to_string(), &s[cmd_end..]));
+    }
+
+    // Signed or multi-digit numeric bound ONLY when cleanly terminated by whitespace, `^`, `_`, `(`, or `\`.
+    // Otherwise (e.g. MathLive unbraced `^29x^2` or `^2x^2`) fall back to standard LaTeX single-char token `2`.
+    let bytes = s.as_bytes();
+    let mut num_end = 0usize;
+    if bytes[0] == b'-' && bytes.len() > 1 && bytes[1].is_ascii_digit() {
+        num_end = 1;
+    }
+    let digit_start = num_end;
+    let mut seen_dot = false;
+    while num_end < bytes.len() {
+        let b = bytes[num_end];
+        if b.is_ascii_digit() {
+            num_end += 1;
+        } else if b == b'.' && !seen_dot && num_end + 1 < bytes.len() && bytes[num_end + 1].is_ascii_digit() {
+            seen_dot = true;
+            num_end += 1;
+        } else {
             break;
         }
-        end = idx + ch.len_utf8();
     }
-    if end == 0 {
-        None
-    } else {
-        Some((s[..end].to_string(), &s[end..]))
+    if num_end > digit_start {
+        let next_ch = s[num_end..].chars().next();
+        let clean_boundary = next_ch.is_none()
+            || matches!(next_ch, Some(c) if c.is_whitespace() || matches!(c, '^' | '_' | '(' | '\\'));
+        if clean_boundary {
+            return Some((s[..num_end].to_string(), &s[num_end..]));
+        }
+        // Negative sign + single digit before integrand (e.g. `_-2x` -> `-2`, `x`)
+        if bytes[0] == b'-' && bytes.len() >= 2 && bytes[1].is_ascii_digit() {
+            return Some((s[..2].to_string(), &s[2..]));
+        }
     }
+
+    let first = s.chars().next()?;
+    let end = first.len_utf8();
+    Some((s[..end].to_string(), &s[end..]))
 }
 
 pub(super) fn format_integrand_latex(expr: &Expr) -> String {

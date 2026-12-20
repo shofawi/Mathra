@@ -51,19 +51,21 @@ fn detects_and_generates_all_quadratic_methods_accurately() {
             && ((p_latex == "-1" && q_latex == "-4") || (p_latex == "-4" && q_latex == "-1"))
     ));
 
-    // Verify LinearTranspose visual trace for both 1-sided & 2-sided transposition.
+    // Verify LinearTranspose visual trace for both 1-sided (with raw LHS simplification at step 1)
+    // & 2-sided transposition.
     let lt1 = generate_steps_by_method("20 + x + 10 = 90", "linear_transpose", &env).unwrap();
     assert!(matches!(
         lt1,
         MethodStepsOutput::AlgebraVisual {
             visual: AlgebraVisualTrace::LinearTranspose {
+                ref init_lhs_latex,
                 move_var_step: None,
-                move_const_step: Some(1),
+                move_const_step: Some(2),
                 needs_div: false,
                 ..
             },
             ..
-        }
+        } if init_lhs_latex.contains("20") && init_lhs_latex.contains("10")
     ));
     let lt2 = generate_steps_by_method("5x + 6 = 2x + 18", "linear_transpose", &env).unwrap();
     assert!(matches!(

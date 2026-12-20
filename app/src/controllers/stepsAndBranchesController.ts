@@ -38,12 +38,13 @@ import {
   saveStepFontScale,
   stepFontScaleBy,
 } from "../ui/stepPlayer";
+import { mountStepCopyHandlers } from "../ui/stepCopyUtils";
 import { classifySolverSkinKey, syncSolverSkinSlots } from "../skins";
 import { copyTextToClipboard, exportStepCardSvgToPng } from "../io/clipboardAndExport";
 import { type AppContext, type BoardNodeKind, type DragOverrideInfo } from "./appContext";
 
 export function mountStepsAndBranchesController(ctx: AppContext): void {
-  const { stage, spatialLayer, boardErrEl } = ctx.dom;
+  const { stage, spatialLayer, worldStage, boardErrEl } = ctx.dom;
   const {
     floatingSteps,
     boardWidgets,
@@ -113,8 +114,8 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
       el.style.left = "";
       el.style.top = "";
     } else {
-      if (el.parentElement !== spatialLayer) {
-        spatialLayer.appendChild(el);
+      if (el.parentElement !== worldStage) {
+        worldStage.appendChild(el);
       }
       const savedZ = cardZMap.get(st.id);
       if (savedZ !== undefined) {
@@ -727,10 +728,13 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
     const activeCutIds = new Set<string>();
     const cutLayer = getBranchCutLayer();
 
+    const { stepCardElMap, cardDimCache } = ctx.state;
+    const allowLayoutRead = !skipThemeApply;
+
     for (const st of floatingSteps) {
-      const el = document.querySelector<HTMLElement>(
-        `.step-float-card[data-step-id="${CSS.escape(st.id)}"]`,
-      );
+      const el =
+        stepCardElMap.get(st.id) ??
+        document.querySelector<HTMLElement>(`.step-float-card[data-step-id="${CSS.escape(st.id)}"]`);
       if (!el) continue;
       if (!skipThemeApply) {
         applyMethodCardTheme(el, st);
@@ -760,10 +764,12 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
           ? dragOverride.sy
           : Math.round(ctx.state.canvas.worldToScreenY(st.y));
 
-      const srcW = Math.max(srcEl.offsetWidth || 178, 118) * z;
-      const srcH = Math.max(srcEl.offsetHeight || 82, 54) * z;
-      const dstW = Math.max(el.offsetWidth || 320, 220) * z;
-      const dstH = Math.max(el.offsetHeight || 220, 110) * z;
+      const srcDim = cardDimCache.get(`block:${srcBlock.id}`, srcEl, 178, 82, allowLayoutRead);
+      const dstDim = cardDimCache.get(`step:${st.id}`, el, 320, 220, allowLayoutRead);
+      const srcW = Math.max(srcDim.w, 118) * z;
+      const srcH = Math.max(srcDim.h, 54) * z;
+      const dstW = Math.max(dstDim.w, 220) * z;
+      const dstH = Math.max(dstDim.h, 110) * z;
 
       const curve = computeBranchCurve(
         { x: srcSx, y: srcSy, w: srcW, h: srcH },
@@ -838,10 +844,12 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
             ? dragOverride.sy
             : Math.round(ctx.state.canvas.worldToScreenY(ansBlock.y));
 
-        const srcW = Math.max(srcEl.offsetWidth || 178, 118) * z;
-        const srcH = Math.max(srcEl.offsetHeight || 82, 54) * z;
-        const dstW = Math.max(dstEl.offsetWidth || 178, 118) * z;
-        const dstH = Math.max(dstEl.offsetHeight || 82, 54) * z;
+        const srcDim = cardDimCache.get(`block:${srcBlock.id}`, srcEl, 178, 82, allowLayoutRead);
+        const dstDim = cardDimCache.get(`block:${ansBlock.id}`, dstEl, 178, 82, allowLayoutRead);
+        const srcW = Math.max(srcDim.w, 118) * z;
+        const srcH = Math.max(srcDim.h, 54) * z;
+        const dstW = Math.max(dstDim.w, 118) * z;
+        const dstH = Math.max(dstDim.h, 54) * z;
 
         const curve = computeBranchCurve(
           { x: srcSx, y: srcSy, w: srcW, h: srcH },
@@ -890,9 +898,11 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
       }
     }
 
-    // Refresh Neon colors on all widgets and draw universal custom board links (card/answer/note/method/widget <-> anything!).
-    for (const w of boardWidgets) {
-      if (w.el) ctx.actions.applyWidgetColorVars(w.el, w);
+    // Refresh Neon colors on all widgets (skip during interactive pan/zoom) and draw universal custom board links.
+    if (!skipThemeApply) {
+      for (const w of boardWidgets) {
+        if (w.el) ctx.actions.applyWidgetColorVars(w.el, w);
+      }
     }
 
     const resolveNodeVisual = (kind: BoardNodeKind, id: string) => {
@@ -908,12 +918,13 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
           dragOverride?.kind === "block" && dragOverride.id === b.id
             ? dragOverride.sy
             : Math.round(ctx.state.canvas.worldToScreenY(b.y));
+        const dim = cardDimCache.get(`block:${b.id}`, el, 178, 82, allowLayoutRead);
         return {
           rect: {
             x: sx,
             y: sy,
-            w: Math.max(el.offsetWidth || 178, 118) * z,
-            h: Math.max(el.offsetHeight || 82, 54) * z,
+            w: Math.max(dim.w, 118) * z,
+            h: Math.max(dim.h, 54) * z,
           },
           colorTag: b.color_tag ?? null,
         };
@@ -921,7 +932,8 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
       if (kind === "step") {
         const st = floatingSteps.find((x) => x.id === id && !x.fullscreen);
         const el = st
-          ? document.querySelector<HTMLElement>(
+          ? stepCardElMap.get(st.id) ??
+            document.querySelector<HTMLElement>(
               `.step-float-card[data-step-id="${CSS.escape(st.id)}"]`,
             )
           : null;
@@ -938,12 +950,13 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
           st.sourceBlockId && !st.linkDetached
             ? ctx.state.latestSnapshot?.blocks.find((x) => x.id === st.sourceBlockId && x.on_board)
             : undefined;
+        const dim = cardDimCache.get(`step:${st.id}`, el, 320, 220, allowLayoutRead);
         return {
           rect: {
             x: sx,
             y: sy,
-            w: Math.max(el.offsetWidth || 320, 220) * z,
-            h: Math.max(el.offsetHeight || 220, 110) * z,
+            w: Math.max(dim.w, 220) * z,
+            h: Math.max(dim.h, 110) * z,
           },
           colorTag: st.colorTag ?? srcBlk?.color_tag ?? null,
         };
@@ -958,12 +971,13 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
         dragOverride?.kind === "widget" && dragOverride.id === w.id
           ? dragOverride.sy
           : Math.round(ctx.state.canvas.worldToScreenY(w.y));
+      const dim = cardDimCache.get(`widget:${w.id}`, w.el, 390, 260, allowLayoutRead);
       return {
         rect: {
           x: sx,
           y: sy,
-          w: Math.max(w.el.offsetWidth || 390, 260) * z,
-          h: Math.max(w.el.offsetHeight || 260, 160) * z,
+          w: Math.max(dim.w, 260) * z,
+          h: Math.max(dim.h, 160) * z,
         },
         colorTag: w.colorTag ?? ctx.actions.defaultWidgetColorTag(w.kind),
       };
@@ -1035,17 +1049,21 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
   const renderFloatingSteps = () => {
     const activeIds = new Set(floatingSteps.map((s) => s.id));
     document.querySelectorAll<HTMLElement>(".step-float-card[data-step-id]").forEach((el) => {
-      if (!activeIds.has(el.dataset.stepId ?? "")) {
+      const sid = el.dataset.stepId ?? "";
+      if (!activeIds.has(sid)) {
         el.remove();
+        ctx.state.stepCardElMap.delete(sid);
+        ctx.state.cardDimCache.delete(`step:${sid}`);
       }
     });
 
     const z = ctx.actions.getCardZoom();
     for (const st of floatingSteps) {
-      const existing = document.querySelector<HTMLElement>(
-        `.step-float-card[data-step-id="${CSS.escape(st.id)}"]`,
-      );
+      const existing =
+        ctx.state.stepCardElMap.get(st.id) ??
+        document.querySelector<HTMLElement>(`.step-float-card[data-step-id="${CSS.escape(st.id)}"]`);
       if (existing) {
+        ctx.state.stepCardElMap.set(st.id, existing);
         applyStepFullscreenState(existing, st, z);
         continue;
       }
@@ -1213,7 +1231,6 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
       let origSx = initSx;
       let origSy = initSy;
       let dragZ = 1;
-      let dragInVectorZoom = false;
       let moving = false;
 
       el.addEventListener("pointerdown", () => {
@@ -1238,7 +1255,6 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
         origSx = Math.round(ctx.state.canvas.worldToScreenX(st.x));
         origSy = Math.round(ctx.state.canvas.worldToScreenY(st.y));
         dragZ = ctx.actions.getCardZoom();
-        dragInVectorZoom = el.classList.contains("is-vector-zoom") && dragZ > 1.001;
         moving = true;
         document.body.classList.add("is-card-dragging");
         el.classList.add("dragging");
@@ -1249,12 +1265,7 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
         const dy = pe.clientY - startY;
         const nsx = origSx + dx;
         const nsy = origSy + dy;
-        if (dragInVectorZoom) {
-          // Pertahankan CSS zoom saat drag di z > 1 dan geser lewat GPU delta agar tetap tajam tanpa jejak 1 frame.
-          el.style.transform = `translate3d(${(dx / dragZ).toFixed(2)}px, ${(dy / dragZ).toFixed(2)}px, 0)`;
-        } else {
-          ctx.actions.positionWorldCard(el, nsx, nsy, dragZ, true);
-        }
+        ctx.actions.positionWorldCard(el, nsx, nsy, dragZ, true);
         st.x = ctx.state.canvas.screenToWorldX(nsx);
         st.y = ctx.state.canvas.screenToWorldY(nsy);
         syncStepCardThemesAndBranches({ kind: "step", id: st.id, sx: nsx, sy: nsy }, true);
@@ -1262,7 +1273,6 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
       const stopStepDrag = () => {
         if (!moving) return;
         moving = false;
-        dragInVectorZoom = false;
         el.classList.remove("dragging");
         document.body.classList.remove("is-card-dragging");
         ctx.actions.positionWorldCard(el, ctx.state.canvas.worldToScreenX(st.x), ctx.state.canvas.worldToScreenY(st.y), ctx.actions.getCardZoom(), false);
@@ -1271,7 +1281,9 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
       headEl.addEventListener("pointerup", stopStepDrag);
       headEl.addEventListener("pointercancel", stopStepDrag);
 
-      spatialLayer.appendChild(el);
+      worldStage.appendChild(el);
+      ctx.state.stepCardElMap.set(st.id, el);
+      ctx.state.cardDimCache.observe(`step:${st.id}`, el, 360, 280);
       applyStepFullscreenState(el, st, z);
       syncAllStepFontScales();
       const trigRoot = el.querySelector<HTMLElement>(".trig-vis-root");
@@ -1281,6 +1293,11 @@ export function mountStepsAndBranchesController(ctx: AppContext): void {
       mountUnitVisualCard(el, st);
       mountStepExplainer(el, st);
       mountStepPlayer(el, st);
+      mountStepCopyHandlers(
+        el,
+        () => st.title,
+        () => st.fullStepsText || st.summaryText,
+      );
     }
     syncStepFullscreenBackdrop();
     syncStepCardThemesAndBranches();

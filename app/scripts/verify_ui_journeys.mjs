@@ -979,7 +979,10 @@ assert.equal(
   2,
   `Journey 6: submitting 2 filled Cari nilai targets must create 2 conditional cards, created ${upsertsAfterCond - upsertsBeforeCond}`,
 );
-const condCard = doc.querySelectorAll(".board-card").find((c) => c.querySelector(".cond-card-block"));
+const condCard = doc
+  .querySelectorAll(".board-card")
+  .find((c) => blocks.get(c.dataset.id)?.expression === "jika(x + 1/x = 4, x^2 + 1/x^2)")
+  || doc.querySelectorAll(".board-card").find((c) => c.querySelector(".cond-card-block"));
 assert.ok(condCard, "Journey 6: conditional card must render structured Jika/Cari block on Board");
 assert.ok(
   condCard.textContent.includes("Jika") && condCard.textContent.includes("Cari"),
@@ -1149,6 +1152,111 @@ assert.ok(
   assert.ok(pwOverlay.querySelector(".graph-pw-marker.is-open"), "Journey 9: Piecewise graph overlay must show hollow ○ marker");
 }
 
+// ---------------------------------------------------------------------------
+// GOLDEN JOURNEY 10: Tahap 2C Linear Pedagogy (`8665 - 6954 = x`) + Dari mana? + Salin Langkah
+// ---------------------------------------------------------------------------
+{
+  doc.querySelector('.mode-tab[data-tab="board"]')?.click();
+  await new Promise((r) => setTimeout(r, 20));
+  mathInput.value = "8665 - 6954 = x";
+  mathInput.dispatchEvent(new MockEvent("input", { bubbles: true }));
+  addBtn.click();
+  await new Promise((r) => setTimeout(r, 35));
+
+  const linCard = doc
+    .querySelectorAll(".board-card")
+    .find((c) => blocks.get(c.dataset.id)?.expression === "8665 - 6954 = x");
+  assert.ok(linCard, "Journey 10: 8665 - 6954 = x card must render on board");
+  linCard.dispatchEvent(new MockEvent("contextmenu", { clientX: 260, clientY: 200 }));
+  await new Promise((r) => setTimeout(r, 30));
+  const linMethod =
+    doc.querySelectorAll(".ctx-method").find((b) => b.dataset.methodId === "linear_balance") ||
+    doc.querySelector(".ctx-method");
+  assert.ok(linMethod, "Journey 10: linear_balance method must appear for 8665 - 6954 = x");
+  linMethod.click();
+  await new Promise((r) => setTimeout(r, 40));
+
+  const linStepCard = doc.querySelectorAll(".step-float-card").at(-1);
+  assert.ok(linStepCard, "Journey 10: linear step card must mount");
+  linStepCard.querySelector("[data-sp-all]")?.click();
+  const txtToggle = linStepCard.querySelector("[data-sp-text-toggle]");
+  if (txtToggle && !txtToggle.classList.contains("is-hidden")) txtToggle.click();
+
+  const step0 = linStepCard.querySelector('.step-row[data-step-idx="0"]');
+  assert.ok(
+    step0 && step0.textContent.includes("8665") && step0.textContent.includes("6954"),
+    "Journey 10: Step 1 must preserve raw 8665 - 6954",
+  );
+  const subToggle = linStepCard.querySelector("[data-sp-sub-toggle]");
+  assert.ok(subToggle, "Journey 10: Step 2 must expose Dari mana? toggle");
+  subToggle.click();
+  const subList = linStepCard.querySelector("[data-step-sublist]");
+  assert.ok(subList && !subList.hidden, "Journey 10: Dari mana? sub-steps must expand");
+
+  const itemCopyBtns = linStepCard.querySelectorAll("[data-step-item-copy]");
+  assert.ok(itemCopyBtns.length >= 2, "Journey 10: per-step copy buttons must render inside .step-row");
+  let capturedClip = "";
+  const prevNav = globalThis.navigator;
+  try {
+    Object.defineProperty(globalThis, "navigator", {
+      value: {
+        ...(prevNav || {}),
+        clipboard: {
+          writeText: async (t) => {
+            capturedClip = String(t);
+          },
+        },
+      },
+      configurable: true,
+    });
+  } catch {
+    // fallback if navigator is non-configurable
+  }
+  const step2CopyBtn = itemCopyBtns[1];
+  step2CopyBtn.click();
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(step2CopyBtn.dataset.copied, "1", "Journey 10: per-step copy click must set copied feedback");
+  const lastClipIpc = [...ipcCalls].reverse().find((c) => c.cmd === "write_system_clipboard");
+  const copiedText = String(lastClipIpc?.args?.text ?? capturedClip ?? "");
+  assert.equal(
+    copiedText,
+    "1711 = x",
+    `Journey 10: copying Step 2 must yield pure formula '1711 = x' without prose or ':', got '${copiedText}'`,
+  );
+
+  // Paste copied pure formula directly onto Board -> must create a valid card with 0 parse error!
+  const beforePasteCount = blocks.size;
+  mathInput.value = copiedText;
+  mathInput.dispatchEvent(new MockEvent("input", { bubbles: true }));
+  addBtn.click();
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(blocks.size, beforePasteCount + 1, "Journey 10: pasting copied single-step formula must add card to board");
+  const pastedCard = doc
+    .querySelectorAll(".board-card")
+    .find((c) => blocks.get(c.dataset.id)?.expression === "1711 = x");
+  assert.ok(pastedCard, "Journey 10: pasted card '1711 = x' must mount on board");
+  assert.ok(
+    !pastedCard.textContent.includes("Perlu dicek") && !pastedCard.textContent.includes("parse error"),
+    `Journey 10: pasted single-step formula must evaluate cleanly without parse error, got: ${pastedCard.textContent}`,
+  );
+
+  const copyAllBtn = linStepCard.querySelector("[data-sp-copy-all]");
+  assert.ok(copyAllBtn, "Journey 10: Salin semua button must render in .step-player-bar");
+  copyAllBtn.click();
+  assert.equal(copyAllBtn.dataset.copied, "1", "Journey 10: Salin semua click must set copied feedback");
+
+  // Acak Latar button inside Alat bar regenerates & persists mathra_backdrop_seed
+  const shuffleBgBtn = doc.getElementById("btn-shuffle-bg");
+  assert.ok(shuffleBgBtn, "Journey 10: Acak Latar button must exist in Alat bar");
+  shuffleBgBtn.click();
+  const s1 = storage.get("mathra_backdrop_seed");
+  assert.ok(s1 && Number(s1) > 0, `Journey 10: Acak Latar must save mathra_backdrop_seed, got: ${s1}`);
+  shuffleBgBtn.click();
+  const s2 = storage.get("mathra_backdrop_seed");
+  assert.notEqual(s2, s1, "Journey 10: clicking Acak Latar again must pick a new backdrop seed");
+  assertZeroKatexErrors("Journey 10: Linear pedagogy + Dari mana? + Step Copy + Acak Latar");
+}
+
 assert.equal(consoleErrors.length, 0, `Console errors during Golden Journeys: ${consoleErrors.join(" | ")}`);
 
 // ---------------------------------------------------------------------------
@@ -1173,6 +1281,10 @@ assert.ok(/\.step-float-card\.is-fullscreen/.test(cssText), "Fullscreen Penuh mo
 assert.ok(/\.practice-callout-overlay/.test(cssText), "Practice callout responsive overlay rules must exist in styles.css");
 assert.ok(/\.keypad-pane-templates/.test(cssText), "Keypad Templat pane responsive styles must exist in styles.css");
 assert.ok(/\.keypad-tpl-list/.test(cssText), "Keypad Templat scrollable list styles must exist in styles.css");
+assert.ok(/\.step-row-copy-btn/.test(cssText), "Per-step copy button styles must exist in styles.css");
+assert.ok(/\.step-player-btn\.is-copy-all/.test(cssText), "Copy-all step player button styles must exist in styles.css");
+assert.ok(/body\.is-camera-moving/.test(cssText), "Camera performance mode (.is-camera-moving) styles must exist in styles.css");
+assert.ok(/body\.is-camera-dragging/.test(cssText), "Camera drag hit-test guard (.is-camera-dragging) styles must exist in styles.css");
 
 // Verify practiceSector framing at both 1280x800 and 360x800 without clipping or overflow
 const { generateSectorLayout, computeOverviewCameraTransform } = await (async () => {
@@ -1515,7 +1627,8 @@ async function runRealChromiumLayoutGuard(chromeBin) {
     const evalJs = async (expression) => {
       const res = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
       if (res.exceptionDetails) {
-        throw new Error(`Browser eval failed: ${res.exceptionDetails.text}`);
+        const det = res.exceptionDetails;
+        throw new Error(`Browser eval failed: ${det.exception?.description || det.text}`);
       }
       return res.result?.value;
     };
@@ -1528,6 +1641,29 @@ async function runRealChromiumLayoutGuard(chromeBin) {
     } catch {
       // Older Chromium builds may not expose setFocusEmulationEnabled; Page.bringToFront still applies.
     }
+    // Build live Rust visual sweep outputs for all 6 required visual families (Layar Penuh 150% geometry sweep)
+    const visualSweepOutputs = {
+      sweep_func_comp: findSamplesForExpr("komposisi(4*x + 5, -2*x - 4)")[0]?.output || null,
+      sweep_proglin:
+        findSamplesForExpr("proglin(maks, 3x + 4y, x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0)")[0]?.output ||
+        null,
+      sweep_piecewise:
+        findSamplesForExpr("piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0)")[0]?.output || null,
+      sweep_proof:
+        findSamplesForExpr("buktikan((x + 1)^2 - (x - 1)^2, 4*x)")[0]?.output || null,
+      sweep_matrix_det:
+        findSamplesForExpr("det(\\begin{bmatrix} 2 & 1 & 3 \\\\ 4 & 2 & 1 \\\\ 1 & 3 & 2 \\end{bmatrix})")
+          .find((s) => s.method_id.includes("det"))?.output ||
+        findSamplesForExpr("\\begin{bmatrix} 2 & 1 & 3 \\\\ 4 & 2 & 1 \\\\ 1 & 3 & 2 \\end{bmatrix}")
+          .find((s) => s.method_id.includes("det"))?.output ||
+        null,
+      sweep_calc_integral:
+        findSamplesForExpr("\\int_{-2}^{2} (9x^2 - 6x - 2) dx")[0]?.output || null,
+    };
+    for (const [k, v] of Object.entries(visualSweepOutputs)) {
+      assert.ok(v, `Missing Rust export output for Chromium visual sweep specimen: ${k}`);
+    }
+
     // Inject Tauri IPC bridge backed by live Rust export before page scripts execute
     const bootstrapScript = `
       window.__MATHRA_RUST_EXPORT__ = ${JSON.stringify({
@@ -1537,11 +1673,16 @@ async function runRealChromiumLayoutGuard(chromeBin) {
           findSamplesForExpr("\\lim_{x \\to 2} \\frac{x^2 - 4}{x - 2}")[0]?.output ||
           rustExport.solver_samples[0]?.output ||
           null,
+        linear8665Out:
+          findSamplesForExpr("8665 - 6954 = x").find((s) => s.method_id === "linear_balance")?.output ||
+          findSamplesForExpr("8665 - 6954 = x")[0]?.output ||
+          null,
         piecewiseOut:
           findSamplesForExpr("piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0)")[0]?.output || null,
+        visualSweepOutputs,
       })};
       window.__MATHRA_MOCK_BLOCKS__ = [
-        { id: "cr_left", x: -4.5, y: 2.0, label: null, expression: "2x + 5 = 11", history_trail: [], on_board: true, is_answer: false, is_note: false, color_tag: null, title: null, source_block_id: null },
+        { id: "cr_left", x: -4.5, y: 2.0, label: null, expression: "8665 - 6954 = x", history_trail: [], on_board: true, is_answer: false, is_note: false, color_tag: null, title: null, source_block_id: null },
         { id: "cr_right", x: -0.2, y: 2.0, label: null, expression: "x + y = 7", history_trail: [], on_board: true, is_answer: false, is_note: false, color_tag: null, title: null, source_block_id: null },
         { id: "cr_proof", x: -4.5, y: -1.4, label: null, expression: "buktikan((x + 1)^2 - (x - 1)^2, 4*x)", history_trail: [], on_board: true, is_answer: false, is_note: false, color_tag: null, title: null, source_block_id: null },
         { id: "cr_pw", x: 0.4, y: -1.4, label: null, expression: "piecewise(x^2 | x < 0 ; 2x + 1 | x >= 0)", history_trail: [], on_board: true, is_answer: false, is_note: false, color_tag: null, title: null, source_block_id: null },
@@ -1564,10 +1705,27 @@ async function runRealChromiumLayoutGuard(chromeBin) {
           };
           if (cmd === "list_generator_topics") return ex.topics;
           if (cmd === "generate_question") return ex.sampleQ;
-          if (cmd === "list_block_methods") return [{ id: "calc_limit", title: "Limit & Aturan L'Hopital", subtitle: "Langkah kalkulus" }];
+          if (cmd === "list_block_methods") {
+            if (args.expression === "8665 - 6954 = x") {
+              return [{ id: "linear_balance", title: "Kesetaraan Kedua Ruas", subtitle: "Langkah persamaan linear" }];
+            }
+            if (args.expression === "x + y = 7") {
+              return [
+                { id: "sweep_func_comp", title: "[Sweep] FuncComposite", subtitle: "Komposisi" },
+                { id: "sweep_proglin", title: "[Sweep] LinearProg", subtitle: "Proglin" },
+                { id: "sweep_piecewise", title: "[Sweep] Piecewise", subtitle: "Sebagian" },
+                { id: "sweep_proof", title: "[Sweep] Proof", subtitle: "Buktikan" },
+                { id: "sweep_matrix_det", title: "[Sweep] MatrixDet", subtitle: "Determinan" },
+                { id: "sweep_calc_integral", title: "[Sweep] CalcIntegral", subtitle: "Integral" },
+              ];
+            }
+            return [{ id: "calc_limit", title: "Limit & Aturan L'Hopital", subtitle: "Langkah kalkulus" }];
+          }
           if (cmd === "inspect_block_actions") return { can_split: false, is_equation: true, porogapit_pair: null, mul_pair: null, has_x_var: true };
           if (cmd === "generate_block_steps") {
+            if (ex.visualSweepOutputs && ex.visualSweepOutputs[args.methodId]) return ex.visualSweepOutputs[args.methodId];
             if (args.methodId === "piecewise_analysis" && ex.piecewiseOut) return ex.piecewiseOut;
+            if (args.methodId === "linear_balance" && ex.linear8665Out) return ex.linear8665Out;
             return ex.limitOut;
           }
           if (cmd === "upsert_board_block") {
@@ -1886,9 +2044,18 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         btnResetEl?.click();
         await nextFrame();
         const zoomBeforePlainWheel = btnResetEl?.textContent?.trim() || "";
+        let cameraMovingDuringPan = false;
+        const camMo = new MutationObserver(() => {
+          if (document.body.classList.contains("is-camera-moving")) cameraMovingDuringPan = true;
+        });
+        camMo.observe(document.body, { attributes: true, attributeFilter: ["class"] });
         canvasStage?.dispatchEvent(new WheelEvent("wheel", { deltaY: 160, deltaX: 0, ctrlKey: false, clientX: 200, clientY: 260, bubbles: true, cancelable: true }));
         await nextFrame();
+        if (document.body.classList.contains("is-camera-moving")) cameraMovingDuringPan = true;
+        camMo.disconnect();
         const zoomAfterPlainWheel = btnResetEl?.textContent?.trim() || "";
+        await new Promise((r) => setTimeout(r, 175));
+        const cameraSettledAfterIdle = !document.body.classList.contains("is-camera-moving");
 
         canvasStage?.dispatchEvent(new WheelEvent("wheel", { deltaY: -2000, deltaX: 0, ctrlKey: true, clientX: 200, clientY: 260, bubbles: true, cancelable: true }));
         await nextFrame();
@@ -1900,11 +2067,37 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         btnFitEl?.click();
         await nextFrame();
 
-        // Check anti-overlap on 2 adjacent board cards when opening Cara hitung on the left card
+        // Check anti-overlap on 2 adjacent board cards when opening Cara hitung on the left card ('8665 - 6954 = x')
+        // plus Journey 10 (Tahap 2C): raw Step 1, 'Dari mana?' toggle, per-step copy, and 'Salin semua'.
         const boardCardsLive = Array.from(document.querySelectorAll(".board-card"));
         let stepOverlapArea = -1;
         let stepHasNewBadge = false;
         let stepCreated = false;
+        let stepRawFirstPreserved = false;
+        let stepSubOpened = false;
+        let stepRowVerticalOverlapCount = 0;
+        let stepItemCopied = false;
+        let stepAllCopied = false;
+        let stepPlayerBarOverflow = 0;
+        let worldStageActive = false;
+        let lightTopbarIsSoftDaylight = false;
+        const wsEl = document.getElementById("board-world-stage");
+        worldStageActive = Boolean(wsEl && wsEl.style.transform.includes("translate3d(") && wsEl.querySelector(".board-card"));
+        {
+          const prevTheme = document.documentElement.getAttribute("data-theme");
+          document.documentElement.setAttribute("data-theme", "light");
+          await nextFrame();
+          const topbarEl = document.querySelector(".topbar");
+          const bg = topbarEl ? getComputedStyle(topbarEl).backgroundColor : "";
+          const nums = bg.match(/[0-9]+/g);
+          if (nums && nums.length >= 3) {
+            const avg = (Number(nums[0]) + Number(nums[1]) + Number(nums[2])) / 3;
+            lightTopbarIsSoftDaylight = avg >= 225;
+          }
+          if (prevTheme) document.documentElement.setAttribute("data-theme", prevTheme);
+          else document.documentElement.removeAttribute("data-theme");
+          await nextFrame();
+        }
         if (boardCardsLive.length >= 2) {
           boardCardsLive[0].dispatchEvent(new MouseEvent("contextmenu", { clientX: 220, clientY: 200, bubbles: true, cancelable: true }));
           await new Promise((r) => setTimeout(r, 90));
@@ -1926,6 +2119,58 @@ async function runRealChromiumLayoutGuard(chromeBin) {
                 const oy = Math.max(0, Math.min(sr.bottom, br.bottom) - Math.max(sr.top, br.top));
                 stepOverlapArea += ox * oy;
               }
+              // Show all steps so Step 1 raw equation, Step 2 'Dari mana?', and copy controls are active
+              stepCard.querySelector("[data-sp-all]")?.click();
+              await nextFrame();
+              const textToggle = stepCard.querySelector("[data-sp-text-toggle]");
+              if (textToggle && !textToggle.classList.contains("is-hidden") && textToggle.getAttribute("aria-expanded") !== "true") {
+                textToggle.click();
+                await nextFrame();
+              }
+              const row0 = stepCard.querySelector('.step-row[data-step-idx="0"]');
+              const row0Text = row0?.textContent || "";
+              stepRawFirstPreserved = row0Text.includes("8665") && row0Text.includes("6954");
+
+              const subToggle = stepCard.querySelector("[data-sp-sub-toggle]");
+              const subList = subToggle?.closest("[data-step-sub-wrap]")?.querySelector("[data-step-sublist]");
+              if (subToggle && subList) {
+                subToggle.click();
+                await nextFrame();
+                stepSubOpened = !subList.hidden && !subList.classList.contains("is-collapsed");
+                // Anti-overlap vertical check across all visible .step-row elements while Dari mana? is expanded
+                const visibleRows = [...stepCard.querySelectorAll(".step-row")].filter((r) => {
+                  const rect = r.getBoundingClientRect();
+                  return rect.width > 0 && rect.height > 0;
+                });
+                for (let ri = 0; ri + 1 < visibleRows.length; ri += 1) {
+                  const rA = visibleRows[ri].getBoundingClientRect();
+                  const rB = visibleRows[ri + 1].getBoundingClientRect();
+                  if (rA.bottom > rB.top + 1.5) {
+                    stepRowVerticalOverlapCount += 1;
+                  }
+                }
+                subToggle.click();
+                await nextFrame();
+              }
+
+              const itemCopyBtn = stepCard.querySelector("[data-step-item-copy]");
+              if (itemCopyBtn) {
+                itemCopyBtn.click();
+                await nextFrame();
+                stepItemCopied = itemCopyBtn.classList.contains("is-copied") && itemCopyBtn.dataset.copied === "1";
+              }
+
+              const copyAllBtn = stepCard.querySelector("[data-sp-copy-all]");
+              if (copyAllBtn) {
+                copyAllBtn.click();
+                await nextFrame();
+                stepAllCopied = copyAllBtn.classList.contains("is-copied") && copyAllBtn.dataset.copied === "1";
+              }
+
+              const playerBar = stepCard.querySelector(".step-player-bar");
+              if (playerBar) {
+                stepPlayerBarOverflow = playerBar.scrollWidth - playerBar.clientWidth;
+              }
             }
           }
         }
@@ -1944,6 +2189,22 @@ async function runRealChromiumLayoutGuard(chromeBin) {
           "#btn-board-fit",
           "#btn-board-latest",
         ]);
+
+        // Acak Latar button inside Alat bar: reveal Alat if auto-hidden, click twice, verify persistent seed changes & 0 overflow
+        const toolsDock = document.getElementById("board-tools-dock");
+        if (toolsDock && toolsDock.classList.contains("is-autohide") && !toolsDock.classList.contains("is-peek")) {
+          document.getElementById("btn-tools-reveal")?.click();
+          await nextFrame();
+        }
+        const shuffleBtnLive = document.getElementById("btn-shuffle-bg");
+        shuffleBtnLive?.click();
+        await nextFrame();
+        const shuffleSeed1 = localStorage.getItem("mathra_backdrop_seed") || "";
+        shuffleBtnLive?.click();
+        await nextFrame();
+        const shuffleSeed2 = localStorage.getItem("mathra_backdrop_seed") || "";
+        const shuffleSeedChanged = Boolean(shuffleSeed1 && shuffleSeed2 && shuffleSeed1 !== shuffleSeed2);
+        const shuffleOverflow = document.documentElement.scrollWidth - window.innerWidth;
 
         // Switch to Latihan tab and check overflow & HUD rects
         document.querySelector('.mode-tab[data-tab="practice"]')?.click();
@@ -1983,8 +2244,176 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         const pwHasOpenMarker = Boolean(pwOverlayEl?.querySelector(".graph-pw-marker.is-open"));
         const pwGraphOverflow = document.documentElement.scrollWidth - window.innerWidth;
 
+        // Visual Widget Geometry Sweep (Fullscreen 150% across 6 visual types) + Card Retention Guard
+        document.querySelector('.mode-tab[data-tab="board"]')?.click();
+        await nextFrame();
+        document.getElementById("btn-board-fit")?.click();
+        await new Promise((r) => setTimeout(r, 80));
+        await nextFrame();
+
+        const sweepTargets = [
+          { id: "FuncComposite", label: "[Sweep] FuncComposite" },
+          { id: "LinearProg", label: "[Sweep] LinearProg" },
+          { id: "Piecewise", label: "[Sweep] Piecewise" },
+          { id: "Proof", label: "[Sweep] Proof" },
+          { id: "MatrixDet", label: "[Sweep] MatrixDet" },
+          { id: "CalcIntegral", label: "[Sweep] CalcIntegral" },
+        ];
+        const sweepChecked = [];
+        const sweepIssues = [];
+        const worldStageNode = document.getElementById("board-world-stage");
+        const boardCardsBeforeCount = worldStageNode ? worldStageNode.querySelectorAll(".board-card").length : 0;
+
+        const checkCardRetention = (phaseLabel) => {
+          const ws = document.getElementById("board-world-stage");
+          if (!ws) {
+            sweepIssues.push(phaseLabel + ": #board-world-stage missing");
+            return;
+          }
+          const cardsNow = [...ws.querySelectorAll(".board-card")];
+          if (cardsNow.length !== boardCardsBeforeCount) {
+            sweepIssues.push(phaseLabel + ": card count drifted " + boardCardsBeforeCount + " -> " + cardsNow.length);
+            return;
+          }
+          for (const c of cardsNow) {
+            const r = c.getBoundingClientRect();
+            const cs = getComputedStyle(c);
+            if (cs.display === "none" || r.width < 40 || r.height < 20) {
+              sweepIssues.push(phaseLabel + ": card " + (c.dataset.id || "?") + " collapsed/hidden (" + Math.round(r.width) + "x" + Math.round(r.height) + ")");
+            }
+            if (r.right < -400 || r.left > window.innerWidth + 400 || r.bottom < -400 || r.top > window.innerHeight + 400) {
+              sweepIssues.push(phaseLabel + ": card " + (c.dataset.id || "?") + " flung far offscreen (" + Math.round(r.left) + "," + Math.round(r.top) + ")");
+            }
+          }
+        };
+
+        const sweepAnchorCard = document.querySelector('.board-card[data-id="cr_right"]');
+        if (sweepAnchorCard) {
+          for (const target of sweepTargets) {
+            const beforeStepCount = document.querySelectorAll(".step-float-card:not(.board-widget-card)").length;
+            sweepAnchorCard.dispatchEvent(new MouseEvent("contextmenu", { clientX: 220, clientY: 200, bubbles: true, cancelable: true }));
+            await new Promise((r) => setTimeout(r, 90));
+            const btn = [...document.querySelectorAll(".ctx-method")].find((el) => (el.textContent || "").includes(target.label));
+            if (!btn) {
+              sweepIssues.push(target.id + ": context menu button not found");
+              continue;
+            }
+            btn.click();
+            await new Promise((r) => setTimeout(r, 150));
+            await nextFrame();
+            await nextFrame();
+            const allSteps = [...document.querySelectorAll(".step-float-card:not(.board-widget-card)")];
+            const card = allSteps.length > beforeStepCount ? allSteps[allSteps.length - 1] : null;
+            if (!card) {
+              sweepIssues.push(target.id + ": step card did not mount");
+              continue;
+            }
+            // Enter Fullscreen & zoom to 150%
+            card.querySelector("[data-step-fs]")?.click();
+            await nextFrame();
+            for (let zi = 0; zi < 6; zi += 1) {
+              const incBtn = card.querySelector("[data-step-zoom-inc]");
+              const curScale = parseFloat(getComputedStyle(card).getPropertyValue("--step-font-scale") || "1");
+              if (!incBtn || incBtn.disabled || curScale >= 1.49) break;
+              incBtn.click();
+            }
+            card.querySelector("[data-sp-all]")?.click();
+            const txtTog = card.querySelector("[data-sp-text-toggle]");
+            if (txtTog && !txtTog.classList.contains("is-hidden") && txtTog.getAttribute("aria-expanded") !== "true") {
+              txtTog.click();
+            }
+            for (const subBtn of card.querySelectorAll("[data-sp-sub-toggle]")) {
+              if (subBtn.getAttribute("aria-expanded") !== "true") subBtn.click();
+            }
+            await nextFrame();
+            await nextFrame();
+
+            const finalScale = parseFloat(getComputedStyle(card).getPropertyValue("--step-font-scale") || "1");
+            if (!card.classList.contains("is-fullscreen") || finalScale < 1.45) {
+              sweepIssues.push(target.id + ": failed to reach Fullscreen 150% (fs=" + card.classList.contains("is-fullscreen") + ", scale=" + finalScale + ")");
+            }
+
+            // (a) Anti-Vertical-Collapse ("Menara 1-Huruf") on non-matrix / non-cases KaTeX formulas inside visual stage & slots
+            const formulaNodes = [...card.querySelectorAll(".human-visual-stage .katex, .visual-math-slot .katex")];
+            for (const kEl of formulaNodes) {
+              if (kEl.querySelector(".mtable, .arraycolsep")) continue;
+              const r = kEl.getBoundingClientRect();
+              if (r.width === 0 && r.height === 0) continue;
+              const htmlEl = kEl.querySelector(".katex-html");
+              const rawTxt = (htmlEl?.textContent || "").replace(/\s+/g, "");
+              if (rawTxt.length >= 4 && rawTxt.length < 45) {
+                const minW = rawTxt.length >= 6 ? 48 : 22;
+                const aspect = r.height / Math.max(r.width, 1);
+                const fsPx = parseFloat(getComputedStyle(kEl).fontSize || "16") || 16;
+                if (r.width < minW) {
+                  sweepIssues.push(target.id + ": narrow collapsed formula '" + rawTxt.slice(0, 24) + "' width=" + r.width.toFixed(1) + "px");
+                }
+                if (aspect > 1.85) {
+                  sweepIssues.push(target.id + ": vertical tower collapse '" + rawTxt.slice(0, 24) + "' (" + r.width.toFixed(1) + "x" + r.height.toFixed(1) + ", ratio=" + aspect.toFixed(2) + ")");
+                }
+                if (r.height > fsPx * 5.2) {
+                  sweepIssues.push(target.id + ": formula wrapped >5 lines '" + rawTxt.slice(0, 24) + "' h=" + r.height.toFixed(1) + "px");
+                }
+              }
+            }
+
+            // (b) Anti-Overlap Intra-Panel across sibling groups
+            const checkSiblingGroup = (nodes, groupName) => {
+              const vis = [...nodes].filter((n) => {
+                const r = n.getBoundingClientRect();
+                const cs = getComputedStyle(n);
+                return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 1 && r.height > 1;
+              });
+              for (let i = 0; i < vis.length; i += 1) {
+                const a = vis[i].getBoundingClientRect();
+                const areaA = a.width * a.height;
+                for (let j = i + 1; j < vis.length; j += 1) {
+                  const b = vis[j].getBoundingClientRect();
+                  const areaB = b.width * b.height;
+                  const ox = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+                  const oy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+                  const ov = ox * oy;
+                  const ratio = ov / Math.max(1, Math.min(areaA, areaB));
+                  if (ratio > 0.15) {
+                    sweepIssues.push(target.id + ": intra-panel overlap in " + groupName + " (ratio=" + ratio.toFixed(2) + ")");
+                  }
+                }
+              }
+            };
+            for (const grid of card.querySelectorAll(".visual-compare-grid, .radix-base-grid")) {
+              checkSiblingGroup(grid.children, "compare-grid");
+            }
+            for (const pill of card.querySelectorAll(".visual-math-pill, .radix-base-pill")) {
+              checkSiblingGroup(pill.children, "math-pill");
+            }
+            for (const sl of card.querySelectorAll(".steps-list")) {
+              checkSiblingGroup(sl.querySelectorAll(":scope > .step-row"), "steps-list");
+            }
+
+            sweepChecked.push(target.id);
+
+            // Exit Fullscreen -> verify Card Retention -> close sweep card
+            card.querySelector("[data-step-fs]")?.click();
+            await nextFrame();
+            await nextFrame();
+            checkCardRetention("after-close-fs-" + target.id);
+            card.querySelector("[data-step-close]")?.click();
+            await nextFrame();
+          }
+        }
+
+        // Guard Retensi Kartu across Dark <-> Light theme toggles
+        document.getElementById("btn-theme")?.click();
+        await nextFrame();
+        checkCardRetention("after-theme-toggle-1");
+        document.getElementById("btn-theme")?.click();
+        await nextFrame();
+        checkCardRetention("after-theme-toggle-2");
+
         const katexErrs = document.querySelectorAll(".katex-error").length;
         return {
+          sweepChecked,
+          sweepIssues,
           proglinToggleVisible,
           proglinToggleIssues,
           composerMultiOverflow,
@@ -2007,13 +2436,25 @@ async function runRealChromiumLayoutGuard(chromeBin) {
           pwGraphOverflow,
           zoomBeforePlainWheel,
           zoomAfterPlainWheel,
+          cameraMovingDuringPan,
+          cameraSettledAfterIdle,
           zoomAfterExtremeCtrlWheel,
           stepCreated,
           stepOverlapArea,
           stepHasNewBadge,
+          stepRawFirstPreserved,
+          stepSubOpened,
+          stepRowVerticalOverlapCount,
+          worldStageActive,
+          lightTopbarIsSoftDaylight,
+          stepItemCopied,
+          stepAllCopied,
+          stepPlayerBarOverflow,
           latestEnabledAfterStep,
           cameraBarOverflow,
           cameraBarIssues,
+          shuffleSeedChanged,
+          shuffleOverflow,
           katexErrs,
         };
       })()`);
@@ -2052,6 +2493,16 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         metrics.zoomBeforePlainWheel,
         `[${vp.name}] Plain wheel must pan board without changing zoom (${metrics.zoomBeforePlainWheel} -> ${metrics.zoomAfterPlainWheel})`,
       );
+      assert.equal(
+        metrics.cameraMovingDuringPan,
+        true,
+        `[${vp.name}] Plain wheel pan must activate body.is-camera-moving`,
+      );
+      assert.equal(
+        metrics.cameraSettledAfterIdle,
+        true,
+        `[${vp.name}] body.is-camera-moving must clear after ~120ms idle settle`,
+      );
       assert.ok(
         metrics.zoomAfterExtremeCtrlWheel > 100 && metrics.zoomAfterExtremeCtrlWheel <= 112,
         `[${vp.name}] Extreme Ctrl+wheel deltaY=-2000 must zoom smoothly <= 112%, got ${metrics.zoomAfterExtremeCtrlWheel}%`,
@@ -2072,6 +2523,45 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         `[${vp.name}] Newly opened Cara hitung card must carry 'Baru' badge`,
       );
       assert.equal(
+        metrics.stepRawFirstPreserved,
+        true,
+        `[${vp.name}] Tahap 2C: Step 1 of 8665 - 6954 = x must render raw 8665 - 6954`,
+      );
+      assert.equal(
+        metrics.stepSubOpened,
+        true,
+        `[${vp.name}] Tahap 2C: Dari mana? sub-steps toggle must expand cleanly`,
+      );
+      assert.equal(
+        metrics.stepRowVerticalOverlapCount,
+        0,
+        `[${vp.name}] Step rows must never vertically overlap when Dari mana? is expanded (overlaps=${metrics.stepRowVerticalOverlapCount})`,
+      );
+      assert.equal(
+        metrics.worldStageActive,
+        true,
+        `[${vp.name}] Single World Stage (#board-world-stage) must host world cards with stage transform`,
+      );
+      assert.equal(
+        metrics.lightTopbarIsSoftDaylight,
+        true,
+        `[${vp.name}] Light Mode topbar must use Soft Daylight light surface instead of dark #171740`,
+      );
+      assert.equal(
+        metrics.stepItemCopied,
+        true,
+        `[${vp.name}] Tahap 2C: Clicking per-step copy button must activate copied feedback`,
+      );
+      assert.equal(
+        metrics.stepAllCopied,
+        true,
+        `[${vp.name}] Tahap 2C: Clicking Salin semua button must activate copied feedback`,
+      );
+      assert.ok(
+        metrics.stepPlayerBarOverflow <= 2,
+        `[${vp.name}] Tahap 2C: Step player bar with Salin button overflowed by +${metrics.stepPlayerBarOverflow}px`,
+      );
+      assert.equal(
         metrics.latestEnabledAfterStep,
         true,
         `[${vp.name}] Terbaru button must become enabled after opening Cara hitung card`,
@@ -2085,12 +2575,31 @@ async function runRealChromiumLayoutGuard(chromeBin) {
         [],
         `[${vp.name}] Camera control bar layout issues: ${metrics.cameraBarIssues.join("; ")}`,
       );
+      assert.equal(
+        metrics.shuffleSeedChanged,
+        true,
+        `[${vp.name}] Acak Latar button must update and persist mathra_backdrop_seed across clicks`,
+      );
+      assert.ok(
+        metrics.shuffleOverflow <= 1,
+        `[${vp.name}] Acak Latar toolbar horizontal overflow: +${metrics.shuffleOverflow}px`,
+      );
       assert.equal(metrics.hasProofCard, true, `[${vp.name}] Journey 9: Buktikan card with Terbukti pill must render on Board`);
       assert.equal(metrics.hasPiecewiseCard, true, `[${vp.name}] Journey 9: Piecewise card with Lihat di Grafik button must render on Board`);
       assert.equal(metrics.pwGraphOpened, true, `[${vp.name}] Journey 9: Clicking Lihat di Grafik must display #graph-piecewise-overlay`);
       assert.equal(metrics.pwHasClosedMarker, true, `[${vp.name}] Journey 9: Piecewise graph must render filled ● marker`);
       assert.equal(metrics.pwHasOpenMarker, true, `[${vp.name}] Journey 9: Piecewise graph must render hollow ○ marker`);
       assert.ok(metrics.pwGraphOverflow <= 1, `[${vp.name}] Journey 9: Piecewise graph horizontal overflow: +${metrics.pwGraphOverflow}px`);
+      assert.equal(
+        metrics.sweepChecked.length,
+        6,
+        `[${vp.name}] Visual Widget Geometry Sweep must inspect all 6 visual types at Fullscreen 150%, got ${metrics.sweepChecked.join(", ")}`,
+      );
+      assert.deepEqual(
+        metrics.sweepIssues,
+        [],
+        `[${vp.name}] Visual Widget Geometry Sweep / Card Retention issues:\n${metrics.sweepIssues.join("\n")}`,
+      );
       assert.equal(metrics.katexErrs, 0, `[${vp.name}] Found ${metrics.katexErrs} .katex-error elements`);
     }
     assert.equal(pageErrors.length, 0, `Browser page/console errors: ${pageErrors.join(" | ")}`);
@@ -2118,5 +2627,5 @@ if (chromeBin) {
 console.error = origErr;
 const elapsedMs = (performance.now() - tStart).toFixed(0);
 console.log(
-  `[Layer 3] Golden User Journeys (9/9) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
+  `[Layer 3] Golden User Journeys (10/10) & Multi-Viewport Layout Guard (1280x800 + 360x800): PASS (0 console errors, 0 .katex-error, mode=${browserMode}, ${elapsedMs} ms)`,
 );

@@ -27,6 +27,7 @@ import {
   ICON_TOPBAR_PIN,
 } from "../ui/icons";
 import { escapeHtml, showToast } from "../ui/domUtils";
+import { generateNextBackdropSeed, saveBackdropSeed } from "../ui/cosmicTileCache";
 import {
   type CardCraftPlacement,
   type SkinMotionMode,
@@ -781,11 +782,23 @@ export function mountChromeAndSettingsController(ctx: AppContext): void {
     btnBoardBg.classList.toggle("is-on", ctx.state.boardBg !== "dots");
   };
   applyBoardBg(ctx.state.boardBg);
+  ctx.state.canvas.setBackdropSeed(ctx.state.backdropSeed);
   btnBoardBg.addEventListener("click", () => {
     const idx = BOARD_BG_ORDER.indexOf(ctx.state.boardBg);
     const nextBg = BOARD_BG_ORDER[(idx + 1) % BOARD_BG_ORDER.length];
     applyBoardBg(nextBg);
     showToast(`Latar papan: ${BOARD_BG_LABELS[nextBg]}`);
+  });
+
+  const btnShuffleBg = document.getElementById("btn-shuffle-bg");
+  btnShuffleBg?.addEventListener("click", () => {
+    const nextSeed = saveBackdropSeed(generateNextBackdropSeed(ctx.state.backdropSeed));
+    ctx.state.backdropSeed = nextSeed;
+    if (ctx.state.boardBg !== "orbital") {
+      applyBoardBg("orbital");
+    }
+    ctx.state.canvas.setBackdropSeed(nextSeed);
+    showToast("Latar semesta diperbarui");
   });
 
   const btnCleanSs = document.getElementById("btn-clean-ss");

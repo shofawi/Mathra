@@ -7,6 +7,7 @@ import {
   renderKatexHtml,
   renderStepMathHtml,
 } from "./domUtils";
+import { stepCopyIconSvgHtml } from "./stepCopyUtils";
 
 export const STEP_ZOOM_STORAGE_KEY = "mathra_step_font_scale_v1";
 export const STEP_ZOOM_PRESETS = [0.9, 1.0, 1.15, 1.3, 1.5] as const;
@@ -180,6 +181,7 @@ export function renderStepRowsHtml(
       </div>`;
   };
 
+  const copyIcon = stepCopyIconSvgHtml();
   const rows = steps
     .map((st, idx) => {
       const attrs = indexed
@@ -188,10 +190,15 @@ export function renderStepRowsHtml(
       const badge = indexed ? stepActionBadgeHtml(st.kind) : "";
       const exprLatex =
         st.left_latex === st.right_latex ? st.left_latex : `${st.left_latex} = ${st.right_latex}`;
+      const stepNum = idx + 1;
+      const copyBtn = `<button class="step-row-copy-btn" type="button" data-step-item-copy="1" data-step-num="${stepNum}" data-step-desc="${escapeHtml(st.description)}" data-step-left="${escapeHtml(st.left_latex)}" data-step-right="${escapeHtml(st.right_latex)}" aria-label="Salin langkah ${stepNum}" title="Salin rumus langkah ini (Shift+Klik untuk LaTeX)">${copyIcon}</button>`;
       return `
         <div class="step-row"${attrs}>
           ${badge}
-          <span class="step-desc">${renderInlineMathText(st.description, renderInline)}</span>
+          <header class="step-row-head">
+            <span class="step-desc">${renderInlineMathText(st.description, renderInline)}</span>
+            ${copyBtn}
+          </header>
           <div class="step-math-main">${renderFormula(exprLatex)}</div>
           ${renderSubStepsBlock(st.sub_steps)}
         </div>`;
@@ -200,9 +207,14 @@ export function renderStepRowsHtml(
 
   if (options.fallbackSummaryLatex) {
     const attrs = indexed ? ` data-step-idx="${steps.length}" data-step-kind="Conclude"` : "";
+    const stepNum = steps.length + 1;
+    const copyBtn = `<button class="step-row-copy-btn" type="button" data-step-item-copy="1" data-step-num="${stepNum}" data-step-desc="Hasil akhir" data-step-left="${escapeHtml(options.fallbackSummaryLatex)}" data-step-right="${escapeHtml(options.fallbackSummaryLatex)}" aria-label="Salin langkah ${stepNum}" title="Salin rumus langkah ini (Shift+Klik untuk LaTeX)">${copyIcon}</button>`;
     return `${rows}
         <div class="step-row"${attrs}>
-          <span class="step-desc">Hasil akhir</span>
+          <header class="step-row-head">
+            <span class="step-desc">Hasil akhir</span>
+            ${copyBtn}
+          </header>
           <div class="step-math-main">${renderFormula(options.fallbackSummaryLatex)}</div>
         </div>`;
   }
@@ -256,6 +268,7 @@ export function wrapWithStepPlayer(totalSteps: number, innerHtml: string, hasCap
           <button class="step-player-btn" data-sp-play type="button">Putar</button>
           <button class="step-player-btn" data-sp-next type="button" title="Langkah berikutnya">▶</button>
           <button class="step-player-btn" data-sp-all type="button">Semua</button>
+          <button class="step-player-btn is-copy-all" data-sp-copy-all="1" type="button" title="Salin semua langkah">Salin</button>
         </div>
         <span class="step-player-counter" data-sp-counter>Langkah 1 / ${totalSteps}</span>
       </div>

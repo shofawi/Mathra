@@ -607,6 +607,7 @@ export interface BoardGestureHost {
   onUserZoom: (factor: number, cx: number, cy: number, isInteractive: boolean) => void;
   onUserPan: (dx: number, dy: number, isInteractive: boolean) => void;
   onPinchStart?: () => void;
+  getCanvasRect?: () => { left: number; top: number; height?: number };
 }
 
 /**
@@ -624,7 +625,7 @@ export function bindBoardWheelAndPinchBridge(host: BoardGestureHost): void {
   let pendingPanY = 0;
 
   const localPoint = (clientX: number, clientY: number): Point2D => {
-    const r = host.activeCanvas.getBoundingClientRect();
+    const r = host.getCanvasRect ? host.getCanvasRect() : host.activeCanvas.getBoundingClientRect();
     return { x: clientX - r.left, y: clientY - r.top };
   };
 
@@ -680,7 +681,7 @@ export function bindBoardWheelAndPinchBridge(host: BoardGestureHost): void {
             ctrlKey: e.ctrlKey,
             metaKey: e.metaKey,
             shiftKey: e.shiftKey,
-            pageHeight: host.container.clientHeight || 600,
+            pageHeight: host.getCanvasRect?.().height || host.container.clientHeight || 600,
           },
           scrollCtx,
           scrollLock,
@@ -727,9 +728,20 @@ export function bindBoardWheelAndPinchBridge(host: BoardGestureHost): void {
       { passive: false },
     );
 
-    // Capture-phase multi-touch pinch anywhere on the board (even over cards).
+    // Capture-phase multi-touch pinch anywhere on the board (even over cards), coalesced to 1x rAF.
     const touchTracker = new PinchPanTracker();
     let capturingPinch = false;
+    let pinchRafScheduled = false;
+    let pendingPinchCam: CameraState | null = null;
+
+    const flushPinch = () => {
+      pinchRafScheduled = false;
+      const next = pendingPinchCam;
+      pendingPinchCam = null;
+      if (next) {
+        host.setCamera(next, true);
+      }
+    };
 
     host.container.addEventListener(
       "pointerdown",
@@ -744,7 +756,7 @@ export function bindBoardWheelAndPinchBridge(host: BoardGestureHost): void {
           return;
         }
         const pt = localPoint(e.clientX, e.clientY);
-        const mode = touchTracker.pointerDown(e.pointerId, pt.x, pt.y, host.getCamera(), true);
+        const mode = touchTracker.pointerDown(e.pointerId, pt.x, pt.y, pendingPinchCam ?? host.getCamera(), true);
         if (mode === "pinch") {
           capturingPinch = true;
           host.cancelAnimation();
@@ -761,14 +773,23 @@ export function bindBoardWheelAndPinchBridge(host: BoardGestureHost): void {
         if (e.pointerType !== "touch" || !touchTracker.hasPointer(e.pointerId)) return;
         const pt = localPoint(e.clientX, e.clientY);
         if (capturingPinch || touchTracker.pointerCount >= 2) {
-          const res = touchTracker.pointerMove(e.pointerId, pt.x, pt.y, host.getCamera());
+          const baseCam = pendingPinchCam ?? host.getCamera();
+          const res = touchTracker.pointerMove(e.pointerId, pt.x, pt.y, baseCam);
           if (res.changed) {
-            host.setCamera(res.cam, true);
+            pendingPinchCam = res.cam;
+            if (!pinchRafScheduled) {
+              pinchRafScheduled = true;
+              if (typeof requestAnimationFrame === "function") {
+                requestAnimationFrame(flushPinch);
+              } else {
+                flushPinch();
+              }
+            }
           }
           e.stopPropagation();
         } else {
           // Keep single-finger coordinate fresh in case a 2nd finger lands.
-          touchTracker.pointerDown(e.pointerId, pt.x, pt.y, host.getCamera(), true);
+          touchTracker.pointerDown(e.pointerId, pt.x, pt.y, pendingPinchCam ?? host.getCamera(), true);
         }
       },
       true,
@@ -776,6 +797,7 @@ export function bindBoardWheelAndPinchBridge(host: BoardGestureHost): void {
 
     const endTouch = (e: PointerEvent) => {
       if (e.pointerType !== "touch" || !touchTracker.hasPointer(e.pointerId)) return;
+      if (pendingPinchCam) flushPinch();
       const wasCapturing = capturingPinch;
       const res = touchTracker.pointerUp(e.pointerId, host.getCamera(), true);
       if (res.mode === "idle") {

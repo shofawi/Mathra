@@ -1,6 +1,9 @@
 import type { MathfieldElement } from "mathlive";
 import { type ScreenRect } from "../boardLayout";
 import { type SafeViewportInsets } from "../ui/boardCamera";
+import { CardDimensionCache, screenToWorldStageLocal } from "../ui/boardCameraPerf";
+import { COSMIC_DEFAULT_WORLD_SEED } from "../ui/cosmicBackdrop";
+import { loadBackdropSeed } from "../ui/cosmicTileCache";
 
 import type {
   AngleUnit,
@@ -98,6 +101,7 @@ export interface AppDomRefs {
   stage: HTMLElement;
   graphStage: HTMLElement;
   spatialLayer: HTMLElement;
+  worldStage: HTMLElement;
   hudEl: HTMLElement;
   btnTheme: HTMLButtonElement;
   btnBoardBg: HTMLButtonElement;
@@ -119,6 +123,8 @@ export interface AppState {
   boardWidgets: BoardStatWidget[];
   customBoardLinks: CustomBoardLink[];
   boardCardElMap: Map<string, HTMLElement>;
+  stepCardElMap: Map<string, HTMLElement>;
+  cardDimCache: CardDimensionCache;
   canvas: MathraCanvas3Layer;
   graphCanvas: MathraCanvas3Layer;
   pendingConnectSource: { kind: BoardNodeKind; id: string; label: string } | null;
@@ -127,6 +133,7 @@ export interface AppState {
   cardZMap: Map<string, number>;
   currentTheme: CanvasTheme;
   boardBg: BoardBackgroundStyle;
+  backdropSeed: number;
   activePenTool: Exclude<BoardDrawMode, "off">;
   activePenColorChoice: string;
   cleanSsMode: boolean;
@@ -326,6 +333,9 @@ export function createAppContext(root: HTMLElement): AppContext {
     stage: document.getElementById("canvas-stage")!,
     graphStage: document.getElementById("graph-stage")!,
     spatialLayer: document.getElementById("spatial-board-layer")!,
+    worldStage:
+      document.getElementById("board-world-stage") ??
+      document.getElementById("spatial-board-layer")!,
     hudEl: document.getElementById("geo-hud")!,
     btnTheme: document.getElementById("btn-theme") as HTMLButtonElement,
     btnBoardBg: document.getElementById("btn-board-bg") as HTMLButtonElement,
@@ -365,6 +375,8 @@ export function createAppContext(root: HTMLElement): AppContext {
     boardWidgets: [],
     customBoardLinks: [],
     boardCardElMap: new Map<string, HTMLElement>(),
+    stepCardElMap: new Map<string, HTMLElement>(),
+    cardDimCache: new CardDimensionCache(),
     canvas: undefined as unknown as MathraCanvas3Layer,
     graphCanvas: undefined as unknown as MathraCanvas3Layer,
     pendingConnectSource: null,
@@ -373,6 +385,7 @@ export function createAppContext(root: HTMLElement): AppContext {
     cardZMap: new Map<string, number>(),
     currentTheme: initialTheme,
     boardBg: initialBg,
+    backdropSeed: loadBackdropSeed(COSMIC_DEFAULT_WORLD_SEED),
     activePenTool: "pen",
     activePenColorChoice: "auto",
     cleanSsMode: false,
@@ -460,24 +473,21 @@ export function createAppContext(root: HTMLElement): AppContext {
     sx: number,
     sy: number,
     z: number,
-    useGpuOnly = false,
+    _useGpuOnly = false,
   ) => {
-    const rx = Math.round(sx);
-    const ry = Math.round(sy);
     const s = el.style as CSSStyleDeclaration & { zoom?: string };
-    if (!useGpuOnly && z > 1.001) {
-      el.classList.add("is-vector-zoom");
-      el.style.transform = "";
-      s.zoom = z.toFixed(4);
-      el.style.left = `${(rx / z).toFixed(2)}px`;
-      el.style.top = `${(ry / z).toFixed(2)}px`;
-    } else {
+    if (el.classList.contains("is-vector-zoom")) {
       el.classList.remove("is-vector-zoom");
-      if (s.zoom) s.zoom = "";
-      el.style.left = "0px";
-      el.style.top = "0px";
-      el.style.transform = `translate3d(${rx}px, ${ry}px, 0) scale(${z.toFixed(4)})`;
     }
+    if (s.zoom) s.zoom = "";
+    if (el.style.left !== "0px") el.style.left = "0px";
+    if (el.style.top !== "0px") el.style.top = "0px";
+    if (dom.worldStage !== dom.spatialLayer && state.canvas) {
+      const local = screenToWorldStageLocal(state.canvas.getCameraState(), sx, sy);
+      el.style.transform = `translate3d(${local.x.toFixed(2)}px, ${local.y.toFixed(2)}px, 0)`;
+      return;
+    }
+    el.style.transform = `translate3d(${Math.round(sx)}px, ${Math.round(sy)}px, 0) scale(${z.toFixed(4)})`;
   };
 
   const applyCardCustomColorVars = (card: HTMLElement, colorTag?: string | null) => {

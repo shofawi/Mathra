@@ -45,6 +45,7 @@ const practiceMod = await bundleModule("src/ui/practiceSector.ts", "practiceSect
 const practiceBiomesMod = await bundleModule("src/ui/practiceBiomes.ts", "practiceBiomes.mjs");
 const practiceMasteryMod = await bundleModule("src/ui/practiceMastery.ts", "practiceMastery.mjs");
 const cosmicMod = await bundleModule("src/ui/cosmicBackdrop.ts", "cosmicBackdrop.mjs");
+const cosmicTileCacheMod = await bundleModule("src/ui/cosmicTileCache.ts", "cosmicTileCache.mjs");
 const domUtilsMod = await bundleModule("src/ui/domUtils.ts", "domUtils.mjs");
 const stepPlayerMod = await bundleModule("src/ui/stepPlayer.ts", "stepPlayer.mjs");
 const clipboardMod = await bundleModule("src/io/clipboardAndExport.ts", "clipboardAndExport.mjs");
@@ -55,6 +56,9 @@ const bridgeMod = await bundleModule("src/bridge.ts", "bridge.mjs");
 const composerModelMod = await bundleModule("src/ui/composerModel.ts", "composerModel.mjs");
 const boardCameraMod = await bundleModule("src/ui/boardCamera.ts", "boardCamera.mjs");
 const specialCardMod = await bundleModule("src/ui/specialCardRenderers.ts", "specialCardRenderers.mjs");
+const stepCopyMod = await bundleModule("src/ui/stepCopyUtils.ts", "stepCopyUtils.mjs");
+const cameraPerfMod = await bundleModule("src/ui/boardCameraPerf.ts", "boardCameraPerf.mjs");
+const inkRendererMod = await bundleModule("src/ui/boardInkRenderer.ts", "boardInkRenderer.mjs");
 
 function assertCleanSvg(svg, label) {
   assert.ok(typeof svg === "string" && svg.includes("<svg") && svg.includes("</svg>"), `${label}: missing <svg>...</svg>`);
@@ -4344,6 +4348,445 @@ test("composerModel & specialCardRenderers: Buktikan & Fungsi Sebagian round-tri
   const pwTpls = keypadTplMod.KEYPAD_CUSTOM_TEMPLATES.filter((t) => t.key === "piecewise");
   assert.equal(proofTpls.length, 2);
   assert.equal(pwTpls.length, 2);
+});
+
+test("Tahap 2C stepCopyUtils & stepPlayer: pure-formula single-step copy, readable copy-all, and button markup", () => {
+  const step1 = {
+    kind: "Initial",
+    description: "Persamaan awal (kedua ruas setara)",
+    left_latex: "8665 - 6954",
+    right_latex: "x",
+    sub_steps: [],
+  };
+  const step2 = {
+    kind: "CombineLikeTerms",
+    description: "Sederhanakan ruas kiri terlebih dulu",
+    left_latex: "1711",
+    right_latex: "x",
+    sub_steps: [
+      {
+        kind: "CombineLikeTerms",
+        description: "Kurangi ribuan ($6000$)",
+        left_latex: "8665 - 6000",
+        right_latex: "2665",
+        sub_steps: [],
+      },
+    ],
+  };
+  const stepAnti = {
+    kind: "Initial",
+    description: "Cari antiturunan $F(x)$ dari aturan integrasi dasar",
+    left_latex: "F(x)",
+    right_latex: "3x^{3} - 3x^{2} - 2x",
+    sub_steps: [],
+  };
+  const stepFrac = {
+    kind: "DivideByCoefficient",
+    description: "Bagi kedua ruas dengan $2$",
+    left_latex: "y",
+    right_latex: "\\frac{x + 1}{x - 2}",
+    sub_steps: [],
+  };
+  const stepHasil = {
+    kind: "Conclude",
+    description: "Nilai integral tentu (akurasi tinggi)",
+    left_latex: "\\text{Hasil}",
+    right_latex: "40",
+    sub_steps: [],
+  };
+  const stepPendekatan = {
+    kind: "CombineLikeTerms",
+    description: "Hitung luas dengan kuadratur adaptif",
+    left_latex: "\\text{Pendekatan}",
+    right_latex: "40",
+    sub_steps: [],
+  };
+  const stepMul = {
+    kind: "CombineLikeTerms",
+    description: "Hitung pangkat dan perkalian",
+    left_latex: "3 \\cdot 2^{3}",
+    right_latex: "24",
+    sub_steps: [],
+  };
+
+  // 1. formatSingleStepForCopy MUST return pure math formula ONLY (never description, never `:`)
+  assert.equal(stepCopyMod.formatSingleStepForCopy(step1, "readable"), "8665 - 6954 = x");
+  assert.equal(stepCopyMod.formatSingleStepForCopy(step1, "latex"), "8665 - 6954 = x");
+  assert.equal(stepCopyMod.formatSingleStepForCopy(step2, "readable"), "1711 = x");
+  assert.equal(stepCopyMod.formatSingleStepForCopy(step2, "latex"), "1711 = x");
+  assert.equal(stepCopyMod.formatSingleStepForCopy(stepAnti, "readable"), "F(x) = 3x^3 - 3x^2 - 2x");
+  assert.equal(stepCopyMod.formatSingleStepForCopy(stepAnti, "latex"), "F(x) = 3x^{3} - 3x^{2} - 2x");
+  assert.equal(stepCopyMod.formatSingleStepForCopy(stepFrac, "readable"), "y = (x + 1)/(x - 2)");
+  assert.equal(stepCopyMod.formatSingleStepForCopy(stepFrac, "latex"), "y = \\frac{x + 1}{x - 2}");
+  assert.equal(stepCopyMod.formatSingleStepForCopy(stepMul, "readable"), "3 * 2^3 = 24");
+
+  // Strips non-formula prose prefixes (`\text{Hasil} = 40` -> `40`, `\text{Pendekatan} = 40` -> `40`)
+  assert.equal(stepCopyMod.formatSingleStepForCopy(stepHasil, "readable"), "40");
+  assert.equal(stepCopyMod.formatSingleStepForCopy(stepHasil, "latex"), "40");
+  assert.equal(stepCopyMod.formatSingleStepForCopy(stepPendekatan, "readable"), "40");
+
+  for (const s of [step1, step2, stepAnti, stepFrac, stepHasil, stepPendekatan, stepMul]) {
+    const r = stepCopyMod.formatSingleStepForCopy(s, "readable");
+    const l = stepCopyMod.formatSingleStepForCopy(s, "latex");
+    assert.ok(!r.includes(":") && !l.includes(":"), `Single-step copy must not leak ':' prose: ${r} | ${l}`);
+    assert.ok(!/[<>]/.test(r) && !r.includes("= ="), `Single-step copy must be clean: ${r}`);
+  }
+
+  // 2. formatAllStepsForCopy keeps numbered descriptions + readable formulas for documents/notes
+  const allTxt = stepCopyMod.formatAllStepsForCopy("Kesetaraan Kedua Ruas", [step1, step2, stepAnti]);
+  assert.ok(allTxt.startsWith("Kesetaraan Kedua Ruas\n1. Persamaan awal"));
+  assert.ok(allTxt.includes("2. Sederhanakan ruas kiri terlebih dulu: 1711 = x"));
+  assert.ok(allTxt.includes("3. Cari antiturunan F(x) dari aturan integrasi dasar: F(x) = 3x^3 - 3x^2 - 2x"));
+  assert.ok(!allTxt.includes("<span") && !allTxt.includes("= ="));
+
+  // 3. stepPlayer renders per-step copy buttons & compact Copy-All button without altering data-step-idx
+  const rowsHtml = stepPlayerMod.renderStepRowsHtml([step1, step2], { indexed: true });
+  assert.ok(rowsHtml.includes('data-step-idx="0"') && rowsHtml.includes('data-step-idx="1"'));
+  assert.ok(rowsHtml.includes('data-step-item-copy="1"'));
+  assert.ok(rowsHtml.includes('aria-label="Salin langkah 1"'));
+  assert.ok(rowsHtml.includes('aria-label="Salin langkah 2"'));
+  assert.ok(rowsHtml.includes('data-sp-sub-toggle="1"'));
+
+  const playerHtml = stepPlayerMod.wrapWithStepPlayer(2, rowsHtml, false);
+  assert.ok(playerHtml.includes('data-sp-copy-all="1"'));
+  assert.ok(playerHtml.includes('title="Salin semua langkah"'));
+});
+
+test("boardCameraPerf & inkRenderer: 1x rAF coalescing, 120ms is-camera-moving settle, zero-reflow dimension cache, and fast branch stroke", () => {
+  // 1. CameraFrameCoalescer: 10 rapid pan events in 1 frame commit EXACTLY once with the latest camera
+  const rafQueue = [];
+  const commits = [];
+  const coalescer = new cameraPerfMod.CameraFrameCoalescer(
+    (cam, inter) => commits.push({ cam, inter }),
+    (cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    },
+    () => {},
+  );
+  for (let i = 1; i <= 10; i++) {
+    coalescer.enqueue({ originX: 100 + i * 12, originY: 200 - i * 5, scale: 56, minScale: 20, maxScale: 120 }, true);
+  }
+  assert.equal(rafQueue.length, 1, "10 pan events in one frame must schedule only 1 rAF");
+  assert.equal(commits.length, 0, "must not commit synchronously before rAF");
+  rafQueue[0](16.6);
+  assert.equal(commits.length, 1, "must commit exactly once on rAF");
+  assert.equal(commits[0].cam.originX, 220);
+  assert.equal(commits[0].cam.originY, 150);
+
+  // 2. CameraMotionStateManager: toggles .is-camera-moving & auto-clears after 120ms idle
+  const cls = new Set();
+  const mockRoot = {
+    classList: {
+      add: (c) => cls.add(c),
+      remove: (c) => cls.delete(c),
+      toggle: (c, f) => (f ? cls.add(c) : cls.delete(c)),
+      contains: (c) => cls.has(c),
+    },
+  };
+  let scheduledCb = null;
+  let scheduledMs = 0;
+  let idleCount = 0;
+  const mgr = new cameraPerfMod.CameraMotionStateManager({
+    rootEl: mockRoot,
+    idleMs: 120,
+    onIdle: () => { idleCount += 1; },
+    setTimeoutFn: (cb, ms) => {
+      scheduledCb = cb;
+      scheduledMs = ms;
+      return 1;
+    },
+    clearTimeoutFn: () => {},
+  });
+  mgr.markMoving();
+  assert.equal(cls.has("is-camera-moving"), true);
+  assert.equal(cls.has("is-viewport-interacting"), true);
+  assert.equal(scheduledMs, 120);
+  mgr.setDragging(true);
+  assert.equal(cls.has("is-camera-dragging"), true);
+  mgr.setDragging(false);
+  assert.equal(cls.has("is-camera-dragging"), false);
+  scheduledCb();
+  assert.equal(cls.has("is-camera-moving"), false);
+  assert.equal(cls.has("is-viewport-interacting"), false);
+  assert.equal(idleCount, 1);
+
+  // 3. CardDimensionCache: zero layout reads (`offsetWidth`/`offsetHeight`) during interactive pan/zoom
+  let roCb = null;
+  const cache = new cameraPerfMod.CardDimensionCache((cb) => {
+    roCb = cb;
+    return { observe() {}, unobserve() {}, disconnect() {} };
+  });
+  let layoutReadCount = 0;
+  const mockEl = {
+    get offsetWidth() {
+      layoutReadCount += 1;
+      return 340;
+    },
+    get offsetHeight() {
+      layoutReadCount += 1;
+      return 260;
+    },
+  };
+  cache.observe("step:s1", mockEl, 320, 220);
+  assert.equal(layoutReadCount, 2, "initial idle observe reads size once");
+  // Simulate 60 interactive pan/zoom frames -> 0 layout reads!
+  for (let f = 0; f < 60; f++) {
+    const dim = cache.get("step:s1", mockEl, 320, 220, false);
+    assert.deepEqual(dim, { w: 340, h: 260 });
+  }
+  assert.equal(layoutReadCount, 2, "60 interactive pan/zoom frames must trigger 0 offsetWidth/offsetHeight reads");
+  // ResizeObserver updates cached dimensions automatically when card grows (e.g. Dari mana? expands)
+  roCb([{ target: mockEl, borderBoxSize: [{ inlineSize: 380, blockSize: 420 }], contentRect: { width: 380, height: 420 } }]);
+  assert.deepEqual(cache.get("step:s1", mockEl, 320, 220, false), { w: 380, h: 420 });
+  assert.equal(layoutReadCount, 2, "ResizeObserver update requires 0 forced reflow reads");
+
+  // 4. drawBoardBranchLinkOnCtx uses one consistent, lightweight 2-pass luminous style (zero pop-out flicker)
+  const makeMockCtx = () => {
+    const rec = { strokes: 0, fills: 0 };
+    return {
+      rec,
+      save() {}, restore() {}, beginPath() {}, moveTo() {}, bezierCurveTo() {}, arc() {},
+      stroke() { rec.strokes += 1; },
+      fill() { rec.fills += 1; },
+    };
+  };
+  const link = { id: "l1", x1: 0, y1: 0, cx1: 40, cy1: 0, cx2: 60, cy2: 80, x2: 100, y2: 80, color: "#38bdf8", glow: "rgba(56,189,248,0.2)" };
+  const ctxA = makeMockCtx();
+  inkRendererMod.drawBoardBranchLinkOnCtx(ctxA, link);
+  assert.equal(ctxA.rec.strokes, 2, "unified connector must draw consistent 2-pass stroke (halo + core, no shadowBlur)");
+});
+
+test("CosmicTileCache & backdropSeed: cache hit, LRU eviction, clear on seed/theme change, and deterministic seed variation", () => {
+  const makeSurface = (px) => ({
+    width: px,
+    height: px,
+    getContext() {
+      return {
+        setTransform() {},
+        clearRect() {},
+      };
+    },
+  });
+
+  // 1. Cache HIT on identical chunk key does not re-rasterize
+  const cache = new cosmicTileCacheMod.CosmicTileCache(4, makeSurface);
+  const k0 = { theme: "dark", seed: 101, chunkX: 0, chunkY: 0, tileRes: 1.5 };
+  const s1 = cache.getOrRasterize(k0, () => {});
+  const s2 = cache.getOrRasterize(k0, () => {});
+  assert.ok(s1 && s1 === s2, "same tile key must return cached surface");
+  assert.equal(cache.rasterCount, 1);
+  assert.equal(cache.hitCount, 1);
+
+  // 2. LRU eviction strictly caps size at maxEntries (4) and keeps recently touched tiles
+  cache.getOrRasterize({ ...k0, chunkX: 1 }, () => {});
+  cache.getOrRasterize({ ...k0, chunkX: 2 }, () => {});
+  cache.getOrRasterize({ ...k0, chunkX: 3 }, () => {});
+  // Touch (0,0) again so (1,0) becomes the oldest LRU entry
+  cache.getOrRasterize(k0, () => {});
+  cache.getOrRasterize({ ...k0, chunkX: 4 }, () => {});
+  assert.equal(cache.size, 4, "LRU cache must never exceed maxEntries");
+  assert.equal(cache.has(cosmicTileCacheMod.makeCosmicTileKey(k0)), true, "recently used tile must stay cached");
+  assert.equal(
+    cache.has(cosmicTileCacheMod.makeCosmicTileKey({ ...k0, chunkX: 1 })),
+    false,
+    "least-recently-used tile must be evicted",
+  );
+
+  // 3. clear() on seed or theme change forces regeneration
+  const beforeClearRasters = cache.rasterCount;
+  cache.clear();
+  assert.equal(cache.size, 0);
+  cache.getOrRasterize({ ...k0, theme: "light" }, () => {});
+  assert.equal(cache.rasterCount, beforeClearRasters + 1, "clear() must trigger fresh rasterization");
+
+  // 4. VRAM-safe tile resolution cap & safe null fallback when offscreen 2D is unavailable
+  assert.equal(cosmicTileCacheMod.resolveCosmicTileRes(1), 1.0);
+  assert.equal(cosmicTileCacheMod.resolveCosmicTileRes(2), 1.5);
+  assert.equal(cosmicTileCacheMod.resolveCosmicTileRes(3), 1.0);
+  const nullCache = new cosmicTileCacheMod.CosmicTileCache(4, () => null);
+  assert.equal(nullCache.getOrRasterize(k0, () => {}), null);
+
+  // 5. Persistent backdropSeed round-trip & deterministic variation across 2 distinct seeds
+  const mem = new Map();
+  const mockStore = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => mem.set(k, String(v)),
+  };
+  const seedA = cosmicTileCacheMod.loadBackdropSeed(cosmicMod.COSMIC_DEFAULT_WORLD_SEED, mockStore);
+  assert.equal(seedA, cosmicMod.COSMIC_DEFAULT_WORLD_SEED);
+  const seedB = cosmicTileCacheMod.generateNextBackdropSeed(seedA);
+  assert.notEqual(seedB, seedA, "generateNextBackdropSeed must produce a fresh seed");
+  cosmicTileCacheMod.saveBackdropSeed(seedB, mockStore);
+  assert.equal(cosmicTileCacheMod.loadBackdropSeed(seedA, mockStore), seedB);
+
+  const sigA = cosmicMod.describeCosmicTileSignature(0, 0, seedA);
+  const sigB = cosmicMod.describeCosmicTileSignature(0, 0, seedB);
+  assert.notEqual(sigA, sigB, "2 different backdrop seeds must produce different procedural tile layouts");
+});
+
+test("Frame-Budgeted Tile Rasterization: max 1 new tile per frame, returns hasPendingTiles until viewport complete", () => {
+  const noopGrad = () => ({ addColorStop() {} });
+  const makeMockCtx = () => ({
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    lineCap: "butt",
+    globalCompositeOperation: "source-over",
+    drawCalls: 0,
+    setTransform() {},
+    clearRect() {},
+    fillRect() {},
+    save() {},
+    restore() {},
+    translate() {},
+    scale() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {},
+    ellipse() {},
+    fill() {},
+    stroke() {},
+    setLineDash() {},
+    createLinearGradient: noopGrad,
+    createRadialGradient: noopGrad,
+    drawImage() {
+      this.drawCalls += 1;
+    },
+  });
+  const makeSurface = (px) => ({
+    width: px,
+    height: px,
+    getContext() {
+      return makeMockCtx();
+    },
+  });
+
+  const cache = new cosmicTileCacheMod.CosmicTileCache(24, makeSurface);
+  const mainCtx = makeMockCtx();
+  const baseParams = {
+    ctx: mainCtx,
+    width: 1280,
+    height: 800,
+    originX: 640,
+    originY: 400,
+    scale: 56,
+    isDark: false,
+    palette: null,
+    worldSeed: 123456,
+    includeLandmarks: true,
+    dpr: 1,
+    tileCache: cache,
+    maxNewTilesPerFrame: 1,
+  };
+
+  // Frame 1: viewport spans 6 tiles (3x2), budget allows strictly 1 new tile -> hasPendingTiles === true
+  const r1 = cosmicMod.drawCosmicInfiniteChunks(baseParams);
+  assert.equal(r1.newTilesRasterized, 1, "Frame 1 must rasterize at most 1 new tile");
+  assert.equal(r1.hasPendingTiles, true, "Frame 1 must report pending tiles when >1 tiles visible");
+  assert.equal(cache.rasterCount, 1);
+
+  // Pump frames until complete; each frame must rasterize <= 1 tile
+  let frames = 1;
+  let last = r1;
+  while (last.hasPendingTiles && frames < 16) {
+    last = cosmicMod.drawCosmicInfiniteChunks(baseParams);
+    assert.ok(last.newTilesRasterized <= 1, `Frame ${frames + 1} exceeded 1-tile budget: ${last.newTilesRasterized}`);
+    frames += 1;
+  }
+  assert.equal(last.hasPendingTiles, false, "All visible tiles must finish rasterizing");
+  assert.ok(cache.rasterCount >= 6, `Expected >=6 tiles cached for 1280x800, got ${cache.rasterCount}`);
+
+  // Steady-state frame: 0 new rasters, all tiles drawn from cache via drawImage
+  const steady = cosmicMod.drawCosmicInfiniteChunks(baseParams);
+  assert.equal(steady.newTilesRasterized, 0, "Steady-state pan within cached tiles must rasterize 0 new tiles");
+  assert.equal(steady.hasPendingTiles, false);
+  assert.ok(steady.cachedTilesDrawn >= 6, "Steady-state frame must draw all visible tiles from cache");
+});
+
+test("Single World Stage 1:1 projection: stage + static card transform match worldToScreen across 0.35x..2.20x zoom", () => {
+  const baseScale = boardCameraMod.BOARD_BASE_SCALE_PX;
+  const parseTranslateScale = (str) => {
+    const m = /translate3d\((-?[\d.]+)px,\s*(-?[\d.]+)px,\s*0\)(?:\s*scale\(([\d.]+)\))?/.exec(str);
+    assert.ok(m, `Invalid transform format: ${str}`);
+    return { x: Number(m[1]), y: Number(m[2]), z: m[3] ? Number(m[3]) : 1 };
+  };
+
+  for (const zoom of [0.35, 1.0, 1.45, 2.2]) {
+    const cam = { originX: 412.5, originY: 287.25, scale: baseScale * zoom, baseScale };
+    const stageTf = parseTranslateScale(cameraPerfMod.computeWorldStageTransform(cam));
+    assert.ok(Math.abs(stageTf.z - zoom) < 1e-4, `Stage zoom mismatch at ${zoom}x`);
+
+    for (const [wx, wy] of [
+      [-6.5, 4.25],
+      [0, 0],
+      [8.75, -3.5],
+    ]) {
+      // Static card local transform NEVER includes scale() and NEVER changes when camera pans/zooms
+      const cardTfStr = cameraPerfMod.computeCardWorldTransform(wx, wy, baseScale);
+      assert.equal(cardTfStr.includes("scale("), false, "Card local transform must not carry per-card scale");
+      const cardTf = parseTranslateScale(cardTfStr);
+
+      const composedScreenX = stageTf.x + stageTf.z * cardTf.x;
+      const composedScreenY = stageTf.y + stageTf.z * cardTf.y;
+      const expectedScreenX = cam.originX + wx * cam.scale;
+      const expectedScreenY = cam.originY - wy * cam.scale;
+
+      assert.ok(
+        Math.abs(composedScreenX - expectedScreenX) < 0.05,
+        `X projection drift at zoom=${zoom}: got ${composedScreenX}, expected ${expectedScreenX}`,
+      );
+      assert.ok(
+        Math.abs(composedScreenY - expectedScreenY) < 0.05,
+        `Y projection drift at zoom=${zoom}: got ${composedScreenY}, expected ${expectedScreenY}`,
+      );
+
+      // Inverse screenToWorldStageLocal roundtrip for drag positioning
+      const local = cameraPerfMod.screenToWorldStageLocal(cam, expectedScreenX, expectedScreenY);
+      assert.ok(Math.abs(local.x - cardTf.x) < 0.05);
+      assert.ok(Math.abs(local.y - cardTf.y) < 0.05);
+    }
+  }
+});
+
+test("Soft Daylight Light Mode polish: WCAG >= 4.5:1 on all Light pairs and zero Dark Mode overrides", () => {
+  const polishCss = fs.readFileSync(path.join(appDir, "src", "styles", "16-soft-daylight-polish.css"), "utf8");
+  assert.ok(polishCss.includes(".board-world-stage"), "Single World Stage class must be defined");
+  assert.ok(polishCss.includes("contain: layout style"), ".step-row layout containment must be defined");
+  assert.equal(
+    /\[data-theme="dark"\]\s*\{/.test(polishCss),
+    false,
+    "Soft Daylight stylesheet must never override [data-theme=\"dark\"]",
+  );
+
+  const hexToLum = (hex) => {
+    const clean = hex.replace("#", "");
+    const rgb = [0, 2, 4].map((i) => {
+      const c = Number.parseInt(clean.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  };
+  const contrast = (fg, bg) => {
+    const l1 = hexToLum(fg);
+    const l2 = hexToLum(bg);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+
+  const pairs = [
+    ["Topbar ink on soft light surface", "#1e293b", "#f4f6f9"],
+    ["Card primary ink on elevated card", "#1e293b", "#fafbfd"],
+    ["Muted ink on elevated card", "#475569", "#fafbfd"],
+    ["Muted ink on soft daylight canvas", "#475569", "#e6ebf1"],
+    ["Primary active button ink", "#ffffff", "#2563eb"],
+    ["Primary hover button ink", "#ffffff", "#1d4ed8"],
+    ["Pastel active chip ink", "#1e40af", "#e0ecff"],
+  ];
+  for (const [label, fg, bg] of pairs) {
+    const ratio = contrast(fg, bg);
+    assert.ok(ratio >= 4.5, `${label} (${fg} on ${bg}) contrast ${ratio.toFixed(2)}:1 < 4.5:1`);
+  }
 });
 
 test("LOC Guard: all source files strictly <= 1,500 LOC (with frozen zero-growth ratchet on pre-existing legacy monoliths)", () => {

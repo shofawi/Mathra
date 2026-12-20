@@ -30,10 +30,13 @@ export interface BoardBackdropParams {
   isDark: boolean;
   style: BoardBackgroundStyle;
   palette: BoardCanvasPalette | null;
+  worldSeed?: number;
+  dpr?: number;
+  maxNewTilesPerFrame?: number;
 }
 
-function drawOrbitalBackdrop(p: BoardBackdropParams): void {
-  drawCosmicInfiniteChunks({
+function drawOrbitalBackdrop(p: BoardBackdropParams): boolean {
+  return drawCosmicInfiniteChunks({
     ctx: p.ctx,
     width: p.width,
     height: p.height,
@@ -43,7 +46,10 @@ function drawOrbitalBackdrop(p: BoardBackdropParams): void {
     isDark: p.isDark,
     palette: p.palette,
     includeLandmarks: true,
-  });
+    worldSeed: p.worldSeed,
+    dpr: p.dpr,
+    maxNewTilesPerFrame: p.maxNewTilesPerFrame,
+  }).hasPendingTiles;
 }
 
 function drawBlueprintBackdrop(p: BoardBackdropParams): void {
@@ -157,19 +163,18 @@ function drawSectorBackdrop(p: BoardBackdropParams): void {
   ctx.stroke();
 }
 
-export function drawBoardBackdrop(p: BoardBackdropParams): void {
+export function drawBoardBackdrop(p: BoardBackdropParams): boolean {
   const { ctx, width, height, originX, originY, scale, isDark, style, palette } = p;
   if (style === "orbital") {
-    drawOrbitalBackdrop(p);
-    return;
+    return drawOrbitalBackdrop(p);
   }
   if (style === "blueprint") {
     drawBlueprintBackdrop(p);
-    return;
+    return false;
   }
   if (style === "sector") {
     drawSectorBackdrop(p);
-    return;
+    return false;
   }
 
   const step = Math.max(20, Math.min(64, scale * 0.5));
@@ -187,7 +192,7 @@ export function drawBoardBackdrop(p: BoardBackdropParams): void {
         ctx.fillRect(x, y, dotSize, dotSize);
       }
     }
-    return;
+    return false;
   }
 
   // Grid kotak buku tulis klasik.
@@ -223,4 +228,5 @@ export function drawBoardBackdrop(p: BoardBackdropParams): void {
     ctx.lineTo(width, sy);
   }
   ctx.stroke();
+  return false;
 }

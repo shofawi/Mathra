@@ -27,6 +27,7 @@ use crate::ode_num::is_ode_str;
 use crate::plotter::find_roots;
 use crate::steps::{
     LinearEquationTrace, LinearSolution, LinearStep, solve_linear_equation,
+    solve_linear_equation_with_raw,
 };
 use poly::{expr_to_poly_deg4, expr_to_quad_poly, solve_quadratic_exact, try_solve_polynomial_deg3_4};
 use crate::system::{LinearEqRow, is_system_str};
@@ -491,8 +492,17 @@ pub fn solve_equation_str(
     ) {
         let a2 = &lp.c2 - &rp.c2;
         if a2.is_zero() {
-            // Exact linear equation: lp.c1 * var + lp.c0 = rp.c1 * var + rp.c0
-            let trace = solve_linear_equation(&var, &lp.c1, &lp.c0, &rp.c1, &rp.c0);
+            // Exact linear equation preserving raw user sides on Step 1 + symmetry shortcut.
+            let trace = solve_linear_equation_with_raw(
+                &var,
+                &lp.c1,
+                &lp.c0,
+                &rp.c1,
+                &rp.c0,
+                Some(&lhs_ast),
+                Some(&rhs_ast),
+                env,
+            );
             return Ok(EquationOutcome::Linear { trace });
         }
 

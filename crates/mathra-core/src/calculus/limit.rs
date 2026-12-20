@@ -269,17 +269,42 @@ fn eval_limit_at_infinity_with_steps(
             return Ok((zero, true, steps));
         }
         let deg_p = p.len() - 1;
+        let fmt_pow_x = |k: usize| -> String {
+            if k == 1 {
+                var.to_string()
+            } else {
+                format!("{var}^{{{k}}}")
+            }
+        };
         if deg_p < deg_q {
             let zero = ExactValue::zero();
-            steps.push(LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: format!(
-                    "Derajat pembilang ({deg_p}) lebih kecil dari penyebut ({deg_q}); bagi keduanya dengan {var}^{deg_q}"
+            let pow_q = fmt_pow_x(deg_q);
+            let lead_q = ExactValue::Rational(q[deg_q].clone()).to_latex();
+            let lim_subs = vec![
+                LinearStep::new(
+                    LinearStepKind::Initial,
+                    format!("Bagi pembilang dan penyebut dengan pangkat tertinggi penyebut ${pow_q}$"),
+                    format!(r"\deg(P) = {deg_p} < \deg(Q) = {deg_q}"),
+                    format!(r"\text{{pembagi }} {pow_q}"),
                 ),
-                left_latex: format!(r"\deg(P) = {deg_p} < \deg(Q) = {deg_q}"),
-                right_latex: "0".into(),
-                sub_steps: Vec::new(),
-            });
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Saat ${var} \\to {inf_tex}$, semua suku berbentuk $\\frac{{c}}{{{var}^k}}$ menuju $0$ sehingga pembilang menuju $0$ dan penyebut menuju ${lead_q}$"),
+                    format!(r"\frac{{0}}{{{lead_q}}}"),
+                    "0".to_string(),
+                ),
+            ];
+            steps.push(
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!(
+                        "Derajat pembilang ({deg_p}) lebih kecil dari penyebut ({deg_q}); bagi keduanya dengan ${pow_q}$"
+                    ),
+                    format!(r"\deg(P) = {deg_p} < \deg(Q) = {deg_q}"),
+                    "0",
+                )
+                .with_sub_steps(lim_subs),
+            );
             steps.push(LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: "Limit fungsi rasional menuju 0".into(),
@@ -293,19 +318,49 @@ fn eval_limit_at_infinity_with_steps(
             let lead_p = p[deg_p].clone();
             let lead_q = q[deg_q].clone();
             let ratio = ExactValue::Rational(&lead_p / &lead_q);
-            steps.push(LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: format!(
-                    "Derajat pembilang dan penyebut sama ({deg_p}); bagi dengan {var}^{deg_p} hingga tersisa rasio koefisien pangkat tertinggi"
-                ),
-                left_latex: format!(
-                    r"\frac{{{}}}{{{}}}",
-                    ExactValue::Rational(lead_p).to_latex(),
-                    ExactValue::Rational(lead_q).to_latex()
-                ),
-                right_latex: ratio.to_latex(),
-                sub_steps: Vec::new(),
-            });
+            let lead_p_tex = ExactValue::Rational(lead_p).to_latex();
+            let lead_q_tex = ExactValue::Rational(lead_q).to_latex();
+            let mut lim_subs = Vec::new();
+            if deg_p >= 1 {
+                let pow_n = fmt_pow_x(deg_p);
+                let vanish_eq = format!(
+                    r"\lim_{{{var} \to {inf_tex}}} \frac{{c}}{{{var}^k}} = 0 \quad (k \ge 1)"
+                );
+                lim_subs.push(LinearStep::new(
+                    LinearStepKind::Initial,
+                    format!("Bagi pembilang dan penyebut dengan pangkat tertinggi ${pow_n}$"),
+                    format!(r"\text{{koefisien }} {pow_n}: \quad P \to {lead_p_tex},\; Q \to {lead_q_tex}"),
+                    format!(r"\text{{koefisien }} {pow_n}: \quad P \to {lead_p_tex},\; Q \to {lead_q_tex}"),
+                ));
+                lim_subs.push(LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    "Semua suku berpangkat lebih rendah menjadi pecahan dengan penyebut tak hingga sehingga menuju $0$",
+                    vanish_eq.clone(),
+                    vanish_eq,
+                ));
+                lim_subs.push(LinearStep::new(
+                    LinearStepKind::Conclude,
+                    "Ambil perbandingan koefisien pangkat tertingginya",
+                    format!(r"\frac{{{lead_p_tex}}}{{{lead_q_tex}}}"),
+                    ratio.to_latex(),
+                ));
+            }
+            let pow_desc = if deg_p >= 1 {
+                format!("${}$", fmt_pow_x(deg_p))
+            } else {
+                "konstanta".to_string()
+            };
+            steps.push(
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!(
+                        "Derajat pembilang dan penyebut sama ({deg_p}); bagi dengan {pow_desc} hingga tersisa rasio koefisien pangkat tertinggi"
+                    ),
+                    format!(r"\frac{{{lead_p_tex}}}{{{lead_q_tex}}}"),
+                    ratio.to_latex(),
+                )
+                .with_sub_steps(lim_subs),
+            );
             steps.push(LinearStep {
                 kind: LinearStepKind::Conclude,
                 description: "Hasil limit tak hingga (eksak)".into(),

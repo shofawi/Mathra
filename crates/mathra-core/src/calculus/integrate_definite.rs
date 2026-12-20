@@ -12,6 +12,9 @@ use super::diff::{
     differentiate_expr, format_clean_f64, format_diff_term_latex, format_unevaluated_diff,
     substitute_expr, substitute_unevaluated,
 };
+use super::integral_substeps::{
+    build_direct_antideriv_substeps, build_ftc_eval_substeps, build_gk15_substeps,
+};
 use super::integrate_symbolic::{AntiderivPlan, antiderivative_expr, antiderivative_with_plan};
 use super::limit::eval_limit_with_steps;
 use super::partial::{eval_gradient, eval_partial_derivative};
@@ -82,7 +85,7 @@ pub fn integrate_gauss_kronrod_f64(
     Ok(sign * val)
 }
 
-fn gk15_panel(expr: &Expr, var: &str, a: f64, b: f64, env: &BTreeMap<String, f64>) -> (f64, f64) {
+pub(super) fn gk15_panel(expr: &Expr, var: &str, a: f64, b: f64, env: &BTreeMap<String, f64>) -> (f64, f64) {
     let mid = 0.5 * (a + b);
     let half = 0.5 * (b - a);
     let f_mid = expr.eval_f64(var, mid, env);
@@ -397,13 +400,16 @@ pub fn generate_indefinite_integral_steps(
 
     let method_title = match plan {
         AntiderivPlan::Direct => {
-            steps.push(LinearStep {
-                kind: LinearStepKind::CombineLikeTerms,
-                description: format!("Cari antiturunan $F({var})$ lalu tambahkan konstanta $C$"),
-                left_latex: format!("F({var}) + C"),
-                right_latex: summary.clone(),
-                sub_steps: Vec::new(),
-            });
+            let direct_subs = build_direct_antideriv_substeps(&ast, var);
+            steps.push(
+                LinearStep::new(
+                    LinearStepKind::CombineLikeTerms,
+                    format!("Cari antiturunan $F({var})$ lalu tambahkan konstanta $C$"),
+                    format!("F({var}) + C"),
+                    summary.clone(),
+                )
+                .with_sub_steps(direct_subs),
+            );
             "Integral Tak Tentu (Antiturunan)"
         }
         AntiderivPlan::InverseTrig { kind } => {
@@ -1043,12 +1049,16 @@ fn generate_definite_integral_steps_rad(
                         )
                         .with_sub_steps(parts_subs),
                     );
-                    steps.push(LinearStep::new(
-                        LinearStepKind::CombineLikeTerms,
-                        format!("Masukkan batas atas ${var} = {b_tex}$ lalu kurangi batas bawah ${var} = {a_tex}$"),
-                        raw_diff,
-                        format!("{} - {fa_fmt}", fb.to_latex()),
-                    ));
+                    let eval_subs = build_ftc_eval_substeps(&anti, &var, &a_ast, &b_ast, &fa, &fb);
+                    steps.push(
+                        LinearStep::new(
+                            LinearStepKind::CombineLikeTerms,
+                            format!("Masukkan batas atas ${var} = {b_tex}$ lalu kurangi batas bawah ${var} = {a_tex}$"),
+                            raw_diff,
+                            format!("{} - {fa_fmt}", fb.to_latex()),
+                        )
+                        .with_sub_steps(eval_subs),
+                    );
                     steps.push(LinearStep::new(
                         LinearStepKind::Conclude,
                         "Sederhanakan selisih batas untuk mendapat hasil eksak",
@@ -1100,12 +1110,16 @@ fn generate_definite_integral_steps_rad(
                         )
                         .with_sub_steps(pf_subs),
                     );
-                    steps.push(LinearStep::new(
-                        LinearStepKind::CombineLikeTerms,
-                        format!("Masukkan batas atas ${var} = {b_tex}$ lalu kurangi batas bawah ${var} = {a_tex}$"),
-                        raw_diff,
-                        format!("{} - {fa_fmt}", fb.to_latex()),
-                    ));
+                    let eval_subs = build_ftc_eval_substeps(&anti, &var, &a_ast, &b_ast, &fa, &fb);
+                    steps.push(
+                        LinearStep::new(
+                            LinearStepKind::CombineLikeTerms,
+                            format!("Masukkan batas atas ${var} = {b_tex}$ lalu kurangi batas bawah ${var} = {a_tex}$"),
+                            raw_diff,
+                            format!("{} - {fa_fmt}", fb.to_latex()),
+                        )
+                        .with_sub_steps(eval_subs),
+                    );
                     steps.push(LinearStep::new(
                         LinearStepKind::Conclude,
                         "Sederhanakan selisih batas untuk mendapat hasil eksak",
@@ -1124,19 +1138,23 @@ fn generate_definite_integral_steps_rad(
                 } else {
                     raw_diff
                 };
+                let direct_subs = build_direct_antideriv_substeps(&ast, &var);
+                let eval_subs = build_ftc_eval_substeps(&anti, &var, &a_ast, &b_ast, &fa, &fb);
                 steps = vec![
                     LinearStep::new(
                         LinearStepKind::Initial,
                         format!("Cari antiturunan $F({var})$ dari aturan integrasi dasar"),
                         format!("F({var})"),
                         anti.to_latex(),
-                    ),
+                    )
+                    .with_sub_steps(direct_subs),
                     LinearStep::new(
                         LinearStepKind::CombineLikeTerms,
                         format!("Masukkan batas atas ${var} = {b_tex}$ lalu kurangi batas bawah ${var} = {a_tex}$"),
                         eval_left,
                         eval_diff,
-                    ),
+                    )
+                    .with_sub_steps(eval_subs),
                     LinearStep::new(
                         LinearStepKind::Conclude,
                         "Hitung selisih batas untuk mendapat hasil eksak",
@@ -1183,6 +1201,7 @@ fn generate_definite_integral_steps_rad(
     let a_tex = a_ast.to_latex();
     let b_tex = b_ast.to_latex();
     let body_tex = format_integrand_latex(&ast);
+    let gk_subs = build_gk15_substeps(&ast, &var, a_val.to_f64(), b_val.to_f64(), &f64_env, num);
     let steps = vec![
         LinearStep {
             kind: LinearStepKind::Initial,
@@ -1191,13 +1210,13 @@ fn generate_definite_integral_steps_rad(
             right_latex: format!(r"\int_{{{a_tex}}}^{{{b_tex}}} {body_tex}\, d{var}"),
             sub_steps: Vec::new(),
         },
-        LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: "Hitung luas dengan kuadratur adaptif Gauss-Kronrod 15 titik".into(),
-            left_latex: r"\text{Pendekatan}".into(),
-            right_latex: clean.clone(),
-            sub_steps: Vec::new(),
-        },
+        LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Hitung luas dengan kuadratur adaptif Gauss-Kronrod 15 titik",
+            r"\text{Pendekatan}",
+            clean.clone(),
+        )
+        .with_sub_steps(gk_subs),
         LinearStep {
             kind: LinearStepKind::Conclude,
             description: "Nilai integral tentu (akurasi tinggi)".into(),

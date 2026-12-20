@@ -1218,6 +1218,159 @@ fn oracle_proglin_exact_and_edge_cases() {
     assert!(v7.corners.iter().any(|c| c.x_str == "5/2" && c.y_str == "0"));
 }
 
+/// Splits a LaTeX string at top-level occurrences of `=` (outside `{...}`, ignoring `<=`, `>=`, `!=`, `==`).
+fn split_top_level_equals(s: &str) -> Vec<&str> {
+    let bytes = s.as_bytes();
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' => depth += 1,
+            b'}' => depth = (depth - 1).max(0),
+            b'=' if depth == 0 => {
+                let prev = if i > 0 { bytes[i - 1] } else { 0 };
+                let next = if i + 1 < bytes.len() { bytes[i + 1] } else { 0 };
+                let is_compound = matches!(prev, b'<' | b'>' | b'!' | b'=') || next == b'=';
+                if !is_compound {
+                    parts.push(s[start..i].trim());
+                    start = i + 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    parts.push(s[start..].trim());
+    parts
+}
+
+/// Splits a LaTeX string into independent clauses at top-level separators (`,`, `;`, `\implies`, `\Rightarrow`, `\iff`, `\\`).
+fn split_math_clauses(s: &str) -> Vec<&str> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut env_depth = 0i32;
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' => depth += 1,
+            b'}' => depth = (depth - 1).max(0),
+            b',' | b';' if depth == 0 && env_depth == 0 => {
+                out.push(s[start..i].trim());
+                start = i + 1;
+            }
+            b'\\' => {
+                let rest = &s[i..];
+                if rest.starts_with(r"\begin{") {
+                    env_depth += 1;
+                    i += 7;
+                    continue;
+                }
+                if rest.starts_with(r"\end{") {
+                    env_depth = (env_depth - 1).max(0);
+                    i += 5;
+                    continue;
+                }
+                if depth == 0 && env_depth == 0 {
+                    let sep_len = if rest.starts_with(r"\Leftrightarrow") {
+                        15
+                    } else if rest.starts_with(r"\Rightarrow") {
+                        11
+                    } else if rest.starts_with(r"\implies") {
+                        8
+                    } else if rest.starts_with(r"\iff") {
+                        4
+                    } else if rest.starts_with(r"\\") {
+                        2
+                    } else {
+                        0
+                    };
+                    if sep_len > 0 {
+                        out.push(s[start..i].trim());
+                        i += sep_len;
+                        start = i;
+                        continue;
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out.push(s[start..].trim());
+    out
+}
+
+/// Detects whether a trimmed LaTeX segment is a fresh standalone definition LHS
+/// such as `g(x)`, `v(x)`, `P(B|A)`, or `\text{...}` (not an algebraic continuation).
+fn is_definition_lhs_token(seg: &str) -> bool {
+    let t = seg.trim();
+    if t.is_empty() {
+        return false;
+    }
+    if t.starts_with(r"\text{") && t.ends_with('}') && !t.contains('+') && !t.contains('-') {
+        return true;
+    }
+    // Function notation like `g(x)`, `v(x)`, `f'(x)`, `P(B|A)`, `P(A')` (excluding nested `f(g(x))`)
+    if let Some(open) = t.find('(')
+        && t.ends_with(')')
+    {
+        let head = t[..open].trim();
+        let arg = &t[open + 1..t.len() - 1];
+        let head_ok = !head.is_empty()
+            && head.len() <= 4
+            && head.chars().all(|c| c.is_ascii_alphabetic() || c == '\'' || c == '_');
+        let nested_call = arg.contains('(');
+        if head_ok && !nested_call && !arg.trim().is_empty() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns `Some(reason)` if a single rendered LaTeX line falsely chains two distinct definitions
+/// or two independent equations with `=` (e.g. `f(x) = 4x + 5 = g(x) = -2x - 4`).
+fn detect_false_definition_chain(latex: &str) -> Option<String> {
+    if latex.contains(r"\begin{") {
+        return None;
+    }
+    for clause in split_math_clauses(latex) {
+        let segs = split_top_level_equals(clause);
+        if segs.len() < 3 {
+            continue;
+        }
+        let first = segs[0];
+        for mid in &segs[1..segs.len() - 1] {
+            if is_definition_lhs_token(mid) && *mid != first {
+                // Allow `(f \circ g)(x) = f(g(x)) = ...` (handled via nested_call above too).
+                if !(first.contains(r"\circ") && mid.contains('(')) {
+                    return Some(format!(
+                        "false definition chain `=` connecting `{first}` and `{mid}` in `{clause}`"
+                    ));
+                }
+            }
+        }
+        // Reject chaining 3+ `=` across distinct equation-like pairs (e.g. `x - 2 = 0 = x = 2` or `2^x = 2^3 = x = 3`)
+        if segs.len() >= 4 {
+            let third = segs[2];
+            if third.len() <= 8
+                && third
+                    .chars()
+                    .all(|c| c.is_ascii_alphabetic() || c == '_' || c == '\'' || c == '(' || c == ')')
+                && third != first
+            {
+                return Some(format!(
+                    "chained equations with `=` instead of `\\implies` or `,\\quad`: `{clause}`"
+                ));
+            }
+        }
+    }
+    None
+}
+
 fn check_latex_no_defects(latex: &str, input_expr: &str, ctx: &str) {
     assert_no_bad_tokens(latex, ctx);
     assert!(
@@ -1314,6 +1467,14 @@ fn assert_clean_pedagogical_output(
         let sctx = format!("{ctx}::step[{idx}]");
         check_latex_no_defects(&st.left_latex, input_expr, &format!("{sctx}::left"));
         check_latex_no_defects(&st.right_latex, input_expr, &format!("{sctx}::right"));
+        let rendered = if st.left_latex == st.right_latex {
+            st.left_latex.clone()
+        } else {
+            format!("{} = {}", st.left_latex, st.right_latex)
+        };
+        if let Some(reason) = detect_false_definition_chain(&rendered) {
+            panic!("{sctx}::rendered: {reason} (full=`{rendered}`)");
+        }
         for (sidx, sub) in st.sub_steps.iter().enumerate() {
             let subctx = format!("{sctx}::sub[{sidx}]");
             assert!(
@@ -1322,7 +1483,66 @@ fn assert_clean_pedagogical_output(
             );
             check_latex_no_defects(&sub.left_latex, input_expr, &format!("{subctx}::left"));
             check_latex_no_defects(&sub.right_latex, input_expr, &format!("{subctx}::right"));
+            let sub_rendered = if sub.left_latex == sub.right_latex {
+                sub.left_latex.clone()
+            } else {
+                format!("{} = {}", sub.left_latex, sub.right_latex)
+            };
+            if let Some(reason) = detect_false_definition_chain(&sub_rendered) {
+                panic!("{subctx}::rendered: {reason} (full=`{sub_rendered}`)");
+            }
         }
+    }
+}
+
+#[test]
+fn oracle_komposisi_step1_and_false_chain_linter() {
+    let env = BTreeMap::new();
+    let expr = "komposisi(4*x + 5, -2*x - 4)";
+    let out = generate_steps_by_method(expr, "sma_func_comp_inv", &env).unwrap();
+    assert_clean_pedagogical_output(expr, "sma_func_comp_inv", &out, "komposisi_4x5");
+    let (summary, steps) = extract_steps(&out);
+    assert!(
+        summary.starts_with(r"(f \circ g)(x) = ") && !summary.contains(r"\cdot"),
+        "komposisi summary must be clean without \\cdot, got `{summary}`"
+    );
+    assert_eq!(steps[0].left_latex, r"f(x) = 4x + 5,\quad g(x) = -2x - 4");
+    assert_eq!(steps[0].right_latex, steps[0].left_latex);
+    assert!(
+        !steps[0].left_latex.contains(r"\cdot"),
+        "komposisi Step 1 must print `-2x - 4` without \\cdot, got `{}`",
+        steps[0].left_latex
+    );
+
+    // Negative cases: false definition chains MUST be rejected
+    for bad in [
+        r"f(x) = 4x + 5 = g(x) = -2x - 4",
+        r"u(x) = x^2 = v(x) = \sin(x)",
+        r"\text{Luas} = 12 = \text{Keliling} = 14",
+        r"P(A) = 0.02,\; P(A') = 0.98 = P(B|A) = 0.95",
+        r"2^x = 2^3 = x = 3",
+        r"x - 2 = 0 = x = 2",
+    ] {
+        assert!(
+            detect_false_definition_chain(bad).is_some(),
+            "linter MUST reject false definition chain `{bad}`"
+        );
+    }
+
+    // Positive cases: valid algebraic equality chains MUST be allowed
+    for good in [
+        r"2x + 4 = 10",
+        r"\int_{0}^{2} 3x^2\,dx = \left[x^3\right]_{0}^{2} = 8",
+        r"(f \circ g)(x) = f(g(x)) = -8x - 11",
+        r"f(x) = 4x + 5,\quad g(x) = -2x - 4",
+        r"P(A \cap B) = 0.02 \cdot 0.95 = 0.019",
+        r"2^x = 2^3 \implies x = 3",
+    ] {
+        assert!(
+            detect_false_definition_chain(good).is_none(),
+            "linter falsely rejected valid LaTeX `{good}`: {:?}",
+            detect_false_definition_chain(good)
+        );
     }
 }
 
@@ -1330,6 +1550,14 @@ fn assert_clean_pedagogical_output(
 fn oracle_universal_pedagogical_output_linter() {
     let env = BTreeMap::new();
     let corpus = [
+        // Senior high & Fungsi Komposisi / Invers / Bayes / Kompleks / Binomial
+        "komposisi(4*x + 5, -2*x - 4)",
+        "komposisi(2*x + 3, x^2 - 1)",
+        "invers((2*x + 1)/(x - 3))",
+        "bayes(0.02, 0.95, 0.05)",
+        "kompleks((3 + 4*i)/(1 - 2*i))",
+        "binomial(5, 2, 0.4)",
+        "2^(2*x) - 5*2^x + 4 = 0",
         // Proglin
         "proglin(maks, 3x + 4y, x + y <= 10 ; 2x + y <= 16 ; x >= 0 ; y >= 0)",
         "proglin(min, 5x + 2y, x + y >= 6 ; 2x + y >= 8 ; x >= 0 ; y >= 0)",
@@ -1516,5 +1744,112 @@ fn oracle_proof_and_piecewise_invariants() {
         if pair[0].is_finite() {
             assert!(pair[0] <= 1e-9, "restricted curve `x^2 | x < 0` leaked past x=0: {}", pair[0]);
         }
+    }
+}
+
+#[test]
+fn oracle_tahap2c_linear_pedagogy_ftc_priority_and_audited_substeps() {
+    let env = BTreeMap::new();
+
+    // 1. Linear pedagogy: `8665 - 6954 = x` keeps raw Step 1, simplifies with place-value sub_steps,
+    //    and swaps symmetrically in <= 4 steps (no artificial `-x = -1711`).
+    for method_id in ["linear_balance", "linear_transpose"] {
+        let out = generate_steps_by_method("8665 - 6954 = x", method_id, &env).unwrap();
+        assert_clean_pedagogical_output("8665 - 6954 = x", method_id, &out, "tahap2c_lin_8665");
+        let (summary, steps) = extract_steps(&out);
+        assert_eq!(summary, "x = 1711");
+        assert!(
+            steps.len() <= 4,
+            "{method_id}: expected <= 4 concise steps for `8665 - 6954 = x`, got {}",
+            steps.len()
+        );
+        assert!(
+            steps[0].left_latex.contains("8665") && steps[0].left_latex.contains("6954"),
+            "{method_id}: Step 1 must keep raw `8665 - 6954`, got `{}`",
+            steps[0].left_latex
+        );
+        assert_eq!(steps[0].right_latex, "x");
+        assert!(
+            steps.len() >= 2 && steps[1].left_latex == "1711" && !steps[1].sub_steps.is_empty(),
+            "{method_id}: Step 2 must simplify to `1711` with `Dari mana?` sub_steps, got {:?}",
+            steps.get(1)
+        );
+        let joined_lhs: String = steps.iter().map(|s| s.left_latex.as_str()).collect::<Vec<_>>().join(" | ");
+        assert!(
+            !joined_lhs.contains("-x"),
+            "{method_id}: should use symmetry swap instead of `-x = -1711`, got `{joined_lhs}`"
+        );
+    }
+
+    // Also verify distributive & non-trivial raw linear equations preserve Step 1 and attach sub_steps.
+    for expr in ["2*(x + 3) + 4 = 18", "100 - 25 = 3*x + 15"] {
+        let out = generate_steps_by_method(expr, "linear_transpose", &env).unwrap();
+        assert_clean_pedagogical_output(expr, "linear_transpose", &out, "tahap2c_lin_raw");
+        let (_, steps) = extract_steps(&out);
+        assert!(
+            steps.len() >= 2 && !steps[1].sub_steps.is_empty(),
+            "`{expr}` Step 2 must explain simplification in sub_steps"
+        );
+    }
+
+    // 2. Definite integral FTC priority #1 (including MathLive unbraced superscripts & `\mathrm{d}x`/`\text{d}x`)
+    //    AND honest Gauss-Kronrod 15 `Dari mana?` sub_steps.
+    let integral_variants = [
+        r"\int_{-2}^{2} (9x^2 - 6x - 2) dx",
+        r"\int_{-2}^2\left(9x^2-6x-2\right)\,dx",
+        r"\int_{-2}^{2} (9x^2 - 6x - 2)\,\mathrm{d}x",
+        r"\int_{-2}^2(9x^2-6x-2)\,\text{d}x",
+        r"\int\limits_{-2}^2(9x^2-6x-2)\,dx",
+    ];
+    for q in integral_variants {
+        let methods = available_methods(q, &env);
+        assert!(
+            methods.len() >= 2,
+            "`{q}` must offer both FTC exact and GK15 numeric methods, got {methods:?}"
+        );
+        assert_eq!(
+            methods[0].id, "calc_def_int_exact",
+            "`{q}` must prioritize `calc_def_int_exact` (#1), got {:?}",
+            methods[0]
+        );
+        assert!(
+            methods.iter().any(|m| m.id == "calc_def_int_num"),
+            "`{q}` must keep `calc_def_int_num` as companion method"
+        );
+
+        let ftc = generate_steps_by_method(q, "calc_def_int_exact", &env).unwrap();
+        assert_clean_pedagogical_output(q, "calc_def_int_exact", &ftc, "tahap2c_ftc");
+        let (summary, ftc_steps) = extract_steps(&ftc);
+        assert_eq!(summary, "40", "`{q}` exact FTC summary must be `40`");
+        assert!(
+            ftc_steps.len() >= 3 && !ftc_steps[0].sub_steps.is_empty() && !ftc_steps[1].sub_steps.is_empty(),
+            "`{q}` FTC must include term-by-term antiderivative & F(b)/F(a) sub_steps"
+        );
+
+        let gk = generate_steps_by_method(q, "calc_def_int_num", &env).unwrap();
+        assert_clean_pedagogical_output(q, "calc_def_int_num", &gk, "tahap2c_gk15");
+        let (gk_summary, gk_steps) = extract_steps(&gk);
+        assert_eq!(gk_summary, "40", "`{q}` GK15 summary must evaluate to `40`");
+        assert!(
+            gk_steps.iter().any(|s| s.sub_steps.len() >= 2),
+            "`{q}` GK15 must include honest quadrature sub_steps"
+        );
+    }
+
+    // 3. Audited additional multi-step methods now attach flat `sub_steps` cleanly.
+    let audited_cases = [
+        (r"\frac{d}{dx}(sin(2*x) + x^3)", "calc_diff1"),
+        (r"\lim_{x \to \infty} \frac{3*x^2 + 1}{x^2 - 4}", "calc_limit"),
+        ("18 / 24", "div_fraction_gcd"),
+        (r"\det(\begin{bmatrix} 3 & 5 \\ 2 & 4 \end{bmatrix})", "mat_det_formula"),
+    ];
+    for (expr, mid) in audited_cases {
+        let out = generate_steps_by_method(expr, mid, &env).unwrap();
+        assert_clean_pedagogical_output(expr, mid, &out, "tahap2c_audited");
+        let (_, steps) = extract_steps(&out);
+        assert!(
+            steps.iter().any(|s| !s.sub_steps.is_empty()),
+            "`{expr}` ({mid}) should now attach `Dari mana?` sub_steps"
+        );
     }
 }

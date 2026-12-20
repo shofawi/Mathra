@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use dashu::base::{DivRem, Sign, UnsignedAbs};
 use dashu::integer::{IBig, UBig};
@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::MathError;
 use crate::exact::ExactValue;
+use crate::expr::{BinaryOp, Expr};
 
 /// A single structured subtraction step in Indonesian long division (*porogapit*).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -357,20 +358,115 @@ pub fn solve_linear_equation(
     c: &RBig,
     d: &RBig,
 ) -> LinearEquationTrace {
+    solve_linear_equation_with_raw(var, a, b, c, d, None, None, &BTreeMap::new())
+}
+
+/// Solves a linear equation while preserving the user's raw LHS/RHS on Step 1, inserting an
+/// explicit simplification step with `Dari mana?` (`sub_steps`) when needed, and applying the
+/// symmetry shortcut when the variable is isolated on the right side (`const = ax + d`, `a > 0`).
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn solve_linear_equation_with_raw(
+    var: &str,
+    a: &RBig,
+    b: &RBig,
+    c: &RBig,
+    d: &RBig,
+    raw_lhs: Option<&Expr>,
+    raw_rhs: Option<&Expr>,
+    env: &BTreeMap<String, ExactValue>,
+) -> LinearEquationTrace {
     let mut steps = Vec::new();
+    let canon_lhs = format_linear_side(a, b, var);
+    let canon_rhs = format_linear_side(c, d, var);
+    let init_lhs = raw_lhs
+        .map(Expr::to_latex)
+        .unwrap_or_else(|| canon_lhs.clone());
+    let init_rhs = raw_rhs
+        .map(Expr::to_latex)
+        .unwrap_or_else(|| canon_rhs.clone());
 
     steps.push(LinearStep {
         kind: LinearStepKind::Initial,
         description: "Persamaan awal".to_string(),
-        left_latex: format_linear_side(a, b, var),
-        right_latex: format_linear_side(c, d, var),
+        left_latex: init_lhs.clone(),
+        right_latex: init_rhs.clone(),
         sub_steps: Vec::new(),
     });
 
-    // Step 1: Move variable term `cx` from RHS to LHS (if `c != 0`).
-    if !c.is_zero() {
-        let lhs = format_linear_with_extra_var(a, &(-c), b, var);
-        let rhs = ExactValue::Rational(d.clone()).to_latex();
+    let strip_ws = |s: &str| s.chars().filter(|ch| !ch.is_whitespace()).collect::<String>();
+    let lhs_changed = raw_lhs.is_some() && strip_ws(&init_lhs) != strip_ws(&canon_lhs);
+    let rhs_changed = raw_rhs.is_some() && strip_ws(&init_rhs) != strip_ws(&canon_rhs);
+    if lhs_changed || rhs_changed {
+        let mut simp_subs = Vec::new();
+        if lhs_changed && let Some(expr) = raw_lhs {
+            simp_subs.extend(build_side_simplify_substeps(
+                expr,
+                "ruas kiri",
+                var,
+                &canon_lhs,
+                env,
+            ));
+        }
+        if rhs_changed && let Some(expr) = raw_rhs {
+            simp_subs.extend(build_side_simplify_substeps(
+                expr,
+                "ruas kanan",
+                var,
+                &canon_rhs,
+                env,
+            ));
+        }
+        let desc = match (lhs_changed, rhs_changed) {
+            (true, true) => "Sederhanakan ruas kiri dan ruas kanan terlebih dulu",
+            (true, false) => "Sederhanakan ruas kiri terlebih dulu",
+            (false, true) => "Sederhanakan ruas kanan terlebih dulu",
+            (false, false) => unreachable!(),
+        };
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                desc,
+                canon_lhs.clone(),
+                canon_rhs.clone(),
+            )
+            .with_sub_steps(simp_subs),
+        );
+    }
+
+    // Symmetry shortcut when LHS has no variable and RHS has positive variable coefficient
+    // (e.g. `1711 = x` -> `x = 1711`, `12 = 3x` -> `3x = 12`, `75 = 3x + 15` -> `3x + 15 = 75`).
+    let (eff_a, eff_b, eff_c, eff_d) = if a.is_zero() && *c > RBig::ZERO {
+        if *c == RBig::ONE && d.is_zero() {
+            let x_val = ExactValue::Rational(b.clone());
+            steps.push(LinearStep {
+                kind: LinearStepKind::Conclude,
+                description: "Tukar ruas kiri dan kanan (sifat simetri)".to_string(),
+                left_latex: var.to_string(),
+                right_latex: x_val.to_latex(),
+                sub_steps: Vec::new(),
+            });
+            return LinearEquationTrace {
+                variable: var.to_string(),
+                steps,
+                solution: LinearSolution::Unique(x_val),
+            };
+        }
+        steps.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Tukar ruas kiri dan kanan (sifat simetri)",
+            canon_rhs,
+            canon_lhs,
+        ));
+        (c.clone(), d.clone(), RBig::ZERO, b.clone())
+    } else {
+        (a.clone(), b.clone(), c.clone(), d.clone())
+    };
+
+    // Move variable term `eff_c * x` from RHS to LHS (if `eff_c != 0`).
+    if !eff_c.is_zero() {
+        let lhs = format_linear_with_extra_var(&eff_a, &(-eff_c.clone()), &eff_b, var);
+        let rhs = ExactValue::Rational(eff_d.clone()).to_latex();
         steps.push(LinearStep {
             kind: LinearStepKind::MoveVariableTerm,
             description: format!("Pindah ruas suku variabel ${var}$ ke sisi kiri"),
@@ -380,12 +476,12 @@ pub fn solve_linear_equation(
         });
     }
 
-    let coeff = a - c;
+    let coeff = &eff_a - &eff_c;
 
-    // Step 2: Move constant term `b` from LHS to RHS (if `b != 0`).
-    if !b.is_zero() {
+    // Move constant term `eff_b` from LHS to RHS (if `eff_b != 0`).
+    if !eff_b.is_zero() {
         let lhs = format_var_term(&coeff, var);
-        let rhs = format_const_sum(d, &(-b));
+        let rhs = format_const_sum(&eff_d, &(-eff_b.clone()));
         steps.push(LinearStep {
             kind: LinearStepKind::MoveConstantTerm,
             description: "Pindah ruas konstanta ke sisi kanan".to_string(),
@@ -395,16 +491,37 @@ pub fn solve_linear_equation(
         });
     }
 
-    let rhs_val = d - b;
+    let rhs_val = &eff_d - &eff_b;
 
-    if !c.is_zero() || !b.is_zero() {
-        steps.push(LinearStep {
-            kind: LinearStepKind::CombineLikeTerms,
-            description: "Sederhanakan suku-suku sejenis".to_string(),
-            left_latex: format_var_term(&coeff, var),
-            right_latex: ExactValue::Rational(rhs_val.clone()).to_latex(),
-            sub_steps: Vec::new(),
-        });
+    if !eff_c.is_zero() || !eff_b.is_zero() {
+        let mut combine_subs = Vec::new();
+        if !eff_c.is_zero() {
+            let var_lhs = format_linear_with_extra_var(&eff_a, &(-eff_c.clone()), &RBig::ZERO, var);
+            combine_subs.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                format!("Gabungkan koefisien suku ${var}$ di ruas kiri"),
+                var_lhs,
+                format_var_term(&coeff, var),
+            ));
+        }
+        if !eff_b.is_zero() {
+            let const_expr = format_const_sum(&eff_d, &(-eff_b.clone()));
+            combine_subs.push(LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Hitung konstanta di ruas kanan",
+                const_expr,
+                ExactValue::Rational(rhs_val.clone()).to_latex(),
+            ));
+        }
+        steps.push(
+            LinearStep::new(
+                LinearStepKind::CombineLikeTerms,
+                "Sederhanakan suku-suku sejenis",
+                format_var_term(&coeff, var),
+                ExactValue::Rational(rhs_val.clone()).to_latex(),
+            )
+            .with_sub_steps(combine_subs),
+        );
     }
 
     if coeff.is_zero() {
@@ -459,6 +576,191 @@ pub fn solve_linear_equation(
         variable: var.to_string(),
         steps,
         solution: LinearSolution::Unique(x_val),
+    }
+}
+
+fn nonneg_small_int(expr: &Expr) -> Option<i64> {
+    match expr {
+        Expr::Literal(ExactValue::Rational(r)) if r.denominator().is_one() && *r >= RBig::ZERO => {
+            r.numerator().to_string().parse::<i64>().ok()
+        }
+        _ => None,
+    }
+}
+
+fn place_value_label(place: i64) -> &'static str {
+    match place {
+        1 => "satuan",
+        10 => "puluhan",
+        100 => "ratusan",
+        1_000 => "ribuan",
+        10_000 => "puluh ribuan",
+        100_000 => "ratus ribuan",
+        _ => "nilai tempat",
+    }
+}
+
+fn decompose_place_values(mut n: i64) -> Vec<(i64, i64)> {
+    let mut parts = Vec::new();
+    let mut place = 1i64;
+    while n > 0 && place <= 1_000_000 {
+        let digit = n % 10;
+        if digit > 0 {
+            parts.push((digit * place, place));
+        }
+        n /= 10;
+        place = place.saturating_mul(10);
+    }
+    parts.reverse();
+    parts
+}
+
+fn build_side_simplify_substeps(
+    raw_expr: &Expr,
+    side_label: &str,
+    var: &str,
+    canon_latex: &str,
+    env: &BTreeMap<String, ExactValue>,
+) -> Vec<LinearStep> {
+    let mut subs = Vec::new();
+
+    // 1. Place-value breakdown for direct multi-digit integer subtraction/addition (e.g. `8665 - 6954`).
+    if let Expr::Binary {
+        op: BinaryOp::Sub | BinaryOp::Add,
+        left,
+        right,
+    } = raw_expr
+        && let (Some(lv), Some(rv)) = (nonneg_small_int(left), nonneg_small_int(right))
+        && (10..=999_999).contains(&rv)
+        && lv <= 9_999_999
+    {
+        let is_sub = matches!(raw_expr, Expr::Binary { op: BinaryOp::Sub, .. });
+        if !is_sub || lv >= rv {
+            let chunks = decompose_place_values(rv);
+            if chunks.len() >= 2 && chunks.len() <= 6 {
+                let mut cur = lv;
+                for (chunk, place) in chunks {
+                    let next = if is_sub { cur - chunk } else { cur + chunk };
+                    let verb = if is_sub { "Kurangi" } else { "Tambahkan" };
+                    let op_sym = if is_sub { "-" } else { "+" };
+                    subs.push(LinearStep::new(
+                        LinearStepKind::CombineLikeTerms,
+                        format!("{verb} {} (${chunk}$)", place_value_label(place)),
+                        format!("{cur} {op_sym} {chunk}"),
+                        next.to_string(),
+                    ));
+                    cur = next;
+                }
+                return subs;
+            }
+        }
+    }
+
+    // 2. If side contains a distributive product `k * (inner)` with `var`, expand it explicitly first.
+    let mut expanded_hints = Vec::new();
+    collect_distributive_hints(raw_expr, var, env, &mut expanded_hints);
+    for (orig_tex, exp_tex) in expanded_hints.into_iter().take(2) {
+        subs.push(LinearStep::new(
+            LinearStepKind::CombineLikeTerms,
+            "Buka tanda kurung dengan mengalikan ke dalam",
+            orig_tex,
+            exp_tex,
+        ));
+    }
+
+    // 3. Summary simplification line for this side.
+    let raw_tex = raw_expr.to_latex();
+    let desc = if raw_expr.referenced_vars().contains(var) {
+        format!("Gabungkan suku sejenis di {side_label}")
+    } else {
+        format!("Hitung operasi bilangan di {side_label}")
+    };
+    subs.push(LinearStep::new(
+        LinearStepKind::CombineLikeTerms,
+        desc,
+        raw_tex,
+        canon_latex.to_string(),
+    ));
+    subs
+}
+
+fn collect_distributive_hints(
+    expr: &Expr,
+    var: &str,
+    env: &BTreeMap<String, ExactValue>,
+    out: &mut Vec<(String, String)>,
+) {
+    match expr {
+        Expr::Binary {
+            op: BinaryOp::Mul,
+            left,
+            right,
+        } => {
+            let is_add_sub = |e: &Expr| {
+                matches!(
+                    e,
+                    Expr::Binary {
+                        op: BinaryOp::Add | BinaryOp::Sub,
+                        ..
+                    }
+                )
+            };
+            if !left.referenced_vars().contains(var) && is_add_sub(right) {
+                if let Some((a, b)) = eval_affine_pair(expr, var, env) {
+                    let orig = expr.to_latex();
+                    let exp = format_linear_side(&a, &b, var);
+                    if orig != exp {
+                        out.push((orig, exp));
+                    }
+                    return;
+                }
+            }
+            if !right.referenced_vars().contains(var) && is_add_sub(left) {
+                if let Some((a, b)) = eval_affine_pair(expr, var, env) {
+                    let orig = expr.to_latex();
+                    let exp = format_linear_side(&a, &b, var);
+                    if orig != exp {
+                        out.push((orig, exp));
+                    }
+                    return;
+                }
+            }
+            collect_distributive_hints(left, var, env, out);
+            collect_distributive_hints(right, var, env, out);
+        }
+        Expr::Binary { left, right, .. } => {
+            collect_distributive_hints(left, var, env, out);
+            collect_distributive_hints(right, var, env, out);
+        }
+        Expr::Unary { expr: inner, .. } => collect_distributive_hints(inner, var, env, out),
+        _ => {}
+    }
+}
+
+fn eval_affine_pair(
+    expr: &Expr,
+    var: &str,
+    env: &BTreeMap<String, ExactValue>,
+) -> Option<(RBig, RBig)> {
+    let mut e0 = env.clone();
+    e0.insert(var.to_string(), ExactValue::zero());
+    let mut e1 = env.clone();
+    e1.insert(var.to_string(), ExactValue::one());
+    let (ExactValue::Rational(y0), ExactValue::Rational(y1)) =
+        (expr.eval(&e0).ok()?, expr.eval(&e1).ok()?)
+    else {
+        return None;
+    };
+    let slope = &y1 - &y0;
+    let mut e2 = env.clone();
+    e2.insert(var.to_string(), ExactValue::from_int(2));
+    let ExactValue::Rational(y2) = expr.eval(&e2).ok()? else {
+        return None;
+    };
+    if &y2 - &y1 == slope {
+        Some((slope, y0))
+    } else {
+        None
     }
 }
 

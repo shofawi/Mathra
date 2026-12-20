@@ -273,9 +273,15 @@ export function renderSeniorHighVisual(
       return `
         <div class="human-visual-stage">
           <div class="human-svg-wrap">${compSvg}</div>
-          <div class="radix-base-grid" style="grid-template-columns:repeat(2,1fr)">
-            <div class="radix-base-pill"><span>${esc(visual.primary_title)}</span><strong>${tex(visual.primary_latex)}</strong></div>
-            <div class="radix-base-pill"><span>${esc(visual.secondary_title)}</span><strong>${tex(visual.secondary_latex)}</strong></div>
+          <div class="radix-base-grid visual-compare-grid">
+            <div class="radix-base-pill visual-math-pill">
+              <span class="visual-math-label">${esc(visual.primary_title)}</span>
+              <div class="visual-math-slot">${tex(visual.primary_latex)}</div>
+            </div>
+            <div class="radix-base-pill visual-math-pill">
+              <span class="visual-math-label">${esc(visual.secondary_title)}</span>
+              <div class="visual-math-slot">${tex(visual.secondary_latex)}</div>
+            </div>
           </div>
         </div>
       `;
@@ -321,9 +327,15 @@ export function renderSeniorHighVisual(
     return `
       <div class="human-visual-stage">
         <div class="human-svg-wrap">${invSvg}</div>
-        <div class="radix-base-grid" style="grid-template-columns:repeat(2,1fr)">
-          <div class="radix-base-pill"><span>${esc(visual.primary_title)}</span><strong>${tex(visual.primary_latex)}</strong></div>
-          <div class="radix-base-pill"><span>${esc(visual.secondary_title)}</span><strong>${esc(visual.secondary_latex)}</strong></div>
+        <div class="radix-base-grid visual-compare-grid">
+          <div class="radix-base-pill visual-math-pill">
+            <span class="visual-math-label">${esc(visual.primary_title)}</span>
+            <div class="visual-math-slot">${tex(visual.primary_latex)}</div>
+          </div>
+          <div class="radix-base-pill visual-math-pill">
+            <span class="visual-math-label">${esc(visual.secondary_title)}</span>
+            <div class="visual-math-slot">${esc(visual.secondary_latex)}</div>
+          </div>
         </div>
       </div>
     `;

@@ -70,45 +70,35 @@ export function drawBoardBranchLinkOnCtx(
     ctx.bezierCurveTo(link.cx1, link.cy1, link.cx2, link.cy2, link.x2, link.y2);
   };
 
-  // 1. Soft outer ambient aura
+  // Consistent 2-pass luminous connector (no shadowBlur, zero pop-in/pop-out on camera move/idle).
+  // 1. Subtle low-alpha halo
   ctx.strokeStyle = link.glow;
-  ctx.lineWidth = 7.5;
-  ctx.globalAlpha = 0.65;
+  ctx.lineWidth = 5.0;
+  ctx.globalAlpha = 0.48;
   traceBezier();
   ctx.stroke();
 
-  // 2. Mid-halo sheen
+  // 2. Crisp core filament
   ctx.strokeStyle = link.color;
-  ctx.lineWidth = 3.2;
-  ctx.globalAlpha = 0.34;
-  traceBezier();
-  ctx.stroke();
-
-  // 3. Crisp luminous filament core
-  ctx.strokeStyle = link.color;
-  ctx.lineWidth = 1.65;
+  ctx.lineWidth = 1.75;
   ctx.globalAlpha = 0.92;
   traceBezier();
   ctx.stroke();
 
-  // 4. Subtle anchor nodes at source and destination card ports
-  const endpoints: [number, number][] = [
-    [link.x1, link.y1],
-    [link.x2, link.y2],
-  ];
-  for (const [px, py] of endpoints) {
-    ctx.fillStyle = link.glow;
-    ctx.globalAlpha = 0.85;
-    ctx.beginPath();
-    ctx.arc(px, py, 5.2, 0, Math.PI * 2);
-    ctx.fill();
+  // 3. Clean anchor ports (batched paths)
+  ctx.fillStyle = link.glow;
+  ctx.globalAlpha = 0.65;
+  ctx.beginPath();
+  ctx.arc(link.x1, link.y1, 4.4, 0, Math.PI * 2);
+  ctx.arc(link.x2, link.y2, 4.4, 0, Math.PI * 2);
+  ctx.fill();
 
-    ctx.fillStyle = link.color;
-    ctx.globalAlpha = 0.96;
-    ctx.beginPath();
-    ctx.arc(px, py, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  ctx.fillStyle = link.color;
+  ctx.globalAlpha = 0.96;
+  ctx.beginPath();
+  ctx.arc(link.x1, link.y1, 2.4, 0, Math.PI * 2);
+  ctx.arc(link.x2, link.y2, 2.4, 0, Math.PI * 2);
+  ctx.fill();
 
   ctx.restore();
 }

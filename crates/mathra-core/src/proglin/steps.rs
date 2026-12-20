@@ -525,13 +525,14 @@ pub(crate) fn build_proglin_output(
                     } else {
                         "sedekat mungkin searah penurunan nilai $k$"
                     };
+                    let selidik_eq = format!(r"{obj_tex} = k \implies k = {opt_z_tex}");
                     LinearStep::new(
                         LinearStepKind::CombineLikeTerms,
                         format!(
                             "Geser garis selidik ${obj_tex} = k$ sejajar {shift_dir} hingga menyentuh titik pojok terakhir daerah layak"
                         ),
-                        format!(r"{obj_tex} = k"),
-                        format!(r"k = {opt_z_tex}"),
+                        selidik_eq.clone(),
+                        selidik_eq,
                     )
                     .with_sub_steps(eval_subs)
                 } else {

@@ -959,11 +959,12 @@ fn try_solve_exp_quadratic_substitution(
         {
             let x_val = ExactValue::Rational(x_exact);
             let x_tex = x_val.to_latex();
+            let eq = format!(r"{base_tex}^{{{var}}} = {base_tex}^{{{x_tex}}} \implies {var} = {x_tex}");
             back_subs.push(LinearStep::new(
                 LinearStepKind::Conclude,
                 format!("Substitusi balik ${base_tex}^{{{var}}} = {u_tex}$"),
-                format!("{base_tex}^{{{var}}} = {base_tex}^{{{x_tex}}}"),
-                format!("{var} = {x_tex}"),
+                eq.clone(),
+                eq,
             ));
             sym_parts.push(x_tex);
             final_roots.push(x_val);
@@ -972,11 +973,12 @@ fn try_solve_exp_quadratic_substitution(
             let x_f64 = u.to_f64().ln() / base.to_f64().ln();
             let x_dec = ExactValue::from_f64_decimal(x_f64)?;
             let log_tex = base.log_call_latex(&u_tex);
+            let eq = format!(r"{base_tex}^{{{var}}} = {u_tex} \implies {var} = {log_tex}");
             back_subs.push(LinearStep::new(
                 LinearStepKind::Conclude,
                 format!("Substitusi balik ${base_tex}^{{{var}}} = {u_tex}$ memakai logaritma"),
-                format!("{base_tex}^{{{var}}} = {u_tex}"),
-                format!("{var} = {log_tex}"),
+                eq.clone(),
+                eq,
             ));
             sym_parts.push(log_tex);
             final_roots.push(x_dec);

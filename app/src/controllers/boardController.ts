@@ -32,6 +32,11 @@ import {
   type SafeViewportInsets,
   computeAutoFocusCamera,
 } from "../ui/boardCamera";
+import {
+  CAMERA_IDLE_SETTLE_MS,
+  CameraMotionStateManager,
+  computeWorldStageTransform,
+} from "../ui/boardCameraPerf";
 import { isRectOutsideViewport } from "../ui/cosmicBackdrop";
 import {
   formatCardFragmentLatex,
@@ -47,7 +52,6 @@ import {
   renderNoteMathHtml,
   showToast,
 } from "../ui/domUtils";
-import { type FloatingStepCard } from "../ui/stepPlayer";
 import { classifyCardSkinKey, syncCardSkinSlots } from "../skins";
 import {
   type AndroidClipboardGlobal,
@@ -60,6 +64,7 @@ export function mountBoardController(ctx: AppContext): void {
     btnDrawerCards,
     stage,
     spatialLayer,
+    worldStage,
     btnTheme,
     cardsDrawerList,
     boardErrEl,
@@ -70,12 +75,19 @@ export function mountBoardController(ctx: AppContext): void {
     floatingSteps,
     boardWidgets,
     boardCardElMap,
+    stepCardElMap,
+    cardDimCache,
     cardZMap,
     prevCardShapeMap,
     curves,
   } = ctx.state;
-  let viewportSettleTimer: number | null = null;
-  const cachedElementSizeMap = new WeakMap<HTMLElement, { w: number; h: number }>();
+  const cameraMotion = new CameraMotionStateManager({
+    rootEl: document.body,
+    idleMs: CAMERA_IDLE_SETTLE_MS,
+    onIdle: () => {
+      syncWorldAnchoredCards(false);
+    },
+  });
 
   const syncWorldAnchoredCards = (isInteractive = false) => {
     if (!ctx.state.canvas) return;
@@ -83,21 +95,9 @@ export function mountBoardController(ctx: AppContext): void {
     document.body.classList.toggle("skin-lod-far", z < 0.55);
 
     if (isInteractive) {
-      document.body.classList.add("is-viewport-interacting");
-      if (viewportSettleTimer !== null) {
-        window.clearTimeout(viewportSettleTimer);
-      }
-      viewportSettleTimer = window.setTimeout(() => {
-        viewportSettleTimer = null;
-        document.body.classList.remove("is-viewport-interacting");
-        syncWorldAnchoredCards(false);
-      }, 170);
+      cameraMotion.markMoving();
     } else {
-      if (viewportSettleTimer !== null) {
-        window.clearTimeout(viewportSettleTimer);
-        viewportSettleTimer = null;
-      }
-      document.body.classList.remove("is-viewport-interacting");
+      cameraMotion.settleNow();
     }
 
     const pct = Math.round(ctx.state.canvas.getZoomFactor() * 100);
@@ -110,35 +110,24 @@ export function mountBoardController(ctx: AppContext): void {
       cameraRevealPct.textContent = `${pct}%`;
     }
 
-    // Fase 1 (Baca): kumpulkan ukuran viewport dan elemen sekali (hanya saat diam) agar bebas layout thrashing.
-    const viewW = stage.clientWidth || window.innerWidth || 1280;
-    const viewH = stage.clientHeight || window.innerHeight || 800;
+    // Fase 1 (Nol Reflow saat pan/zoom): ambil ukuran viewport dari state kanvas & dimensi kartu dari ResizeObserver cache.
+    const vp = ctx.state.canvas.getViewportSize();
+    const viewW = vp.width || window.innerWidth || 1280;
+    const viewH = vp.height || window.innerHeight || 800;
     const activeEl = document.activeElement as Node | null;
     const CULL_BUFFER_PX = 350;
-
-    const getCachedSize = (el: HTMLElement, fallbackW: number, fallbackH: number) => {
-      let sz = cachedElementSizeMap.get(el);
-      if (!isInteractive || !sz) {
-        const mw = el.offsetWidth || fallbackW;
-        const mh = el.offsetHeight || fallbackH;
-        sz = { w: mw, h: mh };
-        cachedElementSizeMap.set(el, sz);
-      }
-      return sz;
-    };
-
-    const stepEls: { st: FloatingStepCard; el: HTMLElement }[] = [];
-    for (const st of floatingSteps) {
-      const el = document.querySelector<HTMLElement>(
-        `.step-float-card[data-step-id="${CSS.escape(st.id)}"]`,
-      );
-      if (el) stepEls.push({ st, el });
-    }
+    const allowLayoutRead = !isInteractive;
 
     const isFocusedInside = (el: HTMLElement): boolean =>
       Boolean(activeEl && typeof el.contains === "function" && el.contains(activeEl));
 
-    // Fase 2 (Tulis): geser/skalakan seluruh kartu, langkah, dan widget serta terapkan overscan visibility culling aman.
+    // Fase 2 (Single World Transform Stage): perbarui 1 transformasi CSS di `#board-world-stage`
+    // untuk seluruh kartu/langkah/widget sekaligus (0 mutasi transform per-kartu saat pan/zoom!).
+    if (worldStage !== spatialLayer) {
+      worldStage.style.transform = computeWorldStageTransform(ctx.state.canvas.getCameraState());
+    }
+
+    // Fase 3 (Overscan Culling ringan tanpa reflow): hanya toggle `.is-offscreen` memakai CardDimensionCache.
     if (ctx.state.latestSnapshot) {
       for (const block of ctx.state.latestSnapshot.blocks) {
         if (!block.on_board) continue;
@@ -150,23 +139,31 @@ export function mountBoardController(ctx: AppContext): void {
         }
         const sx = ctx.state.canvas.worldToScreenX(block.x);
         const sy = ctx.state.canvas.worldToScreenY(block.y);
-        ctx.actions.positionWorldCard(card, sx, sy, z, isInteractive);
-        const sz = getCachedSize(card, 260, 150);
+        if (worldStage === spatialLayer) {
+          ctx.actions.positionWorldCard(card, sx, sy, z, isInteractive);
+        }
+        const sz = cardDimCache.get(`block:${block.id}`, card, 260, 150, allowLayoutRead);
         const offscreen =
           !isFocusedInside(card) &&
           isRectOutsideViewport(sx, sy, sz.w * z, sz.h * z, viewW, viewH, CULL_BUFFER_PX);
         card.classList.toggle("is-offscreen", offscreen);
       }
     }
-    for (const { st, el } of stepEls) {
+    for (const st of floatingSteps) {
+      const el =
+        stepCardElMap.get(st.id) ??
+        document.querySelector<HTMLElement>(`.step-float-card[data-step-id="${CSS.escape(st.id)}"]`);
+      if (!el) continue;
       if (el.classList.contains("dragging") || el.classList.contains("is-fullscreen")) {
         el.classList.remove("is-offscreen");
         continue;
       }
       const sx = ctx.state.canvas.worldToScreenX(st.x);
       const sy = ctx.state.canvas.worldToScreenY(st.y);
-      ctx.actions.positionWorldCard(el, sx, sy, z, isInteractive);
-      const sz = getCachedSize(el, 360, 280);
+      if (worldStage === spatialLayer) {
+        ctx.actions.positionWorldCard(el, sx, sy, z, isInteractive);
+      }
+      const sz = cardDimCache.get(`step:${st.id}`, el, 360, 280, allowLayoutRead);
       const offscreen =
         !isFocusedInside(el) &&
         isRectOutsideViewport(sx, sy, sz.w * z, sz.h * z, viewW, viewH, CULL_BUFFER_PX);
@@ -182,8 +179,10 @@ export function mountBoardController(ctx: AppContext): void {
       }
       const sx = ctx.state.canvas.worldToScreenX(w.x);
       const sy = ctx.state.canvas.worldToScreenY(w.y);
-      ctx.actions.positionWorldCard(el, sx, sy, z, isInteractive);
-      const sz = getCachedSize(el, 360, 320);
+      if (worldStage === spatialLayer) {
+        ctx.actions.positionWorldCard(el, sx, sy, z, isInteractive);
+      }
+      const sz = cardDimCache.get(`widget:${w.id}`, el, 360, 320, allowLayoutRead);
       const offscreen =
         !isFocusedInside(el) &&
         isRectOutsideViewport(sx, sy, sz.w * z, sz.h * z, viewW, viewH, CULL_BUFFER_PX);
@@ -196,8 +195,12 @@ export function mountBoardController(ctx: AppContext): void {
   ctx.state.canvas = new MathraCanvas3Layer(stage, {
     boardOnly: true,
     onViewportTransform: syncWorldAnchoredCards,
+    onPanDragStateChange: (active) => cameraMotion.setDragging(active),
     onStrokesChange: () => ctx.actions.scheduleSessionSave(),
   });
+  if (worldStage !== spatialLayer) {
+    worldStage.style.transform = computeWorldStageTransform(ctx.state.canvas.getCameraState());
+  }
 
   const penToolbar = document.getElementById("pen-toolbar") as HTMLElement | null;
   const btnPenToggle = document.getElementById("btn-pen-toggle") as HTMLButtonElement | null;
@@ -1114,7 +1117,8 @@ export function mountBoardController(ctx: AppContext): void {
       card.addEventListener("pointercancel", (pe) => void finishCardDrag(pe));
 
       syncCardSkinSlots(card, classifiedSkin.key, getAppSettings().skinCardPlacement);
-      spatialLayer.appendChild(card);
+      worldStage.appendChild(card);
+      cardDimCache.observe(`block:${block.id}`, card, 260, 150);
     }
     for (const id of Array.from(prevCardShapeMap.keys())) {
       if (!seenIds.has(id)) prevCardShapeMap.delete(id);

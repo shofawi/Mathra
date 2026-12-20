@@ -1,0 +1,127 @@
+/* Step row per-step copy action & compact copy-all player control (WCAG >= 4.5:1 Light & Dark) */
+
+.step-row-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.step-row-head .step-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.step-row-copy-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  opacity: 0.42;
+  transition:
+    opacity 140ms ease,
+    color 140ms ease,
+    background 140ms ease,
+    border-color 140ms ease;
+}
+
+.step-row:hover .step-row-copy-btn,
+.step-row:focus-within .step-row-copy-btn,
+.step-row-copy-btn:hover,
+.step-row-copy-btn:focus-visible,
+.step-row-copy-btn.is-copied {
+  opacity: 1;
+}
+
+.step-row-copy-btn:hover,
+.step-row-copy-btn:focus-visible {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink-text);
+}
+
+.step-row-copy-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.step-row-copy-btn.is-copied {
+  color: #0a6c54;
+  background: rgba(15, 139, 109, 0.14);
+  border-color: rgba(15, 139, 109, 0.45);
+}
+
+[data-theme="dark"] .step-row-copy-btn.is-copied {
+  color: #5eead4;
+  background: rgba(38, 201, 147, 0.16);
+  border-color: rgba(94, 234, 212, 0.45);
+}
+
+.step-copy-svg {
+  display: block;
+  pointer-events: none;
+}
+
+/* Keep step player toolbar responsive with the compact Copy-All button */
+.step-player-bar {
+  flex-wrap: wrap;
+}
+
+.step-player-btns {
+  flex-wrap: wrap;
+}
+
+.step-player-btn.is-copy-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.step-player-btn.is-copy-all.is-copied {
+  color: #0a6c54;
+  border-color: rgba(15, 139, 109, 0.5);
+  background: rgba(15, 139, 109, 0.14);
+}
+
+[data-theme="dark"] .step-player-btn.is-copy-all.is-copied {
+  color: #5eead4;
+  border-color: rgba(94, 234, 212, 0.5);
+  background: rgba(38, 201, 147, 0.16);
+}
+
+.is-lite-mode .step-row-copy-btn {
+  transition: none;
+}
+
+@media (pointer: coarse) {
+  .step-row-copy-btn {
+    opacity: 0.92;
+    width: 32px;
+    height: 32px;
+    border-color: var(--line-soft);
+    background: var(--surface);
+  }
+}
+
+@media (max-width: 480px) {
+  .step-player-bar {
+    gap: 5px;
+    padding: 5px 6px;
+  }
+
+  .step-player-btn {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+}
